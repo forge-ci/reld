@@ -170,6 +170,63 @@ struct RelocationCache<R> {
     high_part_symbols: HashMap<u64, R>,
 }
 
+/// Per-object direct-mapped slots keep successful relocation resolution reuse bounded even when
+/// multiple object groups are being written in parallel.
+const OBJECT_RESOLUTION_CACHE_SLOTS: usize = 512;
+
+#[derive(Clone, Copy)]
+struct ObjectResolutionCacheEntry<T: Copy> {
+    symbol_index: usize,
+    value: T,
+}
+
+/// A fixed-size, collision-checked cache for successful resolutions in one object.
+///
+/// The full symbol index is retained, so colliding indices never return a wrong resolution; a
+/// successful collision simply replaces the old entry. Errors leave existing entries untouched.
+struct ObjectResolutionCache<T: Copy> {
+    entries: [Option<ObjectResolutionCacheEntry<T>>; OBJECT_RESOLUTION_CACHE_SLOTS],
+}
+
+impl<T: Copy> ObjectResolutionCache<T> {
+    fn new() -> Self {
+        Self {
+            entries: [None; OBJECT_RESOLUTION_CACHE_SLOTS],
+        }
+    }
+
+    fn get_or_try_insert<E>(
+        &mut self,
+        symbol_index: usize,
+        resolve: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let entry = &mut self.entries[symbol_index & (OBJECT_RESOLUTION_CACHE_SLOTS - 1)];
+        if let Some(cached) = entry
+            && cached.symbol_index == symbol_index
+        {
+            return Ok(cached.value);
+        }
+
+        let value = resolve()?;
+        *entry = Some(ObjectResolutionCacheEntry {
+            symbol_index,
+            value,
+        });
+        Ok(value)
+    }
+
+    #[cfg(test)]
+    fn allocated_bytes(&self) -> usize {
+        std::mem::size_of_val(self)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CachedResolution {
+    resolution: Resolution<Elf>,
+    flags: ValueFlags,
+}
+
 #[derive(Clone, Copy)]
 enum SymbolSection {
     /// One of the SHN values.
@@ -1835,6 +1892,7 @@ fn write_object<'data, A: Arch<Platform = Elf>>(
     {
         let _timing = trace_monolithic_phases
             .then(|| crate::timing_guard!("Relocate monolithic object sections"));
+        let mut resolution_cache = ObjectResolutionCache::new();
         for prepared in prepared_sections {
             match prepared {
                 PreparedObjectSection::Loaded {
@@ -1851,6 +1909,7 @@ fn write_object<'data, A: Arch<Platform = Elf>>(
                         &mut out[..content_len],
                         table_writer,
                         trace,
+                        &mut resolution_cache,
                     )?;
                 }
                 PreparedObjectSection::Debug {
@@ -2226,6 +2285,7 @@ fn relocate_object_section<'data, A: Arch<Platform = Elf>>(
     out: &mut [u8],
     table_writer: &mut TableWriter,
     trace: &TraceOutput,
+    resolution_cache: &mut ObjectResolutionCache<CachedResolution>,
 ) -> Result {
     let part_id = object.section_part_id(section_index, &layout.symbol_db.section_part_ids);
     if layout.args().should_output_partial_object() {
@@ -2254,6 +2314,7 @@ fn relocate_object_section<'data, A: Arch<Platform = Elf>>(
             table_writer,
             trace,
             out,
+            resolution_cache,
         );
     }
 
@@ -2271,6 +2332,7 @@ fn relocate_object_section<'data, A: Arch<Platform = Elf>>(
             layout,
             table_writer,
             trace,
+            resolution_cache,
         ),
         elf::RelocationList::Crel(crel_iter) => apply_relocations::<A, Crel, _>(
             object,
@@ -2280,6 +2342,7 @@ fn relocate_object_section<'data, A: Arch<Platform = Elf>>(
             layout,
             table_writer,
             trace,
+            resolution_cache,
         ),
     };
     result.with_context(|| {
@@ -2299,6 +2362,7 @@ fn write_section_reversed<'data, A: Arch<Platform = Elf>>(
     table_writer: &mut TableWriter<'_, '_>,
     trace: &TraceOutput,
     out: &mut [u8],
+    resolution_cache: &mut ObjectResolutionCache<CachedResolution>,
 ) -> Result {
     const WORD_SIZE: usize = core::mem::size_of::<u64>();
 
@@ -2331,6 +2395,7 @@ fn write_section_reversed<'data, A: Arch<Platform = Elf>>(
             layout,
             table_writer,
             trace,
+            resolution_cache,
         ),
         elf::RelocationList::Crel(crel_iter) => apply_relocations::<A, Crel, _>(
             object,
@@ -2345,6 +2410,7 @@ fn write_section_reversed<'data, A: Arch<Platform = Elf>>(
             layout,
             table_writer,
             trace,
+            resolution_cache,
         ),
     };
 
@@ -2645,6 +2711,7 @@ fn apply_relocations<
     layout: &ElfLayout<'data>,
     table_writer: &mut TableWriter,
     trace: &TraceOutput,
+    resolution_cache: &mut ObjectResolutionCache<CachedResolution>,
 ) -> Result {
     let section_address = object.section_resolutions[section_index.0]
         .address()
@@ -2697,6 +2764,7 @@ fn apply_relocations<
             &relocation_cache,
             &relocations,
             relax_deltas,
+            Some(&mut *resolution_cache),
         )
         .with_context(|| {
             format!(
@@ -3528,6 +3596,7 @@ fn write_eh_frame_relocations<'data, A: Arch<Platform = Elf>, R: Relocation<Plat
                     &RelocationCache::default(),
                     &iter::empty(),
                     None,
+                    None,
                 )
                 .with_context(|| {
                     format!(
@@ -3625,9 +3694,42 @@ fn get_resolution<'data, R: Relocation>(
     rel: &R,
     object_layout: &ObjectLayout<'data, Elf>,
     layout: &ElfLayout,
-) -> Result<(Resolution<Elf>, SymbolIndex, SymbolId)> {
+    resolution_cache: Option<&mut ObjectResolutionCache<CachedResolution>>,
+) -> Result<(Resolution<Elf>, ValueFlags, SymbolIndex, SymbolId)> {
     let symbol_index = rel.symbol().context("Unsupported absolute relocation")?;
     let local_symbol_id = object_layout.symbol_id_range.input_to_id(symbol_index);
+    let cached = if let Some(resolution_cache) = resolution_cache {
+        resolution_cache.get_or_try_insert(symbol_index.0, || {
+            Ok::<CachedResolution, crate::error::Error>(CachedResolution {
+                resolution: resolve_resolution(
+                    symbol_index,
+                    local_symbol_id,
+                    object_layout,
+                    layout,
+                )?,
+                flags: layout.flags_for_symbol(local_symbol_id),
+            })
+        })?
+    } else {
+        CachedResolution {
+            resolution: resolve_resolution(symbol_index, local_symbol_id, object_layout, layout)?,
+            flags: layout.flags_for_symbol(local_symbol_id),
+        }
+    };
+    Ok((
+        cached.resolution,
+        cached.flags,
+        symbol_index,
+        local_symbol_id,
+    ))
+}
+
+fn resolve_resolution(
+    symbol_index: SymbolIndex,
+    local_symbol_id: SymbolId,
+    object_layout: &ObjectLayout<Elf>,
+    layout: &ElfLayout,
+) -> Result<Resolution<Elf>> {
     let sym = object_layout.object.symbol(symbol_index)?;
     let section_index = object_layout.object.symbol_section(sym, symbol_index)?;
     let resolution = layout
@@ -3655,7 +3757,7 @@ fn get_resolution<'data, R: Relocation>(
                 layout.symbol_debug(local_symbol_id)
             )
         })?;
-    Ok((resolution, symbol_index, local_symbol_id))
+    Ok(resolution)
 }
 
 /// Returns the `st_other` byte of the canonical definition of `symbol_id`, or 0 if it isn't
@@ -3788,6 +3890,7 @@ fn get_pair_subtraction_relocation_value<
     addend: i64,
     set_rel: &R,
     expected_r_type: object::elf::RelocationType,
+    resolution_cache: Option<&mut ObjectResolutionCache<CachedResolution>>,
 ) -> Result<u64> {
     ensure!(
         set_rel.offset() == rel.offset(),
@@ -3799,7 +3902,8 @@ fn get_pair_subtraction_relocation_value<
         A::rel_type_to_string(expected_r_type),
         A::rel_type_to_string(set_rel.raw_type())
     );
-    let (set_resolution, set_symbol_index, _) = get_resolution(set_rel, object_layout, layout)?;
+    let (set_resolution, _, set_symbol_index, _) =
+        get_resolution(set_rel, object_layout, layout, resolution_cache)?;
 
     let set_resolution_val = set_resolution.value_with_addend(
         set_rel.addend(),
@@ -3841,6 +3945,7 @@ fn apply_relocation<
     relocation_cache: &RelocationCache<R>,
     relocation_iterator: &I,
     relax_deltas: Option<&SectionRelaxDeltas>,
+    mut resolution_cache: Option<&mut ObjectResolutionCache<CachedResolution>>,
 ) -> Result<RelocationModifier> {
     let section_address = section_info.section_address;
     let original_place = section_address + offset_in_section;
@@ -3892,8 +3997,8 @@ fn apply_relocation<
         }
         _ => {}
     }
-    let (resolution, symbol_index, local_symbol_id) = get_resolution(rel, object_layout, layout)?;
-    let flags = layout.flags_for_symbol(local_symbol_id);
+    let (resolution, flags, symbol_index, local_symbol_id) =
+        get_resolution(rel, object_layout, layout, resolution_cache.as_deref_mut())?;
     if layout.symbol_db.output_kind.is_position_independent()
         && (flags.is_interposable() || flags.is_dynamic())
         && !flags.needs_copy_relocation()
@@ -4041,10 +4146,15 @@ fn apply_relocation<
 
             let hi_rel_info = A::relocation_from_raw(hi_rel.raw_type())?;
             let addend = hi_rel.addend();
-            let (resolution, symbol_index, _) = get_resolution(&hi_rel, object_layout, layout)
-                .with_context(|| {
-                    "Missing High resolution connected to R_RISCV_PCREL_LO12".to_string()
-                })?;
+            let (resolution, _, symbol_index, _) = get_resolution(
+                &hi_rel,
+                object_layout,
+                layout,
+                resolution_cache.as_deref_mut(),
+            )
+            .with_context(|| {
+                "Missing High resolution connected to R_RISCV_PCREL_LO12".to_string()
+            })?;
             let place = section_address + hi_offset_in_section;
 
             // Only a subset of relocations is referenced by R_RISCV_PCREL_LO12 relocations.
@@ -4104,6 +4214,7 @@ fn apply_relocation<
                     "Missing previous relocation for PairSubtractionULEB128".to_owned()
                 })?,
                 expected_r_type,
+                resolution_cache,
             )?
         }
         RelocationKind::GotRelative => resolution
@@ -4535,6 +4646,7 @@ fn apply_debug_relocation<'data, A: Arch<Platform = Elf>, R: Relocation<Platform
                         "Missing previous relocation for PairSubtractionULEB128".to_owned()
                     })?,
                     expected_r_type,
+                    None,
                 )?
             }
             // Skip R_RISCV_SET_ULEB128
@@ -5119,6 +5231,7 @@ fn write_epilogue<A: Arch<Platform = Elf>>(
                 sorted_section.section_index,
                 out,
             )?;
+            let mut resolution_cache = ObjectResolutionCache::new();
             relocate_object_section::<A>(
                 object,
                 layout,
@@ -5126,6 +5239,7 @@ fn write_epilogue<A: Arch<Platform = Elf>>(
                 &mut out[..content_len],
                 table_writer,
                 trace,
+                &mut resolution_cache,
             )?;
         }
     }
@@ -6939,6 +7053,105 @@ impl<R> Default for RelocationCache<R> {
             previous: Default::default(),
             high_part_symbols: Default::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod object_resolution_cache_tests {
+    use super::CachedResolution;
+    use super::OBJECT_RESOLUTION_CACHE_SLOTS;
+    use super::ObjectResolutionCache;
+    use std::cell::Cell;
+    use std::mem::size_of;
+
+    #[test]
+    fn repeated_local_symbol_reuses_only_successful_resolution() {
+        let calls = Cell::new(0);
+        let error_calls = Cell::new(0);
+        let mut cache = ObjectResolutionCache::new();
+
+        assert_eq!(
+            cache
+                .get_or_try_insert(1, || {
+                    calls.set(calls.get() + 1);
+                    Ok::<_, &'static str>(41_u64)
+                })
+                .unwrap(),
+            41
+        );
+        assert_eq!(
+            cache
+                .get_or_try_insert(1, || {
+                    calls.set(calls.get() + 1);
+                    Ok::<_, &'static str>(99_u64)
+                })
+                .unwrap(),
+            41
+        );
+        assert_eq!(calls.get(), 1);
+
+        let error = cache
+            .get_or_try_insert(2, || {
+                error_calls.set(error_calls.get() + 1);
+                Err::<u64, _>("unchanged resolution diagnostic")
+            })
+            .unwrap_err();
+        assert_eq!(error, "unchanged resolution diagnostic");
+        let error = cache
+            .get_or_try_insert(2, || {
+                error_calls.set(error_calls.get() + 1);
+                Err::<u64, _>("unchanged resolution diagnostic")
+            })
+            .unwrap_err();
+        assert_eq!(error, "unchanged resolution diagnostic");
+        assert_eq!(error_calls.get(), 2);
+    }
+
+    #[test]
+    fn object_boundaries_and_memory_cap_are_isolated() {
+        let calls = Cell::new(0);
+        let mut first_object = ObjectResolutionCache::new();
+        let mut second_object = ObjectResolutionCache::new();
+
+        for cache in [&mut first_object, &mut second_object] {
+            assert_eq!(
+                cache
+                    .get_or_try_insert(0, || {
+                        calls.set(calls.get() + 1);
+                        Ok::<_, &'static str>(7_u64)
+                    })
+                    .unwrap(),
+                7
+            );
+        }
+        assert_eq!(calls.get(), 2);
+
+        let mut collision_cache = ObjectResolutionCache::new();
+        assert_eq!(
+            collision_cache
+                .get_or_try_insert(0, || Ok::<_, &'static str>(1_u64))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            collision_cache
+                .get_or_try_insert(OBJECT_RESOLUTION_CACHE_SLOTS, || Ok::<_, &'static str>(
+                    2_u64
+                ))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            collision_cache
+                .get_or_try_insert(0, || Ok::<_, &'static str>(3_u64))
+                .unwrap(),
+            3
+        );
+        assert!(first_object.allocated_bytes() <= 32 * 1024);
+        assert_eq!(
+            size_of::<ObjectResolutionCache<CachedResolution>>(),
+            28 * 1024
+        );
     }
 }
 
