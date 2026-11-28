@@ -4,7 +4,7 @@
 # under the 10 GB per-repository Actions cache cap.
 schema  = 3
 profile = "rust-bin-app"            # a shipped Rust binary (a linker), not a PyPI distribution
-linter  = "zackees/ci.yml@92106df315bd28de24ef1808c893c91a5859122d"
+linter  = "zackees/ci.yml@2773dbfd8bb5affc633511e79a119d6461a782e9"
 
 # ── Platforms ──────────────────────────────────────────────────────────────────
 # Taken from the `runs-on`/`target` pairs the workflows actually use. reld compiles
