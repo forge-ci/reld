@@ -172,7 +172,6 @@ zstd = { version = "0.13.0", default-features = false }
 debug = false
 
 [profile.release]
-codegen-units = 1
 
 [profile.release-debug]
 inherits = "release"
@@ -181,7 +180,6 @@ debug = true
 # Optimised build, not quite as fast as release, but should be close.
 [profile.opt]
 inherits = "release"
-codegen-units = 16
 
 [profile.opt-debug]
 inherits = "opt"

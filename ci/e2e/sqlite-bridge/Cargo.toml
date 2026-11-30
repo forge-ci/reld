@@ -19,16 +19,13 @@ anyhow = "1"
 inherits = "release"
 lto = false
 incremental = false
-codegen-units = 16
 
 [profile.linkbench-thin-lto]
 inherits = "release"
 lto = "thin"
 incremental = false
-codegen-units = 16
 
 [profile.linkbench-full-lto]
 inherits = "release"
 lto = "fat"
 incremental = false
-codegen-units = 16
