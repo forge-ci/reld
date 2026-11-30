@@ -42,6 +42,7 @@ jobs:
   # it is the native-engine measurement.
   cross-build-benchmark-driver:
     name: Cross-build reld front door (linux -> ${{ matrix.name }})
+    # This producer builds only the Windows and macOS benchmark artifacts.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # A Linux-only run needs no cross-built driver. Skipping the job here rather
@@ -130,6 +131,7 @@ jobs:
             && '["aarch64-apple-darwin"]'
             || '["x86_64-linux"]'
           ) }}
+    # Published timing and RSS comparisons use the hosted runner environment.
     runs-on: >-
       ${{ matrix.target == 'x86_64-linux' && 'ubuntu-24.04'
           || matrix.target == 'x86_64-pc-windows-msvc' && 'windows-2022'
@@ -310,6 +312,7 @@ jobs:
     needs: benchmark
     # Run only after an all-platform benchmark; subset runs publish their raw log and job summary.
     if: ${{ github.event_name == 'schedule' || inputs.platforms == 'all' || startsWith(github.ref_name, 'perf/all/') }}
+    # This job publishes benchmark data.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -421,6 +424,7 @@ jobs:
           && (github.event_name == 'schedule'
               || ((inputs.platforms == 'all' || startsWith(github.ref_name, 'perf/all/'))
                   && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+    # This job verifies the published benchmark data.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
