@@ -28,6 +28,7 @@ permissions:
 
 jobs:
   allocator-linux:
+    # Keep allocator timing on the hosted benchmark environment.
     runs-on: ubuntu-24.04
     container:
       image: rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e

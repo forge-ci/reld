@@ -32,6 +32,7 @@ jobs:
     # Every push to main is measured against its own parent (`github.event.before`); a
     # dispatch measures against an explicit baseline. Never runs on pull_request.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # RSS measurement needs a writable delegated cgroup-v2 root on the hosted VM.
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

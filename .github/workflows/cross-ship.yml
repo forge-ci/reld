@@ -58,6 +58,7 @@ jobs:
   # runs `soldr prepare`, which owns compiler/linker/SDK/sysroot selection.
   cross-build:
     name: Cross build (linux -> ${{ matrix.name }})
+    # This job verifies cross-built release products on the hosted image.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:

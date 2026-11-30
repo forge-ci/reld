@@ -34,6 +34,7 @@ jobs:
     if: >-
       github.event_name != 'workflow_run' ||
       github.event.workflow_run.event == 'pull_request'
+    # Queue administration can be triggered by CI for fork pull requests.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

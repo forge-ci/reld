@@ -53,14 +53,33 @@ env:
   NEXTEST_VERSION: "0.9.140"
 
 jobs:
+  pool:
+    name: Check Dell dispatcher availability
+    # Signal needs an independent runner even when the Dell pool is down.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      pool-unavailable: ${{ steps.signal.outputs.pool-unavailable }}
+    steps:
+      - name: Check Signal
+        id: signal
+        if: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          FLEET_ORG: ${{ github.repository_owner }}
+          FLEET_LABELS: ${{ vars.FORGE_POOL_LABELS }}
+        # Reuse the soldr#4421 availability check. Unknown status keeps jobs on the pool.
+        run: curl --fail --silent --show-error --max-time 10 -o "$RUNNER_TEMP/fleet_route.py" https://raw.githubusercontent.com/forge-ci/soldr/ba0886d12539ce9f98cd41cbe4c9ed86366a187c/.github/scripts/fleet_route.py && python3 "$RUNNER_TEMP/fleet_route.py" || echo '::warning::Dell dispatcher status unknown'
+
   # GEN-022 / forge-ci/ci.yml#409: a queue ref carries the base commit
   # (gh-readonly-queue/main/pr-<N>-<sha>), so the concurrency group above never
   # pairs a PR's rebuilt queue run with the one main's movement replaced; this
-  # cancels the older one. No `needs:`; only the cache janitor depends on it.
+  # cancels the older one. Only the cache janitor depends on this cancellation.
   cancel-superseded:
+    needs: pool
     name: Cancel superseded queue runs
     if: ${{ !cancelled() && github.event_name == 'merge_group' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -82,8 +101,9 @@ jobs:
   # design's dedicated-job shape) with push-only steps. Keep the --required-job names equal to this
   # workflow's job display names; a stale name only shows up as required-job-missing.
   reuse-decision:
+    needs: pool
     name: Verified reuse decision (shadow)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     continue-on-error: true
     permissions:
@@ -123,8 +143,9 @@ jobs:
           --required-job "Cross release (linux -> x86_64-pc-windows-gnu)"
 
   hygiene:
+    needs: pool
     name: Format, clippy, and licenses
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -151,8 +172,9 @@ jobs:
   # (e.g. `linker_plugins_disabled.rs`) are only loaded when that feature state is active, hence
   # the default and `--no-default-features` passes.
   dylint:
+    needs: pool
     name: Dylint host-platform boundary
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       DYLINT_DIR: dylints/ban_platform_cfg_outside_boundary
@@ -202,6 +224,7 @@ jobs:
 
   phase1-native:
     name: Phase 1 / ${{ matrix.name }}
+    # The x64 fixture needs the pinned Noble LLVM packages and Ubuntu 24.04 sources.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -537,6 +560,7 @@ jobs:
   # phase1-native, unchanged.
   phase1-cross-build:
     name: Phase 1 cross build (linux -> ${{ matrix.name }})
+    # This producer builds only the Windows and macOS native test archives.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -851,8 +875,9 @@ jobs:
           --upstream-failed "$PHASE1_UPSTREAM_FAILED"
 
   python:
+    needs: pool
     name: Python
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -874,6 +899,7 @@ jobs:
   # cross-ship.yml's cross-build job (reld#59, reld#167).
   cross-release:
     name: Cross release (linux -> ${{ matrix.target }})
+    # The Linux-hosted cross-release build stays on the release runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -932,9 +958,9 @@ jobs:
   # ci/ci_summary.py. `needs` only orders it after the jobs it inspects.
   ci-summary:
     name: CI summary
-    needs: [reuse-decision, hygiene, dylint, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
+    needs: [pool, reuse-decision, hygiene, dylint, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
     if: ${{ always() }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -958,9 +984,9 @@ jobs:
   # repo-wide budget LRU pass (forge-ci/ci.yml#407).
   cache-janitor:
     name: Cache janitor
-    needs: [cancel-superseded, reuse-decision, hygiene, dylint, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
+    needs: [pool, cancel-superseded, reuse-decision, hygiene, dylint, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
     if: always() && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     concurrency:
       group: cache-janitor
