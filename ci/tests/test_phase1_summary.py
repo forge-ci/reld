@@ -3,9 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.phase1_summary import counts
-from ci.phase1_summary import main
-from ci.phase1_summary import skip_reasons
+from ci.phase1_summary import counts, main, skip_reasons
 
 
 def test_counts_rust_and_mimic_results() -> None:
@@ -104,11 +102,15 @@ def test_successful_path_requires_each_expected_log(tmp_path: Path) -> None:
         )
 
 
-def test_upstream_failure_allows_missing_downstream_logs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_upstream_failure_allows_missing_downstream_logs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     versions = tmp_path / "versions.txt"
     versions.write_text("lld 18\n")
     platform_log = tmp_path / "platform-tests.log"
-    platform_log.write_text("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n")
+    platform_log.write_text(
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+    )
     missing_log = tmp_path / "acceptance-tests.log"
 
     assert (
@@ -137,9 +139,13 @@ def test_upstream_failure_allows_missing_downstream_logs(tmp_path: Path, capsys:
     assert f"Missing downstream logs: {missing_log}" in output
 
 
-def test_upstream_failure_allows_missing_versions_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_upstream_failure_allows_missing_versions_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     log = tmp_path / "platform-tests.log"
-    log.write_text("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n")
+    log.write_text(
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+    )
     versions = tmp_path / "versions.txt"
 
     assert (
@@ -162,7 +168,9 @@ def test_upstream_failure_allows_missing_versions_file(tmp_path: Path, capsys: p
 
 def test_successful_path_requires_versions_file(tmp_path: Path) -> None:
     log = tmp_path / "platform-tests.log"
-    log.write_text("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n")
+    log.write_text(
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+    )
 
     with pytest.raises(SystemExit, match="missing expected versions file"):
         main(
@@ -199,7 +207,9 @@ def test_skip_reasons_strip_ansi() -> None:
     assert skip_reasons(text) == collections.Counter({"(no reason given)": 1})
 
 
-def test_summary_lists_skip_reasons(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_summary_lists_skip_reasons(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     versions = tmp_path / "versions.txt"
     versions.write_text("lld 18\n")
     log = tmp_path / "acceptance-tests.log"
@@ -226,7 +236,11 @@ test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
     )
     output = capsys.readouterr().out
     assert "Skipped by reason:" in output
-    assert "| 2 |" in output or "Architecture unverified: riscv64 has no CI acceptance leg (reld#194) | 2 |" in output
+    assert (
+        "| 2 |" in output
+        or "Architecture unverified: riscv64 has no CI acceptance leg (reld#194) | 2 |"
+        in output
+    )
 
 
 def test_summary_without_ignore_lines_has_no_reason_section(
@@ -235,7 +249,9 @@ def test_summary_without_ignore_lines_has_no_reason_section(
     versions = tmp_path / "versions.txt"
     versions.write_text("lld 18\n")
     log = tmp_path / "platform-tests.log"
-    log.write_text("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n")
+    log.write_text(
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+    )
 
     assert (
         main(

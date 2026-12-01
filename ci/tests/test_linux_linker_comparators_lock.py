@@ -39,13 +39,18 @@ def test_published_linux_comparator_assets_are_exact_and_ordered() -> None:
     }
     for name, fields in expected.items():
         entry = lock["comparators"][name]
-        assert entry["url"].endswith({
-            "bfd": "linux-linker-bfd-2.42-x86_64-linux.tar.gz",
-            "lld": "linux-linker-lld-18.1.8-x86_64-linux.tar.gz",
-            "mold": "linux-linker-mold-2.41.0-x86_64-linux.tar.gz",
-            "wild": "linux-linker-wild-0.9.0-x86_64-linux.tar.gz",
-        }[name])
+        assert entry["url"].endswith(
+            {
+                "bfd": "linux-linker-bfd-2.42-x86_64-linux.tar.gz",
+                "lld": "linux-linker-lld-18.1.8-x86_64-linux.tar.gz",
+                "mold": "linux-linker-mold-2.41.0-x86_64-linux.tar.gz",
+                "wild": "linux-linker-wild-0.9.0-x86_64-linux.tar.gz",
+            }[name]
+        )
         assert {field: entry[field] for field in fields} == fields
         assert entry["version_argv"] == ["--version"]
         assert entry["version_stderr"] == ""
-        assert entry["recipe"] == {"remove_arguments": ["--no-fork"], "extra_arguments": []}
+        assert entry["recipe"] == {
+            "remove_arguments": ["--no-fork"],
+            "extra_arguments": [],
+        }

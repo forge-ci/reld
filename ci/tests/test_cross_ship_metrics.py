@@ -5,11 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from ci.cross_ship_metrics import CacheMetrics
-from ci.cross_ship_metrics import format_table
-from ci.cross_ship_metrics import format_wall_time
-from ci.cross_ship_metrics import main
-from ci.cross_ship_metrics import normalize
+from ci.cross_ship_metrics import (
+    CacheMetrics,
+    format_table,
+    format_wall_time,
+    main,
+    normalize,
+)
 
 
 def test_normalize_missing_or_blank_is_unknown() -> None:
@@ -94,7 +96,9 @@ def test_main_prints_target_and_supplied_values(
     assert "2m05s" in output
 
 
-def test_main_appends_table_to_github_step_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_appends_table_to_github_step_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
 
@@ -116,7 +120,9 @@ def test_main_appends_table_to_github_step_summary(tmp_path: Path, monkeypatch: 
     assert "macos-aarch64" in contents
 
 
-def test_main_degrades_cleanly_with_no_optional_flags(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_degrades_cleanly_with_no_optional_flags(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     assert (
         main(
             [

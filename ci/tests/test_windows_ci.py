@@ -14,7 +14,9 @@ from ci.windows_ci import (
 )
 
 
-def test_msvc_linker_uses_visual_studio_tools_instead_of_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_msvc_linker_uses_visual_studio_tools_instead_of_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     tools = tmp_path / "MSVC" / "14.44"
     expected = tools / "bin" / "HostX64" / "x64" / "link.exe"
     expected.parent.mkdir(parents=True)
@@ -118,7 +120,9 @@ def test_native_tests_requires_the_phase1_archive_env(
         windows_ci.native_tests()
 
 
-def test_echoing_non_ascii_child_output_survives_a_cp1252_console(monkeypatch, tmp_path):
+def test_echoing_non_ascii_child_output_survives_a_cp1252_console(
+    monkeypatch, tmp_path
+):
     # The windows-msvc leg died here (reld#130): nextest printed characters cp1252 cannot encode,
     # and echoing them to a cp1252 stdout raised after the child had already succeeded.
     import io
@@ -127,12 +131,18 @@ def test_echoing_non_ascii_child_output_survives_a_cp1252_console(monkeypatch, t
     raw = io.BytesIO()
     console = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
     monkeypatch.setattr(sys, "stdout", console)
-    monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
+    monkeypatch.setattr(
+        sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    )
 
     windows_ci._utf8_console()
     log = tmp_path / "out.log"
     windows_ci._run_logged(
-        [sys.executable, "-c", "import sys; sys.stdout.buffer.write('PASS \\u2714 ok\\n'.encode())"],
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write('PASS \\u2714 ok\\n'.encode())",
+        ],
         log,
     )
     console.flush()

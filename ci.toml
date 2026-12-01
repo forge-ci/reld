@@ -4,7 +4,7 @@
 # under the 10 GB per-repository Actions cache cap.
 schema  = 3
 profile = "rust-bin-app"            # a shipped Rust binary (a linker), not a PyPI distribution
-linter  = "zackees/ci.yml@92106df315bd28de24ef1808c893c91a5859122d"
+linter  = "zackees/ci.yml@eebef02a4828467adde0ab97df15c7672683c45c"
 
 # ── Platforms ──────────────────────────────────────────────────────────────────
 # Taken from the `runs-on`/`target` pairs the workflows actually use. reld compiles
@@ -25,11 +25,11 @@ macos-x64        = { target = "x86_64-apple-darwin",        runs-on = "windows-2
 # ── Suites ─────────────────────────────────────────────────────────────────────
 # The commands `ci.yml` really runs. Only `unit` gates a merge.
 [suites]
-unit      = { run = "cargo test",                     required = true }
+unit      = { run = "soldr cargo test",                     required = true }
 nextest   = { run = "soldr cargo nextest archive --locked --workspace" }
 py        = { run = "uv run --no-sync pytest ci/tests" }
 selfhost  = { run = "uv run --no-sync python ci/selfhost.py", cache = "none" }  # from zero: proves caches mask nothing
-dylint    = { run = "cargo dylint --path dylints/ban_platform_cfg_outside_boundary --workspace -- --all-targets" }
+dylint    = { run = "soldr cargo dylint --path dylints/ban_platform_cfg_outside_boundary --workspace -- --all-targets" }
 
 # ── Flows ──────────────────────────────────────────────────────────────────────
 [flow.pr]

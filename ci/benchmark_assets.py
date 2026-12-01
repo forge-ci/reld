@@ -36,7 +36,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-
 MANIFEST_SCHEMA_VERSION = 1
 CORPUS_JSON = "corpus.json"
 CHUNK = 1 << 20
@@ -73,7 +72,9 @@ def pack_dir(corpus_dir: Path, out_archive: Path) -> None:
     the corpus (including ``corpus.json``) directly into the target directory.
     """
     if not (corpus_dir / CORPUS_JSON).is_file():
-        raise SystemExit(f"{corpus_dir} has no {CORPUS_JSON}; refusing to pack an invalid corpus")
+        raise SystemExit(
+            f"{corpus_dir} has no {CORPUS_JSON}; refusing to pack an invalid corpus"
+        )
     out_archive.parent.mkdir(parents=True, exist_ok=True)
     if _is_targz(out_archive):
         with tarfile.open(out_archive, "w:gz") as tar:
@@ -173,7 +174,9 @@ def entry_from_archive(
     )
 
 
-def build_manifest(entries: list[AssetEntry], *, generated_at: str, corpus_version: str) -> dict[str, Any]:
+def build_manifest(
+    entries: list[AssetEntry], *, generated_at: str, corpus_version: str
+) -> dict[str, Any]:
     """Assemble the manifest dict. Rejects duplicate (platform, configuration)."""
     seen: set[tuple[str, str]] = set()
     for e in entries:
@@ -197,7 +200,13 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
             raise SystemExit(f"manifest missing required field {field_name!r}")
     seen: set[tuple[str, str]] = set()
     for a in manifest["assets"]:
-        for field_name in ("platform", "configuration", "archive_path", "sha256", "bytes"):
+        for field_name in (
+            "platform",
+            "configuration",
+            "archive_path",
+            "sha256",
+            "bytes",
+        ):
             if not a.get(field_name) and a.get(field_name) != 0:
                 raise SystemExit(f"asset missing required field {field_name!r}: {a}")
         if a["configuration"] not in CONFIGURATIONS:
@@ -210,7 +219,9 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         seen.add(key)
 
 
-def resolve_entry(manifest: dict[str, Any], platform: str, configuration: str) -> dict[str, Any] | None:
+def resolve_entry(
+    manifest: dict[str, Any], platform: str, configuration: str
+) -> dict[str, Any] | None:
     """Find the asset for (platform, configuration), or None if not published."""
     for a in manifest["assets"]:
         if a["platform"] == platform and a["configuration"] == configuration:
@@ -220,7 +231,9 @@ def resolve_entry(manifest: dict[str, Any], platform: str, configuration: str) -
 
 def write_manifest(manifest: dict[str, Any], path: Path) -> None:
     validate_manifest(manifest)
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=False) + "\n", encoding="utf-8"
+    )
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
@@ -279,7 +292,9 @@ def fetch_and_extract(
         tmp_archive.unlink(missing_ok=True)
     corpus = dest / entry.get("corpus_json", CORPUS_JSON)
     if not corpus.is_file():
-        raise SystemExit(f"extracted corpus is missing {entry.get('corpus_json', CORPUS_JSON)}")
+        raise SystemExit(
+            f"extracted corpus is missing {entry.get('corpus_json', CORPUS_JSON)}"
+        )
     return dest
 
 
@@ -290,7 +305,9 @@ def fetch_and_extract(
 
 def _cmd_pack(args: argparse.Namespace) -> int:
     pack_dir(args.corpus_dir, args.out)
-    print(f"packed {args.corpus_dir} -> {args.out} ({sha256_file(args.out)}, {args.out.stat().st_size} bytes)")
+    print(
+        f"packed {args.corpus_dir} -> {args.out} ({sha256_file(args.out)}, {args.out.stat().st_size} bytes)"
+    )
     return 0
 
 
@@ -335,7 +352,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("pack", help="pack a corpus dir into an archive (.tar.gz or .tar.zst)")
+    p = sub.add_parser(
+        "pack", help="pack a corpus dir into an archive (.tar.gz or .tar.zst)"
+    )
     p.add_argument("--corpus-dir", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(func=_cmd_pack)

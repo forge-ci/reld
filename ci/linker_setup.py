@@ -237,7 +237,9 @@ def provision(artifact: Artifact, cache_dir: Path) -> str:
         return "hit"
 
     if artifact.sha256.startswith(PLACEHOLDER_PREFIX):
-        raise SystemExit(f"{artifact.name}: sha256 for {artifact.url} is not pinned yet")
+        raise SystemExit(
+            f"{artifact.name}: sha256 for {artifact.url} is not pinned yet"
+        )
 
     cached = download_path(artifact, cache_dir)
     if needs_download(artifact, cache_dir):
@@ -261,7 +263,10 @@ def _link_clang(cache_dir: Path) -> None:
     """Expose the apt-installed clang-22 under stable names in the cache bin dir."""
     bin_dir = cache_dir / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for link_name, target in (("clang", "/usr/bin/clang-22"), ("clang++", "/usr/bin/clang++-22")):
+    for link_name, target in (
+        ("clang", "/usr/bin/clang-22"),
+        ("clang++", "/usr/bin/clang++-22"),
+    ):
         link = bin_dir / link_name
         if link.is_symlink() or link.exists():
             link.unlink()

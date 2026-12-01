@@ -40,7 +40,9 @@ def test_repeated_modes_are_rejected() -> None:
         ("macos", "full-lto", "ld64.lld", "bridge"),
     ],
 )
-def test_expected_engine_matrix(platform: str, mode: str, engine: str, kind: str) -> None:
+def test_expected_engine_matrix(
+    platform: str, mode: str, engine: str, kind: str
+) -> None:
     assert HOSTS[platform].expected_engine(MODES[mode]) == (engine, kind)
 
 
@@ -84,10 +86,13 @@ def test_cargo_json_selects_exact_binary_path() -> None:
         [
             "soldr: wrapper note",
             '{"reason":"compiler-artifact","target":{"name":"other"},"executable":"/x/other"}',
-            '{"reason":"compiler-artifact","target":{"name":"reld-link"},' '"executable":"C:/target/x86_64-pc-windows-msvc/debug/reld-link.exe"}',
+            '{"reason":"compiler-artifact","target":{"name":"reld-link"},'
+            '"executable":"C:/target/x86_64-pc-windows-msvc/debug/reld-link.exe"}',
         ]
     )
-    assert executable_from_cargo_output(output, "reld-link") == Path("C:/target/x86_64-pc-windows-msvc/debug/reld-link.exe")
+    assert executable_from_cargo_output(output, "reld-link") == Path(
+        "C:/target/x86_64-pc-windows-msvc/debug/reld-link.exe"
+    )
 
 
 @pytest.mark.parametrize("magic", [b"BC\xc0\xde", b"\xde\xc0\x17\x0b"])

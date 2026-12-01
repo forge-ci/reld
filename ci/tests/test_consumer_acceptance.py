@@ -13,14 +13,13 @@ from ci.consumer_acceptance import (
     RUST_CRATE_VERSION,
     AcceptanceError,
     cmake_environment,
+    prepare_pcre2_tests,
+    require_exact_output,
     require_logged_outputs,
     require_logged_rust_binary,
-    require_exact_output,
     require_tool,
     rust_environment,
-    prepare_pcre2_tests,
 )
-
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "linker-artifacts.yml"
@@ -46,24 +45,34 @@ def test_rust_environment_selects_exact_linker_and_audit_log(tmp_path: Path) -> 
     assert "CARGO_ENCODED_RUSTFLAGS" not in env
 
 
-def test_linux_rust_environment_uses_clang_to_select_the_exact_linker(tmp_path: Path) -> None:
+def test_linux_rust_environment_uses_clang_to_select_the_exact_linker(
+    tmp_path: Path,
+) -> None:
     target_dir = tmp_path / "target"
     linker = tmp_path / "reld"
     env = rust_environment(HOSTS["linux"], linker, target_dir, tmp_path / "log.jsonl")
 
     assert env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"] == "clang"
-    assert env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
+    assert (
+        env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"]
+        == f"-Clink-arg=-fuse-ld={linker}"
+    )
     assert env["CARGO_ENCODED_RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
 
 
-def test_macos_rust_environment_applies_direct_flavor_to_host_build_scripts(tmp_path: Path) -> None:
+def test_macos_rust_environment_applies_direct_flavor_to_host_build_scripts(
+    tmp_path: Path,
+) -> None:
     linker = tmp_path / "reld"
     env = rust_environment(
         HOSTS["macos"], linker, tmp_path / "target", tmp_path / "log.jsonl"
     )
 
     assert env["CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER"] == "clang"
-    assert env["CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
+    assert (
+        env["CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"]
+        == f"-Clink-arg=-fuse-ld={linker}"
+    )
     assert env["CARGO_ENCODED_RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
     assert env["RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
 
@@ -72,7 +81,9 @@ def test_tool_lookup_preserves_proxy_executable_name() -> None:
     assert Path(require_tool("python")).name.casefold().startswith("python")
 
 
-def test_windows_consumer_environment_drops_unix_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_consumer_environment_drops_unix_locale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("LC_ALL", "C.UTF-8")
 
     env = cmake_environment(Path("reld-link.exe"), host=HOSTS["windows"])
@@ -133,7 +144,9 @@ def test_missing_invocation_log_is_a_hard_failure(tmp_path: Path) -> None:
         )
 
 
-def test_rust_link_proof_matches_the_hashed_output_cargo_requested(tmp_path: Path) -> None:
+def test_rust_link_proof_matches_the_hashed_output_cargo_requested(
+    tmp_path: Path,
+) -> None:
     host = HOSTS["windows"]
     target_dir = tmp_path / "target"
     output = target_dir / host.target / "release" / "deps" / "xsv-deadbeef.exe"
@@ -165,7 +178,9 @@ def test_cmake_override_puts_reld_selection_last() -> None:
     assert "CMAKE_CXX_LINK_EXECUTABLE" in rules
     for line in rules.splitlines():
         if "<CMAKE_" in line and "LINK_LIBRARIES" in line:
-            assert line.index("<LINK_LIBRARIES>") < line.index("-fuse-ld=${RELD_LINKER_SELECTOR}")
+            assert line.index("<LINK_LIBRARIES>") < line.index(
+                "-fuse-ld=${RELD_LINKER_SELECTOR}"
+            )
 
 
 def test_cpp_fixture_exercises_cross_translation_unit_mangling() -> None:

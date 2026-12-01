@@ -42,7 +42,9 @@ from ci.benchmark_stats import (
 # Linkers that MUST produce a real timing on each platform. reld is native on Linux and measured
 # through its target-correct lld bridge front door on Windows/macOS. A bridge result is still a
 # real result: leaving it pending would let the published chart hide a supported product path.
-EXPECTED_LINKERS: dict[str, list[str]] = {target: list(series) for target, series in EXPECTED_SERIES.items()}
+EXPECTED_LINKERS: dict[str, list[str]] = {
+    target: list(series) for target, series in EXPECTED_SERIES.items()
+}
 
 # Retained as a distinct policy mechanism for future documented, intentionally unsupported
 # series. There are deliberately no permanent benchmark gaps after the bridge measurement slice.
@@ -88,53 +90,87 @@ class CoverageResult:
         return not self.violations
 
 
-def check_coverage(report: Report, target: str, *, require_canonical_scenarios: bool = True) -> CoverageResult:
+def check_coverage(
+    report: Report, target: str, *, require_canonical_scenarios: bool = True
+) -> CoverageResult:
     result = CoverageResult(target)
     expected = expected_for(target)
     pending = pending_for(target)
 
     if not expected and not pending:
-        result.violations.append(("<policy>", f"no coverage policy defined for target {target!r}"))
+        result.violations.append(
+            ("<policy>", f"no coverage policy defined for target {target!r}")
+        )
         return result
 
     # The charts use one public workload, so its configuration matrix is part of the contract.
     # Report.scenarios() intentionally de-duplicates for rendering; inspect one
     # complete column instead so a repeated markdown row cannot quietly collapse into one bar.
     if not report.series:
-        result.violations.append(("<configurations>", "benchmark table has no linker series"))
+        result.violations.append(
+            ("<configurations>", "benchmark table has no linker series")
+        )
     elif require_canonical_scenarios:
-        scenario_rows = [r.scenario for r in report.rows if r.series == report.series[0]]
+        scenario_rows = [
+            r.scenario for r in report.rows if r.series == report.series[0]
+        ]
         duplicates = sorted({s for s in scenario_rows if scenario_rows.count(s) > 1})
         missing_scenarios = [s for s in CANONICAL_SCENARIOS if s not in scenario_rows]
         unexpected = sorted(set(scenario_rows) - set(CANONICAL_SCENARIOS))
         if duplicates:
-            result.violations.append(("<configurations>", f"duplicate configuration(s): {', '.join(duplicates)}"))
+            result.violations.append(
+                (
+                    "<configurations>",
+                    f"duplicate configuration(s): {', '.join(duplicates)}",
+                )
+            )
         if missing_scenarios:
-            result.violations.append(("<configurations>", f"missing configuration(s): {', '.join(missing_scenarios)}"))
+            result.violations.append(
+                (
+                    "<configurations>",
+                    f"missing configuration(s): {', '.join(missing_scenarios)}",
+                )
+            )
         if unexpected:
-            result.violations.append(("<configurations>", f"unexpected configuration(s): {', '.join(unexpected)}"))
+            result.violations.append(
+                (
+                    "<configurations>",
+                    f"unexpected configuration(s): {', '.join(unexpected)}",
+                )
+            )
 
     for linker in expected:
         status = report.series_status(linker)
         result.statuses[linker] = status
         if status != "measured":
-            detail = "reported n/a (failed/unavailable)" if status == "na" else f"reported {status}"
-            result.violations.append((linker, f"expected linker {linker!r} must be measured but {detail}"))
+            detail = (
+                "reported n/a (failed/unavailable)"
+                if status == "na"
+                else f"reported {status}"
+            )
+            result.violations.append(
+                (linker, f"expected linker {linker!r} must be measured but {detail}")
+            )
             continue
         # Measured overall, but an expected linker must produce a real timing for *every*
         # scenario — a partial n/a is a silent regression, exactly what #63 forbids.
-        missing = [r.scenario for r in report.rows if r.series == linker and r.seconds is None]
+        missing = [
+            r.scenario for r in report.rows if r.series == linker and r.seconds is None
+        ]
         if missing:
             result.violations.append(
                 (
                     linker,
-                    f"expected linker {linker!r} has no timing for scenario(s): " f"{', '.join(missing)}",
+                    f"expected linker {linker!r} has no timing for scenario(s): "
+                    f"{', '.join(missing)}",
                 )
             )
 
         startup = report.startup_seconds.get(linker)
         if startup is None or startup <= 0:
-            result.violations.append((linker, f"expected linker {linker!r} has no measured startup timing"))
+            result.violations.append(
+                (linker, f"expected linker {linker!r} has no measured startup timing")
+            )
 
     for linker, reason in pending.items():
         status = report.series_status(linker)
@@ -145,7 +181,8 @@ def check_coverage(report: Report, target: str, *, require_canonical_scenarios: 
             result.violations.append(
                 (
                     linker,
-                    f"pending-by-design linker {linker!r} reported a bare n/a; it must be marked " f"pending ({reason})",
+                    f"pending-by-design linker {linker!r} reported a bare n/a; it must be marked "
+                    f"pending ({reason})",
                 )
             )
 
@@ -188,13 +225,17 @@ def render_summary(report: Report, result: CoverageResult) -> str:
         "|:-------|:-----|:-------|",
     ]
     # Cover every series present plus every policy linker, in a stable order.
-    ordered = list(dict.fromkeys([*expected_for(result.target), *pending, *report.series]))
+    ordered = list(
+        dict.fromkeys([*expected_for(result.target), *pending, *report.series])
+    )
     for linker in ordered:
         status = result.statuses.get(linker) or report.series_status(linker)
         # ASCII only: this string is also printed to stdout, which on the Windows CI leg is a
         # redirected (non-tty) stream using the cp1252 locale encoding — emoji would raise
         # UnicodeEncodeError and crash the gate even when coverage is healthy.
-        mark = {"measured": "OK measured", "pending": "-- pending", "na": "XX n/a"}.get(status, status)
+        mark = {"measured": "OK measured", "pending": "-- pending", "na": "XX n/a"}.get(
+            status, status
+        )
         lines.append(f"| {linker} | {role(linker)} | {mark} |")
 
     lines.append("")
@@ -218,7 +259,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--allow-noncanonical-scenarios",
         action="store_true",
-        help=("check linker coverage for a focused smoke/replay table without requiring the " "public no-LTO/ThinLTO/full-LTO configuration manifest"),
+        help=(
+            "check linker coverage for a focused smoke/replay table without requiring the "
+            "public no-LTO/ThinLTO/full-LTO configuration manifest"
+        ),
     )
     args = p.parse_args(argv)
 
@@ -226,7 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     # Prefer the explicit target; fall back to the label the runner stamped in the log.
     target = args.target or report.label
     if not target:
-        sys.stderr.write("no --target given and no benchmark heading found in the log\n")
+        sys.stderr.write(
+            "no --target given and no benchmark heading found in the log\n"
+        )
         return 1
 
     result = check_coverage(
@@ -241,7 +287,11 @@ def main(argv: list[str] | None = None) -> int:
             handle.write(summary)
 
     if not result.ok:
-        sys.stderr.write(f"benchmark coverage gate failed for {target}: " + "; ".join(reason for _, reason in result.violations) + "\n")
+        sys.stderr.write(
+            f"benchmark coverage gate failed for {target}: "
+            + "; ".join(reason for _, reason in result.violations)
+            + "\n"
+        )
         return 1
     return 0
 

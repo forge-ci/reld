@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Attest the lint and compile-only checks before prooft publishes the branch."""
+
+import os
+import sys
+
+PROOFT = "git+https://github.com/forge-ci/prooft@406c7f99b22fab11b8aee2b063eea33741e15fb5"
+CI_LINT = "git+https://github.com/zackees/ci.yml@eebef02a4828467adde0ab97df15c7672683c45c"
+os.execvp("uvx", ["uvx", "--with", CI_LINT, "--from", PROOFT, "prooft", "--push", *sys.argv[1:]])

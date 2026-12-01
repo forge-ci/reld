@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CMAKE_LINK_RULES = REPO_ROOT / "ci" / "cmake" / "reld-link-rules.cmake"
 CPP_FIXTURE = REPO_ROOT / "ci" / "e2e" / "cpp-name-mangling"
@@ -114,7 +113,11 @@ def run_checked(
     if result.stdout:
         print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
     if result.stderr:
-        print(result.stderr, end="" if result.stderr.endswith("\n") else "\n", file=sys.stderr)
+        print(
+            result.stderr,
+            end="" if result.stderr.endswith("\n") else "\n",
+            file=sys.stderr,
+        )
     if result.returncode != 0:
         raise AcceptanceError(f"command exited with {result.returncode}: {rendered}")
     return result
@@ -159,7 +162,9 @@ def rust_environment(
     env.pop("RUSTFLAGS", None)
     env["CARGO_TARGET_DIR"] = str(target_dir)
     key = "CARGO_TARGET_" + host.target.upper().replace("-", "_") + "_LINKER"
-    rustflags_key = "CARGO_TARGET_" + host.target.upper().replace("-", "_") + "_RUSTFLAGS"
+    rustflags_key = (
+        "CARGO_TARGET_" + host.target.upper().replace("-", "_") + "_RUSTFLAGS"
+    )
     if not host.rust_uses_compiler_wrapper:
         env[key] = str(linker)
         env.pop(rustflags_key, None)
@@ -185,13 +190,19 @@ def read_invocations(path: Path) -> list[dict[str, object]]:
     if not path.is_file():
         raise AcceptanceError(f"reld did not create its invocation log: {path}")
     records: list[dict[str, object]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
         try:
             record = json.loads(line)
         except json.JSONDecodeError as error:
-            raise AcceptanceError(f"invalid invocation JSON at {path}:{line_number}") from error
+            raise AcceptanceError(
+                f"invalid invocation JSON at {path}:{line_number}"
+            ) from error
         if not isinstance(record, dict):
-            raise AcceptanceError(f"invocation record at {path}:{line_number} is not an object")
+            raise AcceptanceError(
+                f"invocation record at {path}:{line_number} is not an object"
+            )
         records.append(record)
     if not records:
         raise AcceptanceError(f"reld invocation log is empty: {path}")
@@ -235,7 +246,9 @@ def require_logged_outputs(
         )
 
 
-def require_logged_rust_binary(invocation_log: Path, host: Host, target_dir: Path) -> Path:
+def require_logged_rust_binary(
+    invocation_log: Path, host: Host, target_dir: Path
+) -> Path:
     expected_parent = (target_dir / host.target / "release" / "deps").resolve()
     prefix = f"{RUST_CRATE}-"
     candidates = []
@@ -316,7 +329,9 @@ def exercise_logging_equivalence(
     env_without_log = cmake_environment(linker, host=host)
     selector = cmake_linker_selector(host, linker, env_without_log)
     compiler = require_tool(cc)
-    run_checked([compiler, "-c", source, "-o", object_file], cwd=fixture, env=env_without_log)
+    run_checked(
+        [compiler, "-c", source, "-o", object_file], cwd=fixture, env=env_without_log
+    )
     link_command = [compiler, object_file, "-o", executable, f"-fuse-ld={selector}"]
     if host.name == "windows":
         link_command.extend(["-Xlinker", "/Brepro"])
@@ -329,16 +344,24 @@ def exercise_logging_equivalence(
     require_route(first_link.stdout + first_link.stderr, host, "logging-disabled link")
     baseline = executable.read_bytes()
     second_off_link = run_checked(link_command, cwd=fixture, env=env_without_log)
-    require_route(second_off_link.stdout + second_off_link.stderr, host, "logging-disabled replay")
+    require_route(
+        second_off_link.stdout + second_off_link.stderr, host, "logging-disabled replay"
+    )
     if executable.read_bytes() != baseline:
-        raise AcceptanceError("logging-disabled linker output is not self-deterministic")
+        raise AcceptanceError(
+            "logging-disabled linker output is not self-deterministic"
+        )
 
     env_with_log = cmake_environment(linker, invocation_log, host=host)
     first_on_link = run_checked(link_command, cwd=fixture, env=env_with_log)
-    require_route(first_on_link.stdout + first_on_link.stderr, host, "logging-enabled link")
+    require_route(
+        first_on_link.stdout + first_on_link.stderr, host, "logging-enabled link"
+    )
     logged_baseline = executable.read_bytes()
     second_on_link = run_checked(link_command, cwd=fixture, env=env_with_log)
-    require_route(second_on_link.stdout + second_on_link.stderr, host, "logging-enabled replay")
+    require_route(
+        second_on_link.stdout + second_on_link.stderr, host, "logging-enabled replay"
+    )
     require_logged_outputs(invocation_log, host, [executable], "logging-enabled link")
     if executable.read_bytes() != logged_baseline:
         raise AcceptanceError("logging-enabled linker output is not self-deterministic")
@@ -346,16 +369,24 @@ def exercise_logging_equivalence(
         raise AcceptanceError("RELD_INVOCATION_LOG changed the linked artifact bytes")
 
     executed = run_checked([executable], cwd=fixture, env=env_with_log)
-    require_exact_output(executed, stdout="", description="logging-equivalence executable")
-
+    require_exact_output(
+        executed, stdout="", description="logging-equivalence executable"
+    )
 
 
 def exercise_mingw_equivalence(
-    host: Host, linker: Path, work_dir: Path, *, cc: str,
+    host: Host,
+    linker: Path,
+    work_dir: Path,
+    *,
+    cc: str,
 ) -> None:
     if host.name != "windows":
         return
-    print("== GNU COFF: direct-link equivalence and unresolved-symbol enforcement ==", flush=True)
+    print(
+        "== GNU COFF: direct-link equivalence and unresolved-symbol enforcement ==",
+        flush=True,
+    )
     fixture = work_dir / "mingw-equivalence"
     fixture.mkdir()
     compiler = require_tool(cc)
@@ -368,58 +399,105 @@ def exercise_mingw_equivalence(
     env = os.environ.copy()
     env["RELD_BRIDGE_LINKER"] = backend
     env["RELD_INVOCATION_LOG"] = str(invocation_log)
-    compile_args = [compiler, "--target=x86_64-w64-windows-gnu", "-ffreestanding",
-                    "-fno-stack-protector", "-c", source, "-o", object_file]
+    compile_args = [
+        compiler,
+        "--target=x86_64-w64-windows-gnu",
+        "-ffreestanding",
+        "-fno-stack-protector",
+        "-c",
+        source,
+        "-o",
+        object_file,
+    ]
     run_checked(compile_args, cwd=fixture, env=env)
     # Disable exactly the PE timestamp on both sides; compare every output byte.
-    args = ["-m", "i386pep", "--no-insert-timestamp", "-e", "mainCRTStartup",
-            object_file, "-o", executable]
+    args = [
+        "-m",
+        "i386pep",
+        "--no-insert-timestamp",
+        "-e",
+        "mainCRTStartup",
+        object_file,
+        "-o",
+        executable,
+    ]
     # The packaged Windows binary is the MSVC-dispatch alias reld-link.exe.
     # Override that alias explicitly for this GNU command line.
     baseline: bytes | None = None
     response = fixture / "compat.rsp"
     response.write_text("--allow-shlib-undefined\n", encoding="utf-8")
-    for command in ([backend, *args], [backend, *args],
-                    [linker, "-flavor", "gnu", *args, "--allow-shlib-undefined"],
-                    [linker, "-flavor", "gnu", *args, "@" + str(response)]):
+    for command in (
+        [backend, *args],
+        [backend, *args],
+        [linker, "-flavor", "gnu", *args, "--allow-shlib-undefined"],
+        [linker, "-flavor", "gnu", *args, "@" + str(response)],
+    ):
         run_checked(command, cwd=fixture, env=env)
         artifact = executable.read_bytes()
         if baseline is None:
             baseline = artifact
         elif artifact != baseline:
-            raise AcceptanceError("GNU COFF direct/reld replay changed executable bytes")
+            raise AcceptanceError(
+                "GNU COFF direct/reld replay changed executable bytes"
+            )
         executed = run_checked([executable], cwd=fixture, env=env)
         require_exact_output(executed, stdout="", description="GNU COFF executable")
     records = read_invocations(invocation_log)
-    successful = [record for record in records if record.get("schema") == 1
-                  and record.get("status") == "success"
-                  and record.get("route_kind") == "bridge"
-                  and record.get("engine") == "lld-mingw"
-                  and record_output(record) == executable.resolve()]
+    successful = [
+        record
+        for record in records
+        if record.get("schema") == 1
+        and record.get("status") == "success"
+        and record.get("route_kind") == "bridge"
+        and record.get("engine") == "lld-mingw"
+        and record_output(record) == executable.resolve()
+    ]
     if len(successful) != 2:
         raise AcceptanceError("GNU COFF fixture did not record both lld-mingw links")
 
-    source.write_text("extern int missing_symbol(void);\n"
-                      "int mainCRTStartup(void) { return missing_symbol(); }\n", encoding="utf-8")
+    source.write_text(
+        "extern int missing_symbol(void);\n"
+        "int mainCRTStartup(void) { return missing_symbol(); }\n",
+        encoding="utf-8",
+    )
     run_checked(compile_args, cwd=fixture, env=env)
-    for command in ([backend, *args], [linker, "-flavor", "gnu", *args, "--allow-shlib-undefined"]):
-        result = subprocess.run([os.fspath(item) for item in command], cwd=fixture,
-                                env=env, text=True, capture_output=True,
-                                errors="replace", check=False)
+    for command in (
+        [backend, *args],
+        [linker, "-flavor", "gnu", *args, "--allow-shlib-undefined"],
+    ):
+        result = subprocess.run(
+            [os.fspath(item) for item in command],
+            cwd=fixture,
+            env=env,
+            text=True,
+            capture_output=True,
+            errors="replace",
+            check=False,
+        )
         if result.returncode == 0 or "missing_symbol" not in result.stderr:
-            raise AcceptanceError("GNU COFF failed to reject the unresolved missing_symbol")
+            raise AcceptanceError(
+                "GNU COFF failed to reject the unresolved missing_symbol"
+            )
 
 
-def checkout_pinned(repository: str, commit: str, destination: Path, env: Mapping[str, str]) -> None:
+def checkout_pinned(
+    repository: str, commit: str, destination: Path, env: Mapping[str, str]
+) -> None:
     destination.mkdir(parents=True)
     git = require_tool("git")
     run_checked([git, "init"], cwd=destination, env=env)
     run_checked([git, "remote", "add", "origin", repository], cwd=destination, env=env)
-    run_checked([git, "fetch", "--depth", "1", "origin", commit], cwd=destination, env=env)
+    run_checked(
+        [git, "fetch", "--depth", "1", "origin", commit], cwd=destination, env=env
+    )
     run_checked([git, "checkout", "--detach", "FETCH_HEAD"], cwd=destination, env=env)
-    actual = run_checked([git, "rev-parse", "HEAD"], cwd=destination, env=env).stdout.strip()
+    actual = run_checked(
+        [git, "rev-parse", "HEAD"], cwd=destination, env=env
+    ).stdout.strip()
     if actual != commit:
-        raise AcceptanceError(f"pinned checkout drifted: expected {commit}, got {actual}")
+        raise AcceptanceError(
+            f"pinned checkout drifted: expected {commit}, got {actual}"
+        )
 
 
 def prepare_pcre2_tests(host: Host, source: Path) -> None:
@@ -430,11 +508,11 @@ def prepare_pcre2_tests(host: Host, source: Path) -> None:
     helper = str(PCRE2_TEST_TOOLS)
     replacements = {
         "set printf=cscript //nologo printf.js": (
-            f'set printf=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass '
+            f"set printf=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass "
             f'-File "{helper}" printf'
         ),
         "set trnull=cscript //nologo trnull.js": (
-            f'set trnull=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass '
+            f"set trnull=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass "
             f'-File "{helper}" trnull'
         ),
     }
@@ -526,7 +604,9 @@ def ctest_count(build_dir: Path, env: Mapping[str, str]) -> int:
         payload = json.loads(listed.stdout)
         return len(payload["tests"])
     except (json.JSONDecodeError, KeyError, TypeError) as error:
-        raise AcceptanceError(f"could not parse CTest inventory for {build_dir}") from error
+        raise AcceptanceError(
+            f"could not parse CTest inventory for {build_dir}"
+        ) from error
 
 
 def run_ctest(build_dir: Path, linker: Path, host: Host, *, minimum_tests: int) -> None:
@@ -586,7 +666,9 @@ def exercise_c(host: Host, linker: Path, work_dir: Path, *, cc: str) -> None:
     run_ctest(build, linker, host, minimum_tests=3)
 
 
-def exercise_cpp(host: Host, linker: Path, work_dir: Path, *, cc: str, cxx: str) -> None:
+def exercise_cpp(
+    host: Host, linker: Path, work_dir: Path, *, cc: str, cxx: str
+) -> None:
     print("== C++ consumer: name-mangling fixture ==", flush=True)
     build = work_dir / "cpp-name-mangling-build"
     invocation_log = work_dir / "cpp-name-mangling-invocations.jsonl"

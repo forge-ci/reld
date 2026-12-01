@@ -15,11 +15,12 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-
 SCHEMA = "https://zackees.github.io/manifest.json/v1/manifest.schema.json"
 TOOL = "reld"
 VERSION_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
-ASSET_RE = re.compile(r"^reld-v(?P<version>\d+\.\d+\.\d+)-(?P<triple>.+)\.(?P<extension>tar\.gz|zip)$")
+ASSET_RE = re.compile(
+    r"^reld-v(?P<version>\d+\.\d+\.\d+)-(?P<triple>.+)\.(?P<extension>tar\.gz|zip)$"
+)
 PLATFORMS = {
     "x86_64-unknown-linux-gnu": {"os": "linux", "arch": "x86_64", "libc": "glibc"},
     "aarch64-unknown-linux-gnu": {"os": "linux", "arch": "aarch64", "libc": "glibc"},
@@ -42,7 +43,9 @@ def _sha256(path: Path) -> str:
 def _asset(*, filename: str, size: int, sha256: str, url: str) -> dict[str, Any]:
     return {
         "filename": filename,
-        "media_type": "application/zip" if filename.endswith(".zip") else "application/gzip",
+        "media_type": "application/zip"
+        if filename.endswith(".zip")
+        else "application/gzip",
         "size_bytes": size,
         "sha256": sha256,
         "urls": [url],
@@ -119,16 +122,30 @@ def _github_assets(release: dict[str, Any]) -> list[dict[str, Any]]:
     for asset in release["assets"]:
         digest = asset.get("digest", "")
         if not isinstance(digest, str) or not digest.startswith("sha256:"):
-            raise ValueError(f"GitHub did not provide a SHA-256 digest for {asset['name']!r}")
-        result.append({"name": asset["name"], "size": asset["size"], "sha256": digest.removeprefix("sha256:")})
+            raise ValueError(
+                f"GitHub did not provide a SHA-256 digest for {asset['name']!r}"
+            )
+        result.append(
+            {
+                "name": asset["name"],
+                "size": asset["size"],
+                "sha256": digest.removeprefix("sha256:"),
+            }
+        )
     return result
 
 
-def catalog_document(*, repository: str, releases: list[dict[str, Any]], online_url: str) -> dict[str, Any]:
+def catalog_document(
+    *, repository: str, releases: list[dict[str, Any]], online_url: str
+) -> dict[str, Any]:
     stable_releases: list[dict[str, Any]] = []
     for release in releases:
         tag = release.get("tag_name", "")
-        if release.get("draft") or release.get("prerelease") or VERSION_RE.fullmatch(tag) is None:
+        if (
+            release.get("draft")
+            or release.get("prerelease")
+            or VERSION_RE.fullmatch(tag) is None
+        ):
             continue
         published_at = release.get("published_at")
         if not published_at:
@@ -138,7 +155,9 @@ def catalog_document(*, repository: str, releases: list[dict[str, Any]], online_
         raise ValueError("no published stable vX.Y.Z releases found")
     latest_release = max(
         stable_releases,
-        key=lambda release: tuple(map(int, release["tag_name"].removeprefix("v").split("."))),
+        key=lambda release: tuple(
+            map(int, release["tag_name"].removeprefix("v").split("."))
+        ),
     )
     stable = [
         release_document(
@@ -165,7 +184,9 @@ def catalog_document(*, repository: str, releases: list[dict[str, Any]], online_
 
 def _write_json(path: Path, document: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def build_release(args: argparse.Namespace) -> None:
@@ -176,7 +197,12 @@ def build_release(args: argparse.Namespace) -> None:
     ]
     _write_json(
         args.output,
-        release_document(repository=args.repository, tag=args.tag, published_at=args.published_at, assets=assets),
+        release_document(
+            repository=args.repository,
+            tag=args.tag,
+            published_at=args.published_at,
+            assets=assets,
+        ),
     )
 
 
@@ -196,7 +222,9 @@ def build_catalog(args: argparse.Namespace) -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     _write_json(
         args.output_dir / "manifest.json",
-        catalog_document(repository=args.repository, releases=releases, online_url=args.online_url),
+        catalog_document(
+            repository=args.repository, releases=releases, online_url=args.online_url
+        ),
     )
     shutil.copy2(args.template, args.output_dir / "index.html")
     (args.output_dir / ".nojekyll").touch()
@@ -205,7 +233,9 @@ def build_catalog(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
-    release = commands.add_parser("release", help="write one release's Release manifest")
+    release = commands.add_parser(
+        "release", help="write one release's Release manifest"
+    )
     release.add_argument("--repository", required=True)
     release.add_argument("--tag", required=True)
     release.add_argument("--published-at", required=True)

@@ -43,7 +43,9 @@ NOISY_BUILD_OUTPUT = (
 # ---------------------------------------------------------------------------
 
 
-def _valid_project_dict(name: str = "proj", sha256: str = "a" * 64, **overrides) -> dict:
+def _valid_project_dict(
+    name: str = "proj", sha256: str = "a" * 64, **overrides
+) -> dict:
     project = {
         "name": name,
         "language": "c",
@@ -85,7 +87,15 @@ def _project(**overrides) -> corpus.Project:
     return corpus.Project(**fields)
 
 
-def _result(*, status: str, name: str = "proj", stage=None, first_line=None, control=None, seconds: float = 1.5):
+def _result(
+    *,
+    status: str,
+    name: str = "proj",
+    stage=None,
+    first_line=None,
+    control=None,
+    seconds: float = 1.5,
+):
     return corpus.ProjectResult(
         name=name,
         language="c",
@@ -181,13 +191,17 @@ def _canned_result(name: str, status: str) -> corpus.ProjectResult:
 def test_real_manifest_pins_every_project() -> None:
     projects = corpus.load_manifest(corpus.DEFAULT_MANIFEST)
 
-    assert len(projects) >= 5, f"only {len(projects)} projects in {corpus.DEFAULT_MANIFEST}"
+    assert len(projects) >= 5, (
+        f"only {len(projects)} projects in {corpus.DEFAULT_MANIFEST}"
+    )
 
     names = [p.name for p in projects]
     assert len(names) == len(set(names)), f"duplicate project name among {names}"
 
     languages = {p.language for p in projects}
-    assert {"c", "c++", "rust"} <= languages, f"corpus is missing a language, got {languages}"
+    assert {"c", "c++", "rust"} <= languages, (
+        f"corpus is missing a language, got {languages}"
+    )
 
     stressors = {stressor for p in projects for stressor in p.stressors}
     required = {"static", "tls", "shared-library", "build-scripts", "templates"}
@@ -196,8 +210,12 @@ def test_real_manifest_pins_every_project() -> None:
 
     for project in projects:
         assert project.revision, f"{project.name}: empty revision"
-        assert SHA256_RE.match(project.sha256), f"{project.name}: sha256 is not a pinned digest ({project.sha256!r})"
-        assert project.url.startswith("https://"), f"{project.name}: url is not https ({project.url!r})"
+        assert SHA256_RE.match(project.sha256), (
+            f"{project.name}: sha256 is not a pinned digest ({project.sha256!r})"
+        )
+        assert project.url.startswith("https://"), (
+            f"{project.name}: url is not https ({project.url!r})"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -246,19 +264,33 @@ def _mutate_missing_revision(manifest: dict) -> dict:
 
 
 REJECTION_CASES = [
-    pytest.param(_mutate_unpinned_sha, ("proj", "--pin"), id="unpinned-sha-without-flag"),
+    pytest.param(
+        _mutate_unpinned_sha, ("proj", "--pin"), id="unpinned-sha-without-flag"
+    ),
     pytest.param(_mutate_bad_sha_hex, ("proj", "sha256"), id="sha256-not-64-hex"),
     pytest.param(_mutate_bad_url_scheme, ("proj", "url"), id="url-not-https"),
-    pytest.param(_mutate_duplicate_name, ("proj", "duplicate"), id="duplicate-project-name"),
-    pytest.param(_mutate_traversal_artifact, ("proj", "artifact"), id="artifact-path-traversal"),
+    pytest.param(
+        _mutate_duplicate_name, ("proj", "duplicate"), id="duplicate-project-name"
+    ),
+    pytest.param(
+        _mutate_traversal_artifact, ("proj", "artifact"), id="artifact-path-traversal"
+    ),
     pytest.param(_mutate_empty_build, ("proj", "build"), id="empty-build-list"),
-    pytest.param(_mutate_unsupported_schema_version, ("schema_version",), id="unsupported-schema-version"),
-    pytest.param(_mutate_missing_revision, ("proj", "revision"), id="missing-revision-key"),
+    pytest.param(
+        _mutate_unsupported_schema_version,
+        ("schema_version",),
+        id="unsupported-schema-version",
+    ),
+    pytest.param(
+        _mutate_missing_revision, ("proj", "revision"), id="missing-revision-key"
+    ),
 ]
 
 
 @pytest.mark.parametrize("mutate, expected_substrings", REJECTION_CASES)
-def test_load_manifest_rejects_malformed_projects(tmp_path: Path, mutate, expected_substrings) -> None:
+def test_load_manifest_rejects_malformed_projects(
+    tmp_path: Path, mutate, expected_substrings
+) -> None:
     manifest = mutate(_manifest_dict(_valid_project_dict()))
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -268,7 +300,9 @@ def test_load_manifest_rejects_malformed_projects(tmp_path: Path, mutate, expect
 
     message = str(error.value)
     for substring in expected_substrings:
-        assert substring in message, f"expected {substring!r} in error message {message!r}"
+        assert substring in message, (
+            f"expected {substring!r} in error message {message!r}"
+        )
 
 
 def test_load_manifest_allows_unpinned_with_explicit_flag(tmp_path: Path) -> None:
@@ -295,21 +329,27 @@ CLASSIFY_CASES = [
         id="reld-succeeds",
     ),
     pytest.param(
-        corpus.Outcome(ok=False, stage="build", output="ld.reld: error: undefined symbol: foo"),
+        corpus.Outcome(
+            ok=False, stage="build", output="ld.reld: error: undefined symbol: foo"
+        ),
         corpus.Outcome(ok=True, stage="build", output="ok"),
         corpus.FAIL,
         "build",
         id="build-fails-control-passes",
     ),
     pytest.param(
-        corpus.Outcome(ok=False, stage="smoke", output="assertion failed: got 1 want 0"),
+        corpus.Outcome(
+            ok=False, stage="smoke", output="assertion failed: got 1 want 0"
+        ),
         corpus.Outcome(ok=True, stage="smoke", output="ok"),
         corpus.FAIL,
         "smoke",
         id="smoke-fails-control-passes",
     ),
     pytest.param(
-        corpus.Outcome(ok=False, stage="build", output="ld.reld: error: relocation truncated"),
+        corpus.Outcome(
+            ok=False, stage="build", output="ld.reld: error: relocation truncated"
+        ),
         corpus.Outcome(ok=False, stage="build", output="cc: internal compiler error"),
         corpus.HARNESS_ERROR,
         "build",
@@ -325,7 +365,9 @@ CLASSIFY_CASES = [
     pytest.param(
         # reld was never actually exercised here (verification failed before it could be); this
         # must never read as a reld pass or a reld failure, only as a harness error.
-        corpus.Outcome(ok=False, stage="verify", output="binary was not linked by reld"),
+        corpus.Outcome(
+            ok=False, stage="verify", output="binary was not linked by reld"
+        ),
         corpus.Outcome(ok=True, stage="build", output="ok"),
         corpus.HARNESS_ERROR,
         "verify",
@@ -334,11 +376,15 @@ CLASSIFY_CASES = [
 ]
 
 
-@pytest.mark.parametrize("reld, control, expected_status, expected_stage", CLASSIFY_CASES)
+@pytest.mark.parametrize(
+    "reld, control, expected_status, expected_stage", CLASSIFY_CASES
+)
 def test_classify(reld, control, expected_status, expected_stage) -> None:
     status, stage, first_line = corpus.classify(reld, control)
 
-    assert status == expected_status, f"reld={reld} control={control} -> {status}/{stage}/{first_line!r}"
+    assert status == expected_status, (
+        f"reld={reld} control={control} -> {status}/{stage}/{first_line!r}"
+    )
     assert stage == expected_stage
 
     if expected_status == corpus.PASS:
@@ -359,7 +405,12 @@ def test_classify_build_failure_without_control_is_a_harness_bug() -> None:
 
 
 FIRST_FAILURE_LINE_CASES = [
-    pytest.param(NOISY_BUILD_OUTPUT, None, "ld.reld: error: undefined symbol: foo", id="picks-the-error-line-out-of-noise"),
+    pytest.param(
+        NOISY_BUILD_OUTPUT,
+        None,
+        "ld.reld: error: undefined symbol: foo",
+        id="picks-the-error-line-out-of-noise",
+    ),
     pytest.param(
         "checking things...\ncompiling objects\nbuild finished\n\n",
         None,
@@ -391,13 +442,27 @@ def test_first_failure_line_truncates_a_long_line_without_a_newline() -> None:
 def test_pass_rate_and_build_report_are_honest_about_harness_errors() -> None:
     results = (
         [_result(status=corpus.PASS, name=f"pass-{i}") for i in range(3)]
-        + [_result(status=corpus.FAIL, name="broken", stage="build", first_line="boom", control="pass")]
-        + [_result(status=corpus.HARNESS_ERROR, name=f"flaky-{i}", stage="fetch") for i in range(2)]
+        + [
+            _result(
+                status=corpus.FAIL,
+                name="broken",
+                stage="build",
+                first_line="boom",
+                control="pass",
+            )
+        ]
+        + [
+            _result(status=corpus.HARNESS_ERROR, name=f"flaky-{i}", stage="fetch")
+            for i in range(2)
+        ]
     )
 
     # A harness error is excluded from the denominator: it neither inflates nor deflates the rate.
     assert corpus.pass_rate(results) == pytest.approx(0.75)
-    assert corpus.pass_rate([r for r in results if r.status == corpus.HARNESS_ERROR]) is None
+    assert (
+        corpus.pass_rate([r for r in results if r.status == corpus.HARNESS_ERROR])
+        is None
+    )
 
     report = corpus.build_report(
         results,
@@ -419,7 +484,13 @@ def test_pass_rate_and_build_report_are_honest_about_harness_errors() -> None:
 def test_build_report_round_trips_through_json_with_exact_keys() -> None:
     results = [
         _result(status=corpus.PASS, name="a"),
-        _result(status=corpus.FAIL, name="b", stage="build", first_line="boom", control="pass"),
+        _result(
+            status=corpus.FAIL,
+            name="b",
+            stage="build",
+            first_line="boom",
+            control="pass",
+        ),
         _result(status=corpus.HARNESS_ERROR, name="c", stage="fetch"),
     ]
 
@@ -457,7 +528,9 @@ def test_build_report_round_trips_through_json_with_exact_keys() -> None:
             "control",
             "seconds",
         }
-        assert project["status"] in {corpus.PASS, corpus.FAIL, corpus.HARNESS_ERROR}, project
+        assert project["status"] in {corpus.PASS, corpus.FAIL, corpus.HARNESS_ERROR}, (
+            project
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -465,7 +538,9 @@ def test_build_report_round_trips_through_json_with_exact_keys() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_render_summary_reports_the_rate_and_one_row_per_project_even_with_pipes() -> None:
+def test_render_summary_reports_the_rate_and_one_row_per_project_even_with_pipes() -> (
+    None
+):
     results = (
         [_result(status=corpus.PASS, name=f"pass-{i}") for i in range(3)]
         + [
@@ -490,7 +565,9 @@ def test_render_summary_reports_the_rate_and_one_row_per_project_even_with_pipes
     summary = corpus.render_summary(report)
 
     assert summary.startswith("### reld link corpus")
-    assert "3/4" in summary  # 3 pass out of 4 reld-attributable outcomes; the harness error is excluded.
+    assert (
+        "3/4" in summary
+    )  # 3 pass out of 4 reld-attributable outcomes; the harness error is excluded.
     assert "harness" in summary.lower()
 
     table_lines = [line for line in summary.splitlines() if line.startswith("|")]
@@ -510,7 +587,11 @@ def test_fetch_verifies_downloads_and_rejects_bad_ones(tmp_path: Path) -> None:
     downloads = tmp_path / "downloads"
     downloads.mkdir()
 
-    good = corpus.fetch(_project(sha256=digest), downloads, opener=lambda url, timeout: tarball.open("rb"))
+    good = corpus.fetch(
+        _project(sha256=digest),
+        downloads,
+        opener=lambda url, timeout: tarball.open("rb"),
+    )
     assert good.is_file()
     assert hashlib.sha256(good.read_bytes()).hexdigest() == digest
 
@@ -537,12 +618,23 @@ def test_fetch_verifies_downloads_and_rejects_bad_ones(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_attempt_env_drives_reld_only_through_ld_path_for_both_c_and_rust(tmp_path: Path) -> None:
+def test_attempt_env_drives_reld_only_through_ld_path_for_both_c_and_rust(
+    tmp_path: Path,
+) -> None:
     base_env = {"PATH": "/usr/bin"}
 
     c_project = _project(language="c", ldflags=("-static",))
-    c_with_reld = corpus.attempt_env(c_project, Path("/abs/reld"), cc="clang", cxx="clang++", base_env=base_env, root=tmp_path)
-    c_control = corpus.attempt_env(c_project, None, cc="clang", cxx="clang++", base_env=base_env, root=tmp_path)
+    c_with_reld = corpus.attempt_env(
+        c_project,
+        Path("/abs/reld"),
+        cc="clang",
+        cxx="clang++",
+        base_env=base_env,
+        root=tmp_path,
+    )
+    c_control = corpus.attempt_env(
+        c_project, None, cc="clang", cxx="clang++", base_env=base_env, root=tmp_path
+    )
 
     assert "--ld-path=/abs/reld" in c_with_reld["LDFLAGS"]
     assert "-static" in c_with_reld["LDFLAGS"]
@@ -551,11 +643,20 @@ def test_attempt_env_drives_reld_only_through_ld_path_for_both_c_and_rust(tmp_pa
 
     rust_project = _project(language="rust", ldflags=())
     rust_with_reld = corpus.attempt_env(
-        rust_project, Path("/abs/reld"), cc="clang", cxx="clang++", base_env=base_env, root=tmp_path
+        rust_project,
+        Path("/abs/reld"),
+        cc="clang",
+        cxx="clang++",
+        base_env=base_env,
+        root=tmp_path,
     )
-    rust_control = corpus.attempt_env(rust_project, None, cc="clang", cxx="clang++", base_env=base_env, root=tmp_path)
+    rust_control = corpus.attempt_env(
+        rust_project, None, cc="clang", cxx="clang++", base_env=base_env, root=tmp_path
+    )
 
-    assert rust_with_reld["RUSTFLAGS"] == "-C linker=clang -C link-arg=--ld-path=/abs/reld"
+    assert (
+        rust_with_reld["RUSTFLAGS"] == "-C linker=clang -C link-arg=--ld-path=/abs/reld"
+    )
     assert rust_control["RUSTFLAGS"] == "-C linker=clang"
     # rustc's own -C linker must always be the cc driver, never reld directly (reld is a pure
     # linker, only ever invoked via clang's --ld-path).
@@ -604,7 +705,10 @@ RUN_PROJECT_CASES = [
 ]
 
 
-@pytest.mark.parametrize("runner, linked_by_reld_result, expected_status, expected_stage, expected_control", RUN_PROJECT_CASES)
+@pytest.mark.parametrize(
+    "runner, linked_by_reld_result, expected_status, expected_stage, expected_control",
+    RUN_PROJECT_CASES,
+)
 def test_run_project_classifies_the_outcome_end_to_end(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -626,7 +730,9 @@ def test_run_project_classifies_the_outcome_end_to_end(
         opener=opener,
     )
 
-    assert result.status == expected_status, f"stage={result.stage} first_line={result.first_line!r}"
+    assert result.status == expected_status, (
+        f"stage={result.stage} first_line={result.first_line!r}"
+    )
     assert result.stage == expected_stage
     if expected_control is not None:
         assert result.control == expected_control
@@ -645,11 +751,15 @@ def test_main_reports_a_missing_reld_without_running_any_project(
     missing_reld = tmp_path / "nope"
 
     def fail_if_called(*args, **kwargs):
-        raise AssertionError("run_project must not be called when --reld does not exist")
+        raise AssertionError(
+            "run_project must not be called when --reld does not exist"
+        )
 
     monkeypatch.setattr(corpus, "run_project", fail_if_called)
 
-    exit_code = corpus.main(["--reld", str(missing_reld), "--manifest", str(corpus.DEFAULT_MANIFEST)])
+    exit_code = corpus.main(
+        ["--reld", str(missing_reld), "--manifest", str(corpus.DEFAULT_MANIFEST)]
+    )
 
     assert exit_code == 1
     captured = capsys.readouterr()
@@ -658,11 +768,15 @@ def test_main_reports_a_missing_reld_without_running_any_project(
 
 MAIN_PUBLISH_CASES = [
     pytest.param((corpus.PASS, corpus.FAIL), 0, 0.5, id="mixed-pass-and-fail"),
-    pytest.param((corpus.HARNESS_ERROR, corpus.HARNESS_ERROR), 2, None, id="all-harness-error"),
+    pytest.param(
+        (corpus.HARNESS_ERROR, corpus.HARNESS_ERROR), 2, None, id="all-harness-error"
+    ),
 ]
 
 
-@pytest.mark.parametrize("statuses, expected_exit_code, expected_pass_rate", MAIN_PUBLISH_CASES)
+@pytest.mark.parametrize(
+    "statuses, expected_exit_code, expected_pass_rate", MAIN_PUBLISH_CASES
+)
 def test_main_publishes_the_report_and_signals_overall_result(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -672,7 +786,9 @@ def test_main_publishes_the_report_and_signals_overall_result(
 ) -> None:
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(
-        json.dumps(_manifest_dict(_valid_project_dict(name="a"), _valid_project_dict(name="b"))),
+        json.dumps(
+            _manifest_dict(_valid_project_dict(name="a"), _valid_project_dict(name="b"))
+        ),
         encoding="utf-8",
     )
     reld = tmp_path / "reld"
@@ -684,9 +800,13 @@ def test_main_publishes_the_report_and_signals_overall_result(
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
-    canned = iter(_canned_result(name, status) for name, status in zip(("a", "b"), statuses))
+    canned = iter(
+        _canned_result(name, status) for name, status in zip(("a", "b"), statuses)
+    )
     monkeypatch.setattr(corpus, "run_project", lambda *args, **kwargs: next(canned))
-    monkeypatch.setattr(corpus, "reld_identity", lambda *args, **kwargs: ("abc", "Reld test"))
+    monkeypatch.setattr(
+        corpus, "reld_identity", lambda *args, **kwargs: ("abc", "Reld test")
+    )
     monkeypatch.setattr(corpus, "runner_info", lambda *args, **kwargs: {"name": "test"})
 
     exit_code = corpus.main(
@@ -716,7 +836,9 @@ def test_main_publishes_the_report_and_signals_overall_result(
 # ---------------------------------------------------------------------------
 
 
-def test_corpus_workflow_runs_on_schedule_and_after_benchmark_stats_not_on_every_push() -> None:
+def test_corpus_workflow_runs_on_schedule_and_after_benchmark_stats_not_on_every_push() -> (
+    None
+):
     text = WORKFLOW.read_text(encoding="utf-8")
 
     assert "workflow_dispatch:" in text

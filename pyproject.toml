@@ -14,3 +14,10 @@ dev = ["pytest>=8.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["ci/tests"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.basedpyright]
+include = ["ci"]
+typeCheckingMode = "basic"

@@ -55,7 +55,7 @@ def _lock(
             "bytes": archive_bytes,
         },
         "link": {
-            "arguments": ["--no-fork", f"@{{CORPUS}}/link.rsp", "-o", "{OUTPUT}"],
+            "arguments": ["--no-fork", "@{CORPUS}/link.rsp", "-o", "{OUTPUT}"],
             "cwd": ".",
             "environment": {"LC_ALL": "C", "PATH": "/usr/bin"},
             "stdout_utf8": "",
@@ -103,7 +103,9 @@ def corpus_files() -> dict[str, bytes]:
     return {"objects/input.o": b"ELF-object", "link.rsp": b"objects/input.o\n"}
 
 
-def test_lock_requires_pinned_provenance_and_fixed_replay_contract(corpus_files) -> None:
+def test_lock_requires_pinned_provenance_and_fixed_replay_contract(
+    corpus_files,
+) -> None:
     lock = _lock(corpus_files)
     validate_lock(lock)
 
@@ -117,7 +119,9 @@ def test_lock_requires_pinned_provenance_and_fixed_replay_contract(corpus_files)
         validate_lock(lock)
 
 
-def test_lock_requires_exact_output_placeholder_and_complete_response_closure(corpus_files) -> None:
+def test_lock_requires_exact_output_placeholder_and_complete_response_closure(
+    corpus_files,
+) -> None:
     lock = _lock(corpus_files)
     lock["link"]["arguments"] = ["--no-fork", "@{CORPUS}/link.rsp"]
     with pytest.raises(ReplayError, match="exactly once"):
@@ -136,14 +140,20 @@ def test_lock_requires_no_fork_for_link_process_timing(corpus_files) -> None:
         validate_lock(lock)
 
 
-def test_unpublished_archive_requires_explicit_local_override(tmp_path, corpus_files) -> None:
+def test_unpublished_archive_requires_explicit_local_override(
+    tmp_path, corpus_files
+) -> None:
     lock = _lock(corpus_files)
     validate_lock(lock)
     with pytest.raises(ReplayError, match="pass --archive"):
-        acquire_archive(lock, archive_override=None, destination=tmp_path / "download.tar.gz")
+        acquire_archive(
+            lock, archive_override=None, destination=tmp_path / "download.tar.gz"
+        )
 
 
-def test_local_archive_is_hashed_then_complete_closure_is_verified(tmp_path, corpus_files) -> None:
+def test_local_archive_is_hashed_then_complete_closure_is_verified(
+    tmp_path, corpus_files
+) -> None:
     archive = _archive(tmp_path, corpus_files)
     lock = _lock(
         corpus_files,
@@ -182,7 +192,9 @@ def test_archive_tampering_fails_before_extraction(tmp_path, corpus_files) -> No
     ("left", "right", "expected"),
     [(b"same", b"same", None), (b"abc", b"axc", 1), (b"abc", b"abcd", 3)],
 )
-def test_first_differing_offset_includes_length_mismatch(tmp_path, left, right, expected) -> None:
+def test_first_differing_offset_includes_length_mismatch(
+    tmp_path, left, right, expected
+) -> None:
     left_path = tmp_path / "left"
     right_path = tmp_path / "right"
     left_path.write_bytes(left)
@@ -224,7 +236,9 @@ def test_link_timer_excludes_native_oracle(tmp_path, corpus_files, monkeypatch) 
     assert calls[1] == [str(output), "--version"]
 
 
-def test_native_oracle_requires_exact_bytes(tmp_path, corpus_files, monkeypatch) -> None:
+def test_native_oracle_requires_exact_bytes(
+    tmp_path, corpus_files, monkeypatch
+) -> None:
     corpus = tmp_path / "corpus"
     _write_corpus(corpus, corpus_files)
     output = tmp_path / "clang"
@@ -233,7 +247,9 @@ def test_native_oracle_requires_exact_bytes(tmp_path, corpus_files, monkeypatch)
     monkeypatch.setattr(
         replay_module.subprocess,
         "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, b"wrong\n", b""),
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 0, b"wrong\n", b""
+        ),
     )
     with pytest.raises(ReplayError, match="native oracle mismatch"):
         replay_module._run_native_oracle(
@@ -245,7 +261,9 @@ def test_native_oracle_requires_exact_bytes(tmp_path, corpus_files, monkeypatch)
         )
 
 
-def test_identity_gate_retains_all_four_outputs_and_first_offset(tmp_path, corpus_files, monkeypatch) -> None:
+def test_identity_gate_retains_all_four_outputs_and_first_offset(
+    tmp_path, corpus_files, monkeypatch
+) -> None:
     corpus = tmp_path / "corpus"
     _write_corpus(corpus, corpus_files)
     output = tmp_path / "output"

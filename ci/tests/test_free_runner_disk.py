@@ -3,7 +3,9 @@ from pathlib import Path
 import ci.free_runner_disk as free_disk
 
 
-def test_cleanup_is_restricted_to_explicit_ephemeral_runner_paths(tmp_path: Path, monkeypatch):
+def test_cleanup_is_restricted_to_explicit_ephemeral_runner_paths(
+    tmp_path: Path, monkeypatch
+):
     android = tmp_path / "android"
     codeql = tmp_path / "CodeQL"
     preserved = tmp_path / "cargo"

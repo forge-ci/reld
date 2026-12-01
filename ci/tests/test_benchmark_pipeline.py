@@ -13,23 +13,31 @@ from pathlib import Path
 
 import pytest
 
-from ci.benchmark_pipeline import PipelineError
-from ci.benchmark_pipeline import REQUIRED_ARTIFACTS
-from ci.benchmark_pipeline import carry_forward_history
-from ci.benchmark_pipeline import main
-from ci.benchmark_pipeline import run
-from ci.benchmark_pipeline import target_inputs
+from ci.benchmark_pipeline import (
+    REQUIRED_ARTIFACTS,
+    PipelineError,
+    carry_forward_history,
+    main,
+    run,
+    target_inputs,
+)
 from ci.benchmark_stats import BENCHMARK_TARGETS
 from ci.tests.test_benchmark_stats import sample_log_for_target
 
 
 def write_inputs(input_root: Path, *, targets: tuple[str, ...] | None = None) -> Path:
     """Lay out `benchmark-log-<target>/` exactly as download-artifact does."""
-    names = targets if targets is not None else tuple(target for target, _ in BENCHMARK_TARGETS)
+    names = (
+        targets
+        if targets is not None
+        else tuple(target for target, _ in BENCHMARK_TARGETS)
+    )
     for target in names:
         directory = input_root / f"benchmark-log-{target}"
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "benchmark.log").write_text(sample_log_for_target(target), encoding="utf-8")
+        (directory / "benchmark.log").write_text(
+            sample_log_for_target(target), encoding="utf-8"
+        )
         (directory / "metadata.json").write_text(
             json.dumps(
                 {
@@ -55,7 +63,9 @@ def test_every_target_renders_into_its_own_directory(tmp_path: Path) -> None:
         for name in REQUIRED_ARTIFACTS:
             assert (output_root / target / name).is_file(), f"{target}/{name}"
         # Target isolation: each latest.json names only its own target.
-        payload = json.loads((output_root / target / "latest.json").read_text(encoding="utf-8"))
+        payload = json.loads(
+            (output_root / target / "latest.json").read_text(encoding="utf-8")
+        )
         assert payload["metadata"]["target"] == target
     # The combined page sits above the per-target directories.
     assert (output_root / "index.html").is_file()
@@ -72,10 +82,14 @@ def test_a_missing_raw_log_fails_with_the_target_named(tmp_path: Path) -> None:
     assert "no raw benchmark log" in str(error.value)
 
 
-def test_a_malformed_raw_log_fails_instead_of_publishing_an_empty_chart(tmp_path: Path) -> None:
+def test_a_malformed_raw_log_fails_instead_of_publishing_an_empty_chart(
+    tmp_path: Path,
+) -> None:
     input_root = write_inputs(tmp_path / "in")
     target = BENCHMARK_TARGETS[0][0]
-    (input_root / f"benchmark-log-{target}" / "benchmark.log").write_text("not a benchmark", encoding="utf-8")
+    (input_root / f"benchmark-log-{target}" / "benchmark.log").write_text(
+        "not a benchmark", encoding="utf-8"
+    )
 
     with pytest.raises(PipelineError, match="parsed no benchmark rows"):
         run(input_root, tmp_path / "out", base_url=None)
@@ -97,26 +111,36 @@ def test_history_is_carried_forward_from_a_local_root(tmp_path: Path) -> None:
     target = BENCHMARK_TARGETS[0][0]
     history_root = tmp_path / "published"
     (history_root / target).mkdir(parents=True)
-    (history_root / target / "history.jsonl").write_text('{"run": 1}\n', encoding="utf-8")
+    (history_root / target / "history.jsonl").write_text(
+        '{"run": 1}\n', encoding="utf-8"
+    )
     destination = tmp_path / "out" / target / "history.jsonl"
 
-    note = carry_forward_history(target, destination, history_root=history_root, base_url=None)
+    note = carry_forward_history(
+        target, destination, history_root=history_root, base_url=None
+    )
 
     assert '{"run": 1}' in destination.read_text(encoding="utf-8")
     assert "carried forward" in note
 
 
-def test_a_target_with_no_published_history_starts_empty_rather_than_failing(tmp_path: Path) -> None:
+def test_a_target_with_no_published_history_starts_empty_rather_than_failing(
+    tmp_path: Path,
+) -> None:
     target = BENCHMARK_TARGETS[0][0]
     destination = tmp_path / "out" / target / "history.jsonl"
 
-    note = carry_forward_history(target, destination, history_root=tmp_path / "absent", base_url=None)
+    note = carry_forward_history(
+        target, destination, history_root=tmp_path / "absent", base_url=None
+    )
 
     assert destination.read_text(encoding="utf-8") == ""
     assert "starting empty" in note
 
 
-def test_local_invocation_needs_no_network_and_publishes_nothing(tmp_path: Path) -> None:
+def test_local_invocation_needs_no_network_and_publishes_nothing(
+    tmp_path: Path,
+) -> None:
     input_root = write_inputs(tmp_path / "in")
     output_root = tmp_path / "out"
 
@@ -151,5 +175,9 @@ def test_missing_input_reports_failure_through_the_cli(tmp_path: Path) -> None:
 
 def test_artifact_layout_matches_what_download_artifact_produces() -> None:
     inputs = target_inputs(Path("benchmark-input"), "x86_64-linux")
-    assert inputs.log == Path("benchmark-input/benchmark-log-x86_64-linux/benchmark.log")
-    assert inputs.metadata == Path("benchmark-input/benchmark-log-x86_64-linux/metadata.json")
+    assert inputs.log == Path(
+        "benchmark-input/benchmark-log-x86_64-linux/benchmark.log"
+    )
+    assert inputs.metadata == Path(
+        "benchmark-input/benchmark-log-x86_64-linux/metadata.json"
+    )

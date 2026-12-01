@@ -1,8 +1,7 @@
 """Expensive lanes must not run on pull_request; the PR/merge queue is Linux-only (CI summary)."""
 
-from pathlib import Path
-
 import re
+from pathlib import Path
 
 import pytest
 

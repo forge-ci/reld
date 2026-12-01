@@ -25,17 +25,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import urlopen
 
-from ci.benchmark_stats import BENCHMARK_TARGETS
-from ci.benchmark_stats import parse_benchmark_log
-from ci.benchmark_stats import read_metadata
-from ci.benchmark_stats import write_combined_index
-from ci.benchmark_stats import write_outputs
+from ci.benchmark_stats import (
+    BENCHMARK_TARGETS,
+    parse_benchmark_log,
+    read_metadata,
+    write_combined_index,
+    write_outputs,
+)
 
 #: What every target directory must contain once rendering is done. Checked rather than assumed:
 #: a half-written target directory published to the branch is worse than a failed run.
-REQUIRED_ARTIFACTS = ("latest.json", "history.jsonl", "benchmark-link.jpg", "index.html")
+REQUIRED_ARTIFACTS = (
+    "latest.json",
+    "history.jsonl",
+    "benchmark-link.jpg",
+    "index.html",
+)
 
-DEFAULT_HISTORY_BASE_URL = "https://raw.githubusercontent.com/zackees/reld/benchmark-stats"
+DEFAULT_HISTORY_BASE_URL = (
+    "https://raw.githubusercontent.com/zackees/reld/benchmark-stats"
+)
 
 
 class PipelineError(RuntimeError):
@@ -108,7 +117,9 @@ def render_target(inputs: TargetInputs, out_dir: Path) -> None:
     try:
         meta = read_metadata(inputs.metadata, report)
     except (OSError, ValueError) as error:
-        raise PipelineError(f"{inputs.target}: invalid metadata {inputs.metadata}: {error}") from error
+        raise PipelineError(
+            f"{inputs.target}: invalid metadata {inputs.metadata}: {error}"
+        ) from error
 
     try:
         write_outputs(report, meta, out_dir)
@@ -119,7 +130,9 @@ def render_target(inputs: TargetInputs, out_dir: Path) -> None:
 def verify_artifacts(out_dir: Path, target: str) -> None:
     missing = [name for name in REQUIRED_ARTIFACTS if not (out_dir / name).is_file()]
     if missing:
-        raise PipelineError(f"{target}: rendering produced no {', '.join(missing)} in {out_dir}")
+        raise PipelineError(
+            f"{target}: rendering produced no {', '.join(missing)} in {out_dir}"
+        )
 
 
 def run(
@@ -155,7 +168,9 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="directory holding benchmark-log-<target>/ from download-artifact",
     )
-    parser.add_argument("--output-root", type=Path, required=True, help="published directory to build")
+    parser.add_argument(
+        "--output-root", type=Path, required=True, help="published directory to build"
+    )
     parser.add_argument(
         "--history-root",
         type=Path,
@@ -173,7 +188,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    base_url = None if (args.no_history_fetch or args.history_root) else args.history_base_url
+    base_url = (
+        None if (args.no_history_fetch or args.history_root) else args.history_base_url
+    )
     try:
         notes = run(
             args.input_root,

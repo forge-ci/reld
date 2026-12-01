@@ -249,16 +249,14 @@ jobs:
           ...
           EOF
 
-          clang --target=arm64-apple-macos11 -c macho-hello/hello.c -o macho-hello/hello.o
+          clang --target=arm64-apple-macos11 -c macho-hello/hello.c -o macho-hello/hello.o # soldr-lint-ci: allow cross-compile-surface -- the bundled reld driver test uses clang to create a freestanding Mach-O fixture
 
           # -fuse-ld=lld alongside --ld-path tells clang's Darwin driver the linker
           # speaks lld's ld64 dialect, so it emits `-platform_version` rather than
           # the legacy `-macos_version_min` it falls back to for an unknown ld64
           # version on a non-Apple host. clang consumes both flags; reld only ever
           # sees the ld64 argv.
-          RELD_LOG_ENGINE=1 RELD_INVOCATION_LOG="$PWD/macho-hello/invocations.jsonl" \
-            clang --target=arm64-apple-macos11 -fuse-ld=lld --ld-path="$host_reld" -nostdlib \
-            macho-hello/hello.o macho-hello/libSystem.tbd -o macho-hello/hello
+          RELD_LOG_ENGINE=1 RELD_INVOCATION_LOG="$PWD/macho-hello/invocations.jsonl" clang --target=arm64-apple-macos11 -fuse-ld=lld --ld-path="$host_reld" -nostdlib macho-hello/hello.o macho-hello/libSystem.tbd -o macho-hello/hello # soldr-lint-ci: allow cross-compile-surface -- run the clang driver with reld as the linker under test
 
           file macho-hello/hello | grep -q 'Mach-O 64-bit.*arm64'
           # Proves reld handled the link on the Linux host through the ld64.lld engine,

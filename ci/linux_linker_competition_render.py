@@ -37,7 +37,9 @@ ARTIFACT_COMPARISON_DISCLAIMER = (
     "changed build-ID/output-layout policy in PR #76."
 )
 METRICS = ("wall_seconds", "peak_rss_kib")
-FORBIDDEN_SCORE_KEYS = frozenset({"combined_score", "performance_score", "weighted_score", "score"})
+FORBIDDEN_SCORE_KEYS = frozenset(
+    {"combined_score", "performance_score", "weighted_score", "score"}
+)
 COLORS = {
     "bfd": "#7c3aed",
     "lld": "#0ea5e9",
@@ -61,7 +63,12 @@ class RenderPaths:
     manifest: Path
 
 
-RENDERED_FILENAMES = ("competition-report.json", "competition.html", "competition.png", "summary.md")
+RENDERED_FILENAMES = (
+    "competition-report.json",
+    "competition.html",
+    "competition.png",
+    "summary.md",
+)
 COMPLETION_MANIFEST = "complete.json"
 
 
@@ -97,7 +104,9 @@ def _reject_scores(value: object, path: str = "report") -> None:
     if isinstance(value, dict):
         for key, child in value.items():
             if key in FORBIDDEN_SCORE_KEYS:
-                raise CompetitionRenderError(f"{path}.{key}: scalar combined score is forbidden")
+                raise CompetitionRenderError(
+                    f"{path}.{key}: scalar combined score is forbidden"
+                )
             _reject_scores(child, f"{path}.{key}")
     elif isinstance(value, list):
         for index, child in enumerate(value):
@@ -112,12 +121,16 @@ def _validate_summary(summary: object, field: str) -> None:
         field,
     )
     median = _number(summary["median"], f"{field}.median", positive=True)
-    mad = _number(summary["median_absolute_deviation"], f"{field}.median_absolute_deviation")
+    mad = _number(
+        summary["median_absolute_deviation"], f"{field}.median_absolute_deviation"
+    )
     minimum = _number(summary["min"], f"{field}.min", positive=True)
     maximum = _number(summary["max"], f"{field}.max", positive=True)
     ci = _list(summary["bootstrap_95_ci"], f"{field}.bootstrap_95_ci")
     if len(ci) != 2:
-        raise CompetitionRenderError(f"{field}.bootstrap_95_ci must contain exactly two values")
+        raise CompetitionRenderError(
+            f"{field}.bootstrap_95_ci must contain exactly two values"
+        )
     low = _number(ci[0], f"{field}.bootstrap_95_ci[0]", positive=True)
     high = _number(ci[1], f"{field}.bootstrap_95_ci[1]", positive=True)
     if mad < 0 or minimum > median or median > maximum or low > high:
@@ -134,36 +147,72 @@ def _validate_workload(value: object) -> None:
     workload = _mapping(value, "workload")
     _require_exact_keys(
         workload,
-        {"id", "source_tag", "source_repository", "source_peeled_commit", "platform", "archive"},
+        {
+            "id",
+            "source_tag",
+            "source_repository",
+            "source_peeled_commit",
+            "platform",
+            "archive",
+        },
         "workload",
     )
     for field in ("id", "source_tag", "source_repository", "platform"):
         if not isinstance(workload[field], str) or not workload[field]:
             raise CompetitionRenderError(f"workload.{field} must be a non-empty string")
     commit = workload["source_peeled_commit"]
-    if not isinstance(commit, str) or len(commit) != 40 or any(char not in "0123456789abcdef" for char in commit):
-        raise CompetitionRenderError("workload.source_peeled_commit must be a lowercase Git SHA-1")
+    if (
+        not isinstance(commit, str)
+        or len(commit) != 40
+        or any(char not in "0123456789abcdef" for char in commit)
+    ):
+        raise CompetitionRenderError(
+            "workload.source_peeled_commit must be a lowercase Git SHA-1"
+        )
     archive = _mapping(workload["archive"], "workload.archive")
     _require_exact_keys(archive, {"url", "sha256", "bytes"}, "workload.archive")
     if not isinstance(archive["url"], str) or not archive["url"]:
         raise CompetitionRenderError("workload.archive.url must be a non-empty string")
     digest = archive["sha256"]
-    if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
-        raise CompetitionRenderError("workload.archive.sha256 must be a lowercase SHA-256 digest")
-    if not isinstance(archive["bytes"], int) or isinstance(archive["bytes"], bool) or archive["bytes"] <= 0:
-        raise CompetitionRenderError("workload.archive.bytes must be a positive integer")
+    if (
+        not isinstance(digest, str)
+        or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest)
+    ):
+        raise CompetitionRenderError(
+            "workload.archive.sha256 must be a lowercase SHA-256 digest"
+        )
+    if (
+        not isinstance(archive["bytes"], int)
+        or isinstance(archive["bytes"], bool)
+        or archive["bytes"] <= 0
+    ):
+        raise CompetitionRenderError(
+            "workload.archive.bytes must be a positive integer"
+        )
 
 
 def _validate_artifact_comparison_policy(value: object) -> None:
     """Keep the artifact-equivalence reference distinct from performance comparators."""
     policy = _mapping(value, "artifact_comparison_policy")
-    _require_exact_keys(policy, {"artifact_reference", "baseline", "wild"}, "artifact_comparison_policy")
+    _require_exact_keys(
+        policy, {"artifact_reference", "baseline", "wild"}, "artifact_comparison_policy"
+    )
     if policy["artifact_reference"] != "baseline":
-        raise CompetitionRenderError("artifact_comparison_policy.artifact_reference must be baseline")
+        raise CompetitionRenderError(
+            "artifact_comparison_policy.artifact_reference must be baseline"
+        )
     baseline = _mapping(policy["baseline"], "artifact_comparison_policy.baseline")
-    _require_exact_keys(baseline, {"artifact_reference", "role"}, "artifact_comparison_policy.baseline")
-    if baseline["artifact_reference"] is not True or baseline["role"] != "exact pre-change reld artifact reference":
-        raise CompetitionRenderError("artifact_comparison_policy.baseline must name the exact pre-change reld reference")
+    _require_exact_keys(
+        baseline, {"artifact_reference", "role"}, "artifact_comparison_policy.baseline"
+    )
+    if (
+        baseline["artifact_reference"] is not True
+        or baseline["role"] != "exact pre-change reld artifact reference"
+    ):
+        raise CompetitionRenderError(
+            "artifact_comparison_policy.baseline must name the exact pre-change reld reference"
+        )
     wild = _mapping(policy["wild"], "artifact_comparison_policy.wild")
     _require_exact_keys(
         wild,
@@ -176,11 +225,15 @@ def _validate_artifact_comparison_policy(value: object) -> None:
         or wild["artifact_equivalence_claim"] is not False
         or wild["disclaimer"] != ARTIFACT_COMPARISON_DISCLAIMER
     ):
-        raise CompetitionRenderError("artifact_comparison_policy.wild must retain the no-equivalence disclaimer")
+        raise CompetitionRenderError(
+            "artifact_comparison_policy.wild must retain the no-equivalence disclaimer"
+        )
 
 
 def _artifact_disclaimer(report: dict[str, Any]) -> str:
-    policy = _mapping(report["artifact_comparison_policy"], "artifact_comparison_policy")
+    policy = _mapping(
+        report["artifact_comparison_policy"], "artifact_comparison_policy"
+    )
     wild = _mapping(policy["wild"], "artifact_comparison_policy.wild")
     return str(wild["disclaimer"])
 
@@ -205,10 +258,14 @@ def validate_report(report: object) -> None:
 
     order = _list(report.get("contender_order"), "contender_order")
     if tuple(order) != CONTENDER_ORDER:
-        raise CompetitionRenderError(f"contender_order must be exactly {list(CONTENDER_ORDER)!r}")
+        raise CompetitionRenderError(
+            f"contender_order must be exactly {list(CONTENDER_ORDER)!r}"
+        )
     contenders = _mapping(report.get("contenders"), "contenders")
     if set(contenders) != set(CONTENDER_ORDER):
-        raise CompetitionRenderError("contenders must contain exactly the fixed contender order")
+        raise CompetitionRenderError(
+            "contenders must contain exactly the fixed contender order"
+        )
     for contender in CONTENDER_ORDER:
         detail = _mapping(contenders[contender], f"contenders.{contender}")
         label = detail.get("label")
@@ -216,11 +273,17 @@ def validate_report(report: object) -> None:
             raise CompetitionRenderError(
                 f"contenders.{contender}.label must be {CONTENDER_LABELS[contender]!r}"
             )
-        summaries = _mapping(detail.get("summaries"), f"contenders.{contender}.summaries")
+        summaries = _mapping(
+            detail.get("summaries"), f"contenders.{contender}.summaries"
+        )
         if set(summaries) != set(METRICS):
-            raise CompetitionRenderError(f"contenders.{contender}.summaries must contain wall_seconds and peak_rss_kib")
+            raise CompetitionRenderError(
+                f"contenders.{contender}.summaries must contain wall_seconds and peak_rss_kib"
+            )
         for metric in METRICS:
-            _validate_summary(summaries[metric], f"contenders.{contender}.summaries.{metric}")
+            _validate_summary(
+                summaries[metric], f"contenders.{contender}.summaries.{metric}"
+            )
 
     comparisons = _list(report.get("comparisons"), "comparisons")
     if not comparisons:
@@ -229,18 +292,37 @@ def validate_report(report: object) -> None:
         detail = _mapping(comparison, f"comparisons[{index}]")
         reference = detail.get("reference")
         candidate = detail.get("candidate")
-        if reference not in CONTENDER_ORDER or candidate not in CONTENDER_ORDER or reference == candidate:
-            raise CompetitionRenderError(f"comparisons[{index}] must name two distinct fixed contenders")
+        if (
+            reference not in CONTENDER_ORDER
+            or candidate not in CONTENDER_ORDER
+            or reference == candidate
+        ):
+            raise CompetitionRenderError(
+                f"comparisons[{index}] must name two distinct fixed contenders"
+            )
         metrics = _mapping(detail.get("metrics"), f"comparisons[{index}].metrics")
         if set(metrics) != set(METRICS):
-            raise CompetitionRenderError(f"comparisons[{index}].metrics must contain wall_seconds and peak_rss_kib")
+            raise CompetitionRenderError(
+                f"comparisons[{index}].metrics must contain wall_seconds and peak_rss_kib"
+            )
         for metric in METRICS:
             item = _mapping(metrics[metric], f"comparisons[{index}].metrics.{metric}")
-            ci = _list(item.get("bootstrap_95_ci"), f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci")
+            ci = _list(
+                item.get("bootstrap_95_ci"),
+                f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci",
+            )
             if len(ci) != 2:
-                raise CompetitionRenderError(f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci must contain exactly two values")
-            if _number(ci[0], f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci[0]") > _number(ci[1], f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci[1]"):
-                raise CompetitionRenderError(f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci has reversed bounds")
+                raise CompetitionRenderError(
+                    f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci must contain exactly two values"
+                )
+            if _number(
+                ci[0], f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci[0]"
+            ) > _number(
+                ci[1], f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci[1]"
+            ):
+                raise CompetitionRenderError(
+                    f"comparisons[{index}].metrics.{metric}.bootstrap_95_ci has reversed bounds"
+                )
 
     samples = _list(report.get("raw_samples"), "raw_samples")
     if not samples:
@@ -251,34 +333,68 @@ def validate_report(report: object) -> None:
         detail = _mapping(sample, f"raw_samples[{index}]")
         _require_exact_keys(
             detail,
-            {"round", "position", "contender", "wall_seconds", "peak_rss_kib", "output_sha256", "metric_backend"},
+            {
+                "round",
+                "position",
+                "contender",
+                "wall_seconds",
+                "peak_rss_kib",
+                "output_sha256",
+                "metric_backend",
+            },
             f"raw_samples[{index}]",
         )
         contender = detail["contender"]
         if contender not in seen:
-            raise CompetitionRenderError(f"raw_samples[{index}].contender is not in contender_order")
+            raise CompetitionRenderError(
+                f"raw_samples[{index}].contender is not in contender_order"
+            )
         if not isinstance(detail["round"], int) or detail["round"] < 0:
-            raise CompetitionRenderError(f"raw_samples[{index}].round must be a non-negative integer")
+            raise CompetitionRenderError(
+                f"raw_samples[{index}].round must be a non-negative integer"
+            )
         if not isinstance(detail["position"], int) or detail["position"] < 0:
-            raise CompetitionRenderError(f"raw_samples[{index}].position must be a non-negative integer")
-        _number(detail["wall_seconds"], f"raw_samples[{index}].wall_seconds", positive=True)
-        _number(detail["peak_rss_kib"], f"raw_samples[{index}].peak_rss_kib", positive=True)
+            raise CompetitionRenderError(
+                f"raw_samples[{index}].position must be a non-negative integer"
+            )
+        _number(
+            detail["wall_seconds"], f"raw_samples[{index}].wall_seconds", positive=True
+        )
+        _number(
+            detail["peak_rss_kib"], f"raw_samples[{index}].peak_rss_kib", positive=True
+        )
         digest = detail["output_sha256"]
-        if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
-            raise CompetitionRenderError(f"raw_samples[{index}].output_sha256 must be a lowercase SHA-256 digest")
-        _validate_metric_backend(detail["metric_backend"], f"raw_samples[{index}].metric_backend")
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+        ):
+            raise CompetitionRenderError(
+                f"raw_samples[{index}].output_sha256 must be a lowercase SHA-256 digest"
+            )
+        _validate_metric_backend(
+            detail["metric_backend"], f"raw_samples[{index}].metric_backend"
+        )
         seen[contender] += 1
         rounds.setdefault(detail["round"], []).append((contender, detail["position"]))
     missing = [name for name, count in seen.items() if not count]
     if missing:
-        raise CompetitionRenderError(f"raw_samples omitted contender(s): {', '.join(missing)}")
+        raise CompetitionRenderError(
+            f"raw_samples omitted contender(s): {', '.join(missing)}"
+        )
     for round_index, entries in rounds.items():
         contenders_in_round = [contender for contender, _ in entries]
         positions = [position for _, position in entries]
-        if set(contenders_in_round) != set(CONTENDER_ORDER) or len(entries) != len(CONTENDER_ORDER):
-            raise CompetitionRenderError(f"raw_samples round {round_index} must contain every contender exactly once")
+        if set(contenders_in_round) != set(CONTENDER_ORDER) or len(entries) != len(
+            CONTENDER_ORDER
+        ):
+            raise CompetitionRenderError(
+                f"raw_samples round {round_index} must contain every contender exactly once"
+            )
         if set(positions) != set(range(len(CONTENDER_ORDER))):
-            raise CompetitionRenderError(f"raw_samples round {round_index} must use every contender position exactly once")
+            raise CompetitionRenderError(
+                f"raw_samples round {round_index} must use every contender position exactly once"
+            )
 
 
 def _font(size: int):
@@ -313,7 +429,13 @@ def _summary_values(report: dict[str, Any], metric: str) -> list[dict[str, Any]]
     values = []
     for contender in CONTENDER_ORDER:
         detail = report["contenders"][contender]
-        values.append({"name": contender, "label": detail["label"], "summary": detail["summaries"][metric]})
+        values.append(
+            {
+                "name": contender,
+                "label": detail["label"],
+                "summary": detail["summaries"][metric],
+            }
+        )
     return values
 
 
@@ -326,8 +448,12 @@ def _rendered_values(report: dict[str, Any]) -> dict[str, dict[str, dict[str, ob
     return {
         contender: {
             metric: {
-                "median": report["contenders"][contender]["summaries"][metric]["median"],
-                "bootstrap_95_ci": report["contenders"][contender]["summaries"][metric]["bootstrap_95_ci"],
+                "median": report["contenders"][contender]["summaries"][metric][
+                    "median"
+                ],
+                "bootstrap_95_ci": report["contenders"][contender]["summaries"][metric][
+                    "bootstrap_95_ci"
+                ],
             }
             for metric in METRICS
         }
@@ -354,14 +480,21 @@ def _draw_diagonal_hatch(
     """
     for intercept in range(left + top, right + bottom + 1, spacing):
         points = []
-        for x, y in ((left, intercept - left), (right, intercept - right), (intercept - top, top), (intercept - bottom, bottom)):
+        for x, y in (
+            (left, intercept - left),
+            (right, intercept - right),
+            (intercept - top, top),
+            (intercept - bottom, bottom),
+        ):
             if left <= x <= right and top <= y <= bottom and (x, y) not in points:
                 points.append((x, y))
         if len(points) >= 2:
             draw.line((points[0], points[1]), fill=color, width=width)
 
 
-def _annotation_extent(draw: Any, text: str, font: Any, *, scale: int) -> tuple[float, float]:
+def _annotation_extent(
+    draw: Any, text: str, font: Any, *, scale: int
+) -> tuple[float, float]:
     """Return multiline base-pixel dimensions so placement follows the rendered glyphs."""
     box = draw.multiline_textbbox((0, 0), text, font=font, spacing=scale)
     width = (box[2] - box[0]) / scale
@@ -369,7 +502,9 @@ def _annotation_extent(draw: Any, text: str, font: Any, *, scale: int) -> tuple[
     return width, height
 
 
-def _wrap_annotation_text(draw: Any, text: str, font: Any, *, max_width: float, scale: int) -> str | None:
+def _wrap_annotation_text(
+    draw: Any, text: str, font: Any, *, max_width: float, scale: int
+) -> str | None:
     """Wrap exact annotation tokens without abbreviating their values or units."""
     lines: list[str] = []
     line = ""
@@ -400,10 +535,14 @@ def _fit_annotation_text(
     """Use the largest readable 8–11 px font and exact word wrapping for one column."""
     for font_size in range(11, 7, -1):
         font = _font(font_size * scale)
-        wrapped = _wrap_annotation_text(draw, text, font, max_width=max_width, scale=scale)
+        wrapped = _wrap_annotation_text(
+            draw, text, font, max_width=max_width, scale=scale
+        )
         if wrapped is not None:
             return font, wrapped, font_size
-    raise CompetitionRenderError(f"annotation cannot fit a {max_width:.1f}px metric column: {text}")
+    raise CompetitionRenderError(
+        f"annotation cannot fit a {max_width:.1f}px metric column: {text}"
+    )
 
 
 def _annotation_box(
@@ -418,7 +557,13 @@ def _annotation_box(
 ) -> dict[str, float | int]:
     """Return a base-pixel text bounding box for machine-checkable overlap tests."""
     width, height = _annotation_extent(draw, text, font, scale=scale)
-    return {"x": center - width / 2, "y": y, "width": width, "height": height, "font_size": font_size}
+    return {
+        "x": center - width / 2,
+        "y": y,
+        "width": width,
+        "height": height,
+        "font_size": font_size,
+    }
 
 
 def render_png(report: dict[str, Any], path: Path) -> None:
@@ -433,7 +578,12 @@ def render_png(report: dict[str, Any], path: Path) -> None:
     label_font = _font(15 * scale)
     small_font = _font(12 * scale)
     fg, muted, grid = "#e6edf3", "#9da7b3", "#30363d"
-    draw.text((48 * scale, 30 * scale), "Linux ELF competitive linker evidence", font=title_font, fill=fg)
+    draw.text(
+        (48 * scale, 30 * scale),
+        "Linux ELF competitive linker evidence",
+        font=title_font,
+        fill=fg,
+    )
     draw.text(
         (48 * scale, 74 * scale),
         f"Workload: {_workload_label(report)}  |  Independent zero-based scales; no combined score",
@@ -446,33 +596,72 @@ def render_png(report: dict[str, Any], path: Path) -> None:
     # or shared numeric scale would create a composite performance claim.
     chart_left, chart_right, chart_top, chart_height = 170, 1630, 215, 510
     chart_bottom = chart_top + chart_height
-    draw.text((chart_left * scale, 120 * scale), "Grouped dual-axis chart: wall time first, peak RSS second", font=label_font, fill=fg)
+    draw.text(
+        (chart_left * scale, 120 * scale),
+        "Grouped dual-axis chart: wall time first, peak RSS second",
+        font=label_font,
+        fill=fg,
+    )
     legend = (
         "Legend — first bar: wall link time, solid, seconds, left axis; "
         "second bar: peak process-tree RSS, diagonal hatch, MiB, right axis"
     )
     draw.text((chart_left * scale, 148 * scale), legend, font=small_font, fill=muted)
     draw.rectangle(
-        (chart_left * scale, chart_top * scale, chart_right * scale, chart_bottom * scale),
+        (
+            chart_left * scale,
+            chart_top * scale,
+            chart_right * scale,
+            chart_bottom * scale,
+        ),
         outline=grid,
         width=2 * scale,
     )
 
     wall_values = _summary_values(report, "wall_seconds")
     rss_values = _summary_values(report, "peak_rss_kib")
-    wall_axis_max = max(float(item["summary"]["bootstrap_95_ci"][1]) for item in wall_values) * 1.20
-    rss_axis_max = max(float(item["summary"]["bootstrap_95_ci"][1]) / 1024 for item in rss_values) * 1.20
+    wall_axis_max = (
+        max(float(item["summary"]["bootstrap_95_ci"][1]) for item in wall_values) * 1.20
+    )
+    rss_axis_max = (
+        max(float(item["summary"]["bootstrap_95_ci"][1]) / 1024 for item in rss_values)
+        * 1.20
+    )
     wall_axis_max = max(wall_axis_max, 0.001)
     rss_axis_max = max(rss_axis_max, 0.001)
     for tick in range(6):
         fraction = tick / 5
         y = chart_bottom - chart_height * fraction
-        draw.line((chart_left * scale, int(y * scale), chart_right * scale, int(y * scale)), fill=grid, width=scale)
-        draw.text((34 * scale, int(y * scale) - 12 * scale), f"{wall_axis_max * fraction:.2f} s", font=small_font, fill=muted)
+        draw.line(
+            (chart_left * scale, int(y * scale), chart_right * scale, int(y * scale)),
+            fill=grid,
+            width=scale,
+        )
+        draw.text(
+            (34 * scale, int(y * scale) - 12 * scale),
+            f"{wall_axis_max * fraction:.2f} s",
+            font=small_font,
+            fill=muted,
+        )
         right_label = f"{rss_axis_max * fraction:.0f} MiB"
-        draw.text((int((chart_right + 14) * scale), int(y * scale) - 12 * scale), right_label, font=small_font, fill=muted)
-    draw.text((34 * scale, 186 * scale), "Wall link time (seconds, left axis)", font=small_font, fill=fg)
-    draw.text((int(1330 * scale), 186 * scale), "Peak process-tree RSS (MiB, right axis)", font=small_font, fill=fg)
+        draw.text(
+            (int((chart_right + 14) * scale), int(y * scale) - 12 * scale),
+            right_label,
+            font=small_font,
+            fill=muted,
+        )
+    draw.text(
+        (34 * scale, 186 * scale),
+        "Wall link time (seconds, left axis)",
+        font=small_font,
+        fill=fg,
+    )
+    draw.text(
+        (int(1330 * scale), 186 * scale),
+        "Peak process-tree RSS (MiB, right axis)",
+        font=small_font,
+        fill=fg,
+    )
 
     group_width = (chart_right - chart_left) / len(CONTENDER_ORDER)
     # Each group is split into two fixed annotation columns. Every annotation is word-wrapped
@@ -496,7 +685,10 @@ def render_png(report: dict[str, Any], path: Path) -> None:
                 median, low, high = median / 1024, low / 1024, high / 1024
             bar_top = chart_bottom - chart_height * median / axis_max
             color = COLORS[contender]
-            left, right = int((center - bar_width / 2) * scale), int((center + bar_width / 2) * scale)
+            left, right = (
+                int((center - bar_width / 2) * scale),
+                int((center + bar_width / 2) * scale),
+            )
             top, bottom = int(bar_top * scale), int(chart_bottom * scale)
             draw.rectangle((left, top, right, bottom), fill=color)
             if metric == "peak_rss_kib":
@@ -512,9 +704,36 @@ def render_png(report: dict[str, Any], path: Path) -> None:
                 )
             low_y = chart_bottom - chart_height * low / axis_max
             high_y = chart_bottom - chart_height * high / axis_max
-            draw.line((int(center * scale), int(low_y * scale), int(center * scale), int(high_y * scale)), fill=fg, width=2 * scale)
-            draw.line((int((center - 10) * scale), int(low_y * scale), int((center + 10) * scale), int(low_y * scale)), fill=fg, width=2 * scale)
-            draw.line((int((center - 10) * scale), int(high_y * scale), int((center + 10) * scale), int(high_y * scale)), fill=fg, width=2 * scale)
+            draw.line(
+                (
+                    int(center * scale),
+                    int(low_y * scale),
+                    int(center * scale),
+                    int(high_y * scale),
+                ),
+                fill=fg,
+                width=2 * scale,
+            )
+            draw.line(
+                (
+                    int((center - 10) * scale),
+                    int(low_y * scale),
+                    int((center + 10) * scale),
+                    int(low_y * scale),
+                ),
+                fill=fg,
+                width=2 * scale,
+            )
+            draw.line(
+                (
+                    int((center - 10) * scale),
+                    int(high_y * scale),
+                    int((center + 10) * scale),
+                    int(high_y * scale),
+                ),
+                fill=fg,
+                width=2 * scale,
+            )
             value_label = _format_metric(metric, float(summary["median"]))
             ci_label = (
                 f"CI {float(summary['bootstrap_95_ci'][0]):.3f} – {float(summary['bootstrap_95_ci'][1]):.3f} s"
@@ -527,7 +746,9 @@ def render_png(report: dict[str, Any], path: Path) -> None:
             ci_font, wrapped_ci, ci_font_size = _fit_annotation_text(
                 draw, ci_label, max_width=annotation_column_width, scale=scale
             )
-            _, value_height = _annotation_extent(draw, wrapped_value, value_font, scale=scale)
+            _, value_height = _annotation_extent(
+                draw, wrapped_value, value_font, scale=scale
+            )
             _, ci_height = _annotation_extent(draw, wrapped_ci, ci_font, scale=scale)
             text_y = max(chart_top + 4, high_y - value_height - ci_height - 7)
             for row, text, font, font_size, fill in (
@@ -543,7 +764,9 @@ def render_png(report: dict[str, Any], path: Path) -> None:
                     scale=scale,
                     font_size=font_size,
                 )
-                annotation.update({"contender": contender, "metric": metric, "text": text})
+                annotation.update(
+                    {"contender": contender, "metric": metric, "text": text}
+                )
                 annotation_boxes.append(annotation)
                 draw.multiline_text(
                     (int(float(annotation["x"]) * scale), int((text_y + row) * scale)),
@@ -555,7 +778,10 @@ def render_png(report: dict[str, Any], path: Path) -> None:
         contender_label = CONTENDER_LABELS[contender]
         box = draw.textbbox((0, 0), contender_label, font=label_font)
         draw.text(
-            (int(group_center * scale - (box[2] - box[0]) / 2), int((chart_bottom + 14) * scale)),
+            (
+                int(group_center * scale - (box[2] - box[0]) / 2),
+                int((chart_bottom + 14) * scale),
+            ),
             contender_label,
             font=label_font,
             fill=fg,
@@ -577,9 +803,17 @@ def render_png(report: dict[str, Any], path: Path) -> None:
     metadata.add_text("right_axis", "peak_rss_kib")
     metadata.add_text("contender_order", ",".join(CONTENDER_ORDER))
     metadata.add_text("metrics", "wall_seconds,peak_rss_kib")
-    metadata.add_text("rendered_values", json.dumps(_rendered_values(report), sort_keys=True, separators=(",", ":")))
-    metadata.add_text("annotation_boxes", json.dumps(annotation_boxes, sort_keys=True, separators=(",", ":")))
-    image.resize((width, height), Image.Resampling.LANCZOS).save(path, "PNG", pnginfo=metadata)
+    metadata.add_text(
+        "rendered_values",
+        json.dumps(_rendered_values(report), sort_keys=True, separators=(",", ":")),
+    )
+    metadata.add_text(
+        "annotation_boxes",
+        json.dumps(annotation_boxes, sort_keys=True, separators=(",", ":")),
+    )
+    image.resize((width, height), Image.Resampling.LANCZOS).save(
+        path, "PNG", pnginfo=metadata
+    )
 
 
 def _html_table(report: dict[str, Any]) -> str:
@@ -590,7 +824,7 @@ def _html_table(report: dict[str, Any]) -> str:
         rss = detail["summaries"]["peak_rss_kib"]
         rows.append(
             "<tr>"
-            f"<th scope=\"row\"><span class=\"swatch\" style=\"background:{COLORS[contender]}\"></span>{html.escape(detail['label'])}</th>"
+            f'<th scope="row"><span class="swatch" style="background:{COLORS[contender]}"></span>{html.escape(detail["label"])}</th>'
             f"<td>{_format_metric('wall_seconds', float(wall['median']))}</td>"
             f"<td>95% CI [{_format_metric('wall_seconds', float(wall['bootstrap_95_ci'][0]))}, {_format_metric('wall_seconds', float(wall['bootstrap_95_ci'][1]))}]</td>"
             f"<td>{_format_metric('peak_rss_kib', float(rss['median']))}</td>"
@@ -627,7 +861,11 @@ def _format_comparison(comparison: dict[str, Any], report: dict[str, Any]) -> st
     rss = comparison["metrics"]["peak_rss_kib"]["bootstrap_95_ci"]
     wall_text = f"wall: {wall[0]:+.1%} to {wall[1]:+.1%}"
     rss_text = f"RSS: {rss[0]:+.1%} to {rss[1]:+.1%}"
-    verdict = "both metric intervals favor candidate" if wall[0] > 0 and rss[0] > 0 else "no two-metric superiority claim"
+    verdict = (
+        "both metric intervals favor candidate"
+        if wall[0] > 0 and rss[0] > 0
+        else "no two-metric superiority claim"
+    )
     return f"- {html.escape(candidate)} vs {html.escape(reference)} — {wall_text}; {rss_text}; **{verdict}**."
 
 
@@ -655,7 +893,14 @@ def render_summary(report: dict[str, Any]) -> str:
             f"{_format_metric('peak_rss_kib', float(rss['median']))} | "
             f"[{_format_metric('peak_rss_kib', float(rss['bootstrap_95_ci'][0]))}, {_format_metric('peak_rss_kib', float(rss['bootstrap_95_ci'][1]))}] |"
         )
-    lines.extend(["", "#### Paired comparison confidence intervals", "", *[_format_comparison(item, report) for item in report["comparisons"]]])
+    lines.extend(
+        [
+            "",
+            "#### Paired comparison confidence intervals",
+            "",
+            *[_format_comparison(item, report) for item in report["comparisons"]],
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -689,7 +934,8 @@ def _write_completion_manifest(directory: Path) -> Path:
         files[name] = {"sha256": _sha256_file(path)}
     manifest = directory / COMPLETION_MANIFEST
     manifest.write_text(
-        json.dumps({"schema_version": 1, "files": files}, indent=2, sort_keys=True) + "\n",
+        json.dumps({"schema_version": 1, "files": files}, indent=2, sort_keys=True)
+        + "\n",
         encoding="utf-8",
     )
     _fsync_file(manifest)
@@ -699,7 +945,9 @@ def _write_completion_manifest(directory: Path) -> Path:
 def _publish_staging_directory(staging: Path, destination: Path) -> None:
     """Publish a complete staging directory, restoring an existing publication on failure."""
     if destination.exists() and not destination.is_dir():
-        raise CompetitionRenderError(f"output destination is not a directory: {destination}")
+        raise CompetitionRenderError(
+            f"output destination is not a directory: {destination}"
+        )
     parent = destination.parent
     _fsync_directory(staging)
     if not destination.exists():
@@ -733,7 +981,9 @@ def time_ns() -> int:
 def _copy_summary_atomically(source: Path, destination: Path) -> None:
     """Never expose a truncated explicit Actions summary destination."""
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(f".{destination.name}.{os.getpid()}-{time_ns()}.tmp")
+    temporary = destination.with_name(
+        f".{destination.name}.{os.getpid()}-{time_ns()}.tmp"
+    )
     try:
         with source.open("rb") as input_handle, temporary.open("xb") as output_handle:
             shutil.copyfileobj(input_handle, output_handle)
@@ -751,7 +1001,9 @@ def render_report(report: object, output_dir: Path) -> RenderPaths:
     assert isinstance(report, dict)  # Narrowed by validate_report.
     output_dir = output_dir.resolve()
     output_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.staging-", dir=output_dir.parent))
+    staging = Path(
+        tempfile.mkdtemp(prefix=f".{output_dir.name}.staging-", dir=output_dir.parent)
+    )
     paths = RenderPaths(
         json=staging / "competition-report.json",
         html=staging / "competition.html",
@@ -760,7 +1012,9 @@ def render_report(report: object, output_dir: Path) -> RenderPaths:
         manifest=staging / COMPLETION_MANIFEST,
     )
     try:
-        paths.json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        paths.json.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
         render_png(report, paths.png)
         paths.html.write_text(render_html(report), encoding="utf-8")
         paths.summary.write_text(render_summary(report), encoding="utf-8")

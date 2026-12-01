@@ -1,0 +1,24 @@
+version: 1
+lanes:
+  lint:
+    stage: lint
+    run: [ci-lint, local-gate, run]
+gates:
+  rust/all/fmt: {lane: py-static}
+  rust/x86_64-unknown-linux-gnu/clippy: {lane: py-static}
+  general/all/licenses: {lane: py-static}
+  general/all/dependencies: {lane: lint}
+  python/all/basedpyright: {lane: py-static}
+  python/all/ruff-check: {lane: py-static}
+  python/all/ruff-format: {lane: py-static}
+  rust/all/dylint: {lane: dylint}
+  rust/all/dylint-fmt: {lane: dylint}
+  rust/x86_64-unknown-linux-gnu/dylint-compile: {lane: dylint}
+  rust/all/check: {lane: compile}
+  rust/all/compile-only: {lane: compile}
+  rust/x86_64-pc-windows-gnu/release-compile: {lane: cross-release}
+jobs:
+  ci.yml:hygiene: [rust/all/fmt, rust/x86_64-unknown-linux-gnu/clippy, general/all/dependencies, general/all/licenses, python/all/basedpyright, python/all/ruff-check, python/all/ruff-format]
+  ci.yml:dylint: [rust/all/dylint, rust/all/dylint-fmt, rust/x86_64-unknown-linux-gnu/dylint-compile]
+  ci.yml:compile: [rust/all/check, rust/all/compile-only]
+  ci.yml:cross-release: [rust/x86_64-pc-windows-gnu/release-compile]

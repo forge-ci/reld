@@ -31,7 +31,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LOCK_PATH = REPO_ROOT / "ci" / "llvm_ld.lock.json"
 
 #: The loadable library per host OS, placed next to reld where `llvm_ld.rs` looks for it.
-LIBRARY_NAMES = {"windows": "llvm_ld.dll", "linux": "libllvm_ld.so", "macos": "libllvm_ld.dylib"}
+LIBRARY_NAMES = {
+    "windows": "llvm_ld.dll",
+    "linux": "libllvm_ld.so",
+    "macos": "libllvm_ld.dylib",
+}
 
 
 def host_os(triple: str) -> str:
@@ -42,6 +46,7 @@ def host_os(triple: str) -> str:
     if "linux" in triple:
         return "linux"
     raise FetchError(f"no llvm-ld-coff host OS known for {triple}")
+
 
 #: llvm-ld's own notices, renamed so they cannot collide with reld's LICENSE-* files.
 NOTICE_RENAMES = {
@@ -98,12 +103,17 @@ def download(pin: Pin, cache_dir: Path) -> Path:
     if archive.is_file() and sha256_of(archive) == pin.sha256:
         return archive
     partial = archive.with_suffix(archive.suffix + ".part")
-    with urllib.request.urlopen(pin.url, timeout=120) as response, partial.open("wb") as out:  # noqa: S310 - pinned https URL
+    with (
+        urllib.request.urlopen(pin.url, timeout=120) as response,
+        partial.open("wb") as out,
+    ):  # noqa: S310 - pinned https URL
         shutil.copyfileobj(response, out)
     actual = sha256_of(partial)
     if actual != pin.sha256:
         partial.unlink(missing_ok=True)
-        raise FetchError(f"{pin.archive}: SHA-256 {actual} does not match the pinned {pin.sha256}")
+        raise FetchError(
+            f"{pin.archive}: SHA-256 {actual} does not match the pinned {pin.sha256}"
+        )
     partial.replace(archive)
     return archive
 
@@ -145,8 +155,17 @@ def stage(archive: Path, dest: Path, library_name: str) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--triple", required=True, help="Rust target triple, e.g. x86_64-pc-windows-msvc")
-    parser.add_argument("--dest", required=True, type=Path, help="directory to stage the library into (next to reld)")
+    parser.add_argument(
+        "--triple",
+        required=True,
+        help="Rust target triple, e.g. x86_64-pc-windows-msvc",
+    )
+    parser.add_argument(
+        "--dest",
+        required=True,
+        type=Path,
+        help="directory to stage the library into (next to reld)",
+    )
     parser.add_argument(
         "--cache-dir",
         type=Path,
@@ -157,18 +176,24 @@ def main(argv: list[str] | None = None) -> int:
 
     pin = load_pin(args.triple)
     if pin is None:
-        print(f"llvm-ld-coff publishes no build for {args.triple}; reld will spawn lld-link there")
+        print(
+            f"llvm-ld-coff publishes no build for {args.triple}; reld will spawn lld-link there"
+        )
         return 0
     try:
         library_name = LIBRARY_NAMES[host_os(args.triple)]
         archive = download(pin, args.cache_dir)
         staged = stage(archive, args.dest, library_name)
     except (FetchError, OSError) as error:
-        print(f"error: llvm-ld {pin.version} for {args.triple}: {error}", file=sys.stderr)
+        print(
+            f"error: llvm-ld {pin.version} for {args.triple}: {error}", file=sys.stderr
+        )
         return 1
     for path in staged:
         print(path)
-    print(f"staged llvm-ld-coff {pin.version} for host {args.triple} ({pin.sha256[:12]}…)")
+    print(
+        f"staged llvm-ld-coff {pin.version} for host {args.triple} ({pin.sha256[:12]}…)"
+    )
     return 0
 
 

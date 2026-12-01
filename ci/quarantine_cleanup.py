@@ -6,7 +6,6 @@ import argparse
 import time
 from pathlib import Path
 
-
 DEFAULT_DELAY_SECONDS = 5.0
 
 

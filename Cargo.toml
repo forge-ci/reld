@@ -324,3 +324,15 @@ derive_partial_eq_without_eq = "warn"
 # We do a bit of hashing, especially in the integration tests. Optimising this speeds up tests.
 [profile.dev.package."foldhash"]
 opt-level = 2
+
+[workspace.metadata.soldr.lint]
+steps = ["fmt", "clippy"]
+# Replace these extras with the built-in Python lint suite after forge-ci/soldr#4486.
+extra = [
+  ["uvx", "ruff==0.12.10", "check", "ci"],
+  ["uvx", "ruff==0.12.10", "format", "--check", "ci"],
+  ["uvx", "--with", "pillow", "--with", "pytest", "basedpyright==1.40.2"],
+]
+
+[workspace.metadata.dylint]
+libraries = [{ path = "dylints/ban_platform_cfg_outside_boundary" }]

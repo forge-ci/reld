@@ -7,7 +7,6 @@ import platform
 import shutil
 from pathlib import Path
 
-
 REMOVABLE_RUNNER_PATHS = (
     Path("/usr/local/lib/android"),
     Path("/usr/local/.ghcup"),
@@ -26,7 +25,9 @@ def reclaim(paths: tuple[Path, ...] = REMOVABLE_RUNNER_PATHS) -> None:
         or os.environ.get("GITHUB_ACTIONS") != "true"
         or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
     ):
-        raise RuntimeError("runner disk cleanup is restricted to GitHub-hosted ephemeral Linux runners")
+        raise RuntimeError(
+            "runner disk cleanup is restricted to GitHub-hosted ephemeral Linux runners"
+        )
     if not is_root():
         raise RuntimeError("runner disk cleanup requires root")
 
@@ -37,7 +38,9 @@ def reclaim(paths: tuple[Path, ...] = REMOVABLE_RUNNER_PATHS) -> None:
         elif path.exists():
             shutil.rmtree(path)
     after = shutil.disk_usage("/").free
-    print(f"Freed {(after - before) / (1024**3):.1f} GiB; {(after / (1024**3)):.1f} GiB available")
+    print(
+        f"Freed {(after - before) / (1024**3):.1f} GiB; {(after / (1024**3)):.1f} GiB available"
+    )
 
 
 if __name__ == "__main__":

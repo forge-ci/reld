@@ -1,8 +1,9 @@
 from pathlib import Path
 
-
 WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "benchmark-stats.yml"
-OBSOLETE_ASSET_WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "benchmark-assets.yml"
+OBSOLETE_ASSET_WORKFLOW = (
+    Path(__file__).parents[2] / ".github" / "workflows" / "benchmark-assets.yml"
+)
 
 
 def test_benchmark_workflow_publishes_one_directory_per_target():
@@ -71,7 +72,9 @@ def test_benchmark_workflow_gates_expected_linker_coverage():
     assert "--output-mode-report benchmark-output/output-modes.json" in text
     assert "benchmark-output/output-modes.json" in text
     assert "sqlite-bridge" not in text
-    assert "--print link-args" not in text  # Python owns capture/replay, not shell YAML.
+    assert (
+        "--print link-args" not in text
+    )  # Python owns capture/replay, not shell YAML.
     assert "will report n/a" not in text
     assert "cargo install --locked wild-linker ||" not in text
     # Reference linkers are pinned (CLAUDE.md); an unpinned install broke on 0.11.0's MSRV.

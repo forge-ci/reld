@@ -34,8 +34,10 @@ class WindowsCiError(RuntimeError):
 
 def _cargo(*args: str) -> list[str]:
     command = os.environ.get("CARGO_COMMAND", "cargo")
+    if command == "soldr cargo":
+        return ["soldr", "cargo", *args]
     if not command or any(character.isspace() for character in command):
-        raise WindowsCiError("CARGO_COMMAND must name one executable")
+        raise WindowsCiError("CARGO_COMMAND must be soldr cargo or name one executable")
     return [command, *args]
 
 
@@ -141,7 +143,9 @@ def _msvc_linker() -> Path:
     """Resolve MSVC's linker without colliding with Git Bash's GNU ``link.exe``."""
 
     tools = Path(_required_env("VCToolsInstallDir"))
-    return _require_file(tools / "bin" / "HostX64" / "x64" / "link.exe", "MSVC link.exe")
+    return _require_file(
+        tools / "bin" / "HostX64" / "x64" / "link.exe", "MSVC link.exe"
+    )
 
 
 def _msvc_path_env() -> dict[str, str]:
@@ -170,7 +174,9 @@ def verify_msvc_linkers() -> None:
 
     source = _runner_temp() / "smoke.c"
     source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
-    _run(["cl.exe", "/nologo", str(source), f"/Fe:{source.with_name('smoke-link.exe')}"])
+    _run(
+        ["cl.exe", "/nologo", str(source), f"/Fe:{source.with_name('smoke-link.exe')}"]
+    )
     _run(
         [
             "clang-cl.exe",
@@ -231,7 +237,9 @@ def native_tests() -> None:
 
 def sqlite_bridge() -> None:
     workspace = _workspace()
-    reld = _require_file(workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe")
+    reld = _require_file(
+        workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe"
+    )
     env = os.environ.copy()
     env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] = str(reld)
     output = _run(
@@ -242,12 +250,16 @@ def sqlite_bridge() -> None:
     if "OK" not in output:
         raise WindowsCiError("sqlite-bridge e2e output did not contain OK marker")
     if "linked SQLite" not in output:
-        raise WindowsCiError("sqlite-bridge e2e output did not contain 'linked SQLite' marker")
+        raise WindowsCiError(
+            "sqlite-bridge e2e output did not contain 'linked SQLite' marker"
+        )
 
 
 def self_host() -> None:
     workspace = _workspace()
-    reld_link = _require_file(workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe")
+    reld_link = _require_file(
+        workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe"
+    )
     env = os.environ.copy()
     env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] = str(reld_link)
     _run(_cargo("build", "-p", "reld", "--bin", "reld"), env=env)
@@ -257,7 +269,9 @@ def self_host() -> None:
     # deliberately reaches the pinned lld-link bridge. Executing it successfully
     # and observing that backend marker proves the self-linked PE executable works.
     if "LLD" not in output:
-        raise WindowsCiError("self-linked reld --version output missing LLD bridge marker")
+        raise WindowsCiError(
+            "self-linked reld --version output missing LLD bridge marker"
+        )
 
 
 COMMANDS = {
