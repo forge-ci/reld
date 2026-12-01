@@ -3451,7 +3451,8 @@ fn add_cross_args(
 impl RustcChannel {
     fn command(&self) -> Command {
         let mut command = Command::new("soldr");
-        command.arg("rustc");
+        // Fixtures exercise the linker directly and may suppress its normal output.
+        command.args(["--no-cache", "rustc"]);
         let toolchain = match self {
             RustcChannel::Stable => Some("stable".to_owned()),
             RustcChannel::Beta => Some("beta".to_owned()),
