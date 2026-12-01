@@ -1,6 +1,8 @@
 from pathlib import Path
 
-WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "linux-linker-competition.yml"
+WORKFLOW = (
+    Path(__file__).parents[2] / ".github" / "workflows" / "linux-linker-competition.yml"
+)
 
 
 def workflow_text() -> str:
@@ -10,13 +12,18 @@ def workflow_text() -> str:
 def test_competition_workflow_is_linux_vm_only_and_scoped_to_linux_perf_prs() -> None:
     text = workflow_text()
 
-    assert "pull_request" not in text.replace("Never runs on pull_request", "").replace("not on pull_request", "")
+    assert "pull_request" not in text.replace("Never runs on pull_request", "").replace(
+        "not on pull_request", ""
+    )
     assert "push:\n    branches: [main]" in text
     assert "workflow_dispatch:" in text
     assert "schedule:" not in text
     assert "runs-on: ubuntu-24.04" in text
     assert "container:" not in text
-    assert "github.event_name == 'push' || github.event_name == 'workflow_dispatch'" in text
+    assert (
+        "github.event_name == 'push' || github.event_name == 'workflow_dispatch'"
+        in text
+    )
     assert "windows" not in text.lower()
     assert "macos" not in text.lower()
 
@@ -29,7 +36,7 @@ def test_competition_workflow_requires_exact_pr_or_manual_baseline_sha() -> None
     assert "github.event.before" in text
     assert "^[0-9a-f]{40}$" in text
     assert 'git rev-parse --verify "$BASELINE_SHA^{commit}"' in text
-    assert "git archive \"$BASELINE_SHA\" | tar -xf -" in text
+    assert 'git archive "$BASELINE_SHA" | tar -xf -' in text
     assert "git archive HEAD | tar -xf -" in text
 
 
@@ -41,10 +48,10 @@ def test_competition_workflow_pins_actions_rust_and_comparator_provisioning() ->
     assert "dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7" in text
     assert "toolchain: 1.98.1" in text
     assert "COMPARATOR_LOCK: ci/linux-linker-comparators.lock.json" in text
-    assert "ci.linux_linker_competition validate-lock --lock \"$COMPARATOR_LOCK\"" in text
+    assert 'ci.linux_linker_competition validate-lock --lock "$COMPARATOR_LOCK"' in text
     provision_at = text.index("ci.linux_linker_competition provision")
-    assert "--lock \"$COMPARATOR_LOCK\"" in text[provision_at:]
-    assert "--output-dir \"$COMPARATORS_DIR\"" in text
+    assert '--lock "$COMPARATOR_LOCK"' in text[provision_at:]
+    assert '--output-dir "$COMPARATORS_DIR"' in text
     assert "apt-get install" not in text
     assert "cargo install" not in text
     assert "brew install" not in text
@@ -67,12 +74,15 @@ def test_competition_workflow_preflights_a_delegated_cgroup_v2_root() -> None:
     assert "sudo chown" not in text
     assert 'test -w "$CGROUP_ROOT' not in text
     assert "sudo -E" not in text
-    assert "--cgroup-root \"$CGROUP_ROOT\"" in text
+    assert '--cgroup-root "$CGROUP_ROOT"' in text
     self_test_at = text.index("ci.linux_linker_competition self-test")
     lock_validation_at = text.index("ci.linux_linker_competition validate-lock")
     assert self_test_at < lock_validation_at
-    assert 'sudo --non-interactive "$VENV_PYTHON" -m ci.linux_linker_competition self-test' in text
-    assert "--workdir \"$REPLAY_WORKDIR\"" in text[self_test_at:lock_validation_at]
+    assert (
+        'sudo --non-interactive "$VENV_PYTHON" -m ci.linux_linker_competition self-test'
+        in text
+    )
+    assert '--workdir "$REPLAY_WORKDIR"' in text[self_test_at:lock_validation_at]
 
 
 def test_competition_workflow_builds_non_git_relds_and_replays_exact_contract() -> None:
@@ -86,8 +96,8 @@ def test_competition_workflow_builds_non_git_relds_and_replays_exact_contract() 
     assert "ci.linux_linker_competition replay" in text
     assert 'sudo --non-interactive --preserve-env="$REPLAY_PROVENANCE_ENV"' in text
     assert '"$VENV_PYTHON" -m ci.linux_linker_competition replay' in text
-    assert "--corpus-lock \"$CORPUS_LOCK\"" in text
-    assert "--comparator-lock \"$COMPARATOR_LOCK\"" in text
+    assert '--corpus-lock "$CORPUS_LOCK"' in text
+    assert '--comparator-lock "$COMPARATOR_LOCK"' in text
     assert '--baseline "$EVIDENCE_DIR/baseline-reld"' in text
     assert '--candidate "$EVIDENCE_DIR/candidate-reld"' in text
     assert '--comparators-dir "$COMPARATORS_DIR"' in text
@@ -100,7 +110,9 @@ def test_competition_workflow_builds_non_git_relds_and_replays_exact_contract() 
     assert "cmake" not in text
 
 
-def test_competition_workflow_renders_and_uploads_same_run_evidence_without_history_mutation() -> None:
+def test_competition_workflow_renders_and_uploads_same_run_evidence_without_history_mutation() -> (
+    None
+):
     text = workflow_text()
 
     assert "ci.linux_linker_competition_render" in text

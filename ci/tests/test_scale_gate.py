@@ -13,15 +13,17 @@ from pathlib import Path
 
 import pytest
 
-from ci.scale_gate import DEFAULT_CHUNK_BYTES
-from ci.scale_gate import DEFAULT_TARGET_BYTES
-from ci.scale_gate import MINIMUM_OUTPUT_BYTES
-from ci.scale_gate import SUCCESS_EXIT_CODE
-from ci.scale_gate import ScaleGateError
-from ci.scale_gate import chunk_source
-from ci.scale_gate import driver_source
-from ci.scale_gate import plan_chunks
-from ci.scale_gate import validate_elf
+from ci.scale_gate import (
+    DEFAULT_CHUNK_BYTES,
+    DEFAULT_TARGET_BYTES,
+    MINIMUM_OUTPUT_BYTES,
+    SUCCESS_EXIT_CODE,
+    ScaleGateError,
+    chunk_source,
+    driver_source,
+    plan_chunks,
+    validate_elf,
+)
 
 SHDR_SIZE = 64
 PHDR_SIZE = 56
@@ -53,7 +55,9 @@ def build_elf(
     header[5] = 1  # ELFDATA2LSB
     header[6] = 1  # EV_CURRENT
     struct.pack_into("<HHI", header, 16, 2, 0x3E, 1)  # e_type ET_EXEC, e_machine x86-64
-    struct.pack_into("<QQ", header, 32, phoff if segments else 0, shoff if sections else 0)
+    struct.pack_into(
+        "<QQ", header, 32, phoff if segments else 0, shoff if sections else 0
+    )
     struct.pack_into(
         "<HHHH",
         header,

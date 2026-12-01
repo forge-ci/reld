@@ -9,12 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.fetch_llvm_ld import FetchError
-from ci.fetch_llvm_ld import Pin
-from ci.fetch_llvm_ld import download
-from ci.fetch_llvm_ld import host_os
-from ci.fetch_llvm_ld import load_pin
-from ci.fetch_llvm_ld import stage
+from ci.fetch_llvm_ld import FetchError, Pin, download, host_os, load_pin, stage
 
 ARCHIVE = "llvm-ld-coff-v0.0.0-x86_64-pc-windows-msvc.zip"
 
@@ -49,8 +44,12 @@ def test_the_committed_lock_pins_every_host_by_checksum() -> None:
         assert pin is not None, triple
         assert pin.repository == "zackees/llvm-ld"
         assert pin.archive.startswith(f"llvm-ld-coff-{pin.version}-{triple}")
-        assert len(pin.sha256) == 64 and all(c in "0123456789abcdef" for c in pin.sha256), triple
-        assert pin.url.startswith("https://github.com/zackees/llvm-ld/releases/download/")
+        assert len(pin.sha256) == 64 and all(
+            c in "0123456789abcdef" for c in pin.sha256
+        ), triple
+        assert pin.url.startswith(
+            "https://github.com/zackees/llvm-ld/releases/download/"
+        )
 
 
 def test_host_os_picks_the_library_flavour() -> None:
@@ -61,11 +60,16 @@ def test_host_os_picks_the_library_flavour() -> None:
 
 def test_a_triple_without_a_build_is_no_pin_not_an_error(tmp_path: Path) -> None:
     lock = tmp_path / "lock.json"
-    lock.write_text(json.dumps({"repository": "r/r", "version": "v1", "assets": {}}), encoding="utf-8")
+    lock.write_text(
+        json.dumps({"repository": "r/r", "version": "v1", "assets": {}}),
+        encoding="utf-8",
+    )
     assert load_pin("aarch64-pc-windows-msvc", lock) is None
 
 
-def test_a_cached_archive_with_the_right_hash_is_reused_without_downloading(tmp_path: Path) -> None:
+def test_a_cached_archive_with_the_right_hash_is_reused_without_downloading(
+    tmp_path: Path,
+) -> None:
     archive = make_archive(tmp_path / ARCHIVE)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     pin = Pin("unreachable.invalid/none", "v0", ARCHIVE, digest)
@@ -73,11 +77,18 @@ def test_a_cached_archive_with_the_right_hash_is_reused_without_downloading(tmp_
     assert download(pin, tmp_path) == archive
 
 
-def test_staging_extracts_the_library_and_renames_llvm_ld_notices(tmp_path: Path) -> None:
+def test_staging_extracts_the_library_and_renames_llvm_ld_notices(
+    tmp_path: Path,
+) -> None:
     archive = make_archive(tmp_path / ARCHIVE)
     dest = tmp_path / "bin"
     staged = {path.name for path in stage(archive, dest, "llvm_ld.dll")}
-    assert staged == {"llvm_ld.dll", "LICENSE-llvm-ld.txt", "LICENSE-LLVM.txt", "PROVENANCE-llvm-ld.md"}
+    assert staged == {
+        "llvm_ld.dll",
+        "LICENSE-llvm-ld.txt",
+        "LICENSE-LLVM.txt",
+        "PROVENANCE-llvm-ld.md",
+    }
     assert (dest / "llvm_ld.dll").read_bytes() == b"MZ-fake-dll"
     # The header is for build-time consumers; nothing next to reld needs it.
     assert not (dest / "llvm_ld.h").exists()
@@ -96,7 +107,9 @@ def test_a_unix_tarball_stages_the_shared_object_executable(tmp_path: Path) -> N
     archive = tmp_path / "llvm-ld-coff-v0.0.0-x86_64-unknown-linux-gnu.tar.gz"
     with tarfile.open(archive, "w:gz") as bundle:
         for name, data in (("libllvm_ld.so", b"\x7fELF"), ("LICENSE", b"license")):
-            info = tarfile.TarInfo(f"llvm-ld-coff-v0.0.0-x86_64-unknown-linux-gnu/{name}")
+            info = tarfile.TarInfo(
+                f"llvm-ld-coff-v0.0.0-x86_64-unknown-linux-gnu/{name}"
+            )
             info.size = len(data)
             bundle.addfile(info, io.BytesIO(data))
     dest = tmp_path / "bin"

@@ -32,7 +32,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_COMMAND: cargo
+  CARGO_COMMAND: soldr cargo
   RUST_VERSION: 1.98.1
   NIGHTLY_TOOLCHAIN: nightly-2026-08-01
   CLANG_VERSION: 22.1.8
@@ -142,8 +142,42 @@ jobs:
           --required-job "Python"
           --required-job "Cross release (linux -> x86_64-pc-windows-gnu)"
 
-  hygiene:
+  ci-mode:
+    name: CI mode
     needs: pool
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skip_hygiene: ${{ steps.gate.outputs.skip_hygiene }}
+      skip_dylint: ${{ steps.gate.outputs.skip_dylint }}
+      skip_compile: ${{ steps.gate.outputs.skip_compile }}
+      skip_cross-release: ${{ steps.gate.outputs['skip_cross-release'] }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zackees/ci.yml
+          ref: eebef02a4828467adde0ab97df15c7672683c45c
+          path: .ci-lint
+          sparse-checkout: ci_lint
+          persist-credentials: false
+      - name: Verify local attestation
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: PYTHONPATH=.ci-lint python3 -m ci_lint local-gate verify --repo . --trust --github-output
+
+  hygiene:
+    needs: [pool, ci-mode]
+    if: ${{ needs.ci-mode.outputs.skip_hygiene != 'true' }}
     name: Format, clippy, and licenses
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -152,18 +186,22 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Enforce approved Rust dependency graph
-        run: python3 ci/check_dependencies.py
-
-      - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+      - name: Setup Soldr
+        uses: zackees/setup-soldr@main
         with:
-          components: rustfmt, clippy
-      - uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # cargo-deny
+          soldr-version: "0.9.63"
+          toolchain: "1.98.1"
+          linker: platform-default
+          prebuild-deps: none
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
-          tool: cargo-deny
-      - run: $CARGO_COMMAND fmt --all -- --check
-      - run: $CARGO_COMMAND clippy --workspace --all-targets -- -D warnings
-      - run: $CARGO_COMMAND deny check licenses
+          version: "0.12.3"
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # cargo-deny
+        with:
+          tool: cargo-deny@0.22.2
+      - run: bash ci/static_gate.sh dependencies
+      - run: bash ci/static_gate.sh hygiene
 
   # Host-platform boundary (reld#137): host cfg and native OS APIs live only in the
   # `platforms/mod.rs` selector and the `platforms/platform_<tree>` concrete trees. The lint scans
@@ -172,7 +210,8 @@ jobs:
   # (e.g. `linker_plugins_disabled.rs`) are only loaded when that feature state is active, hence
   # the default and `--no-default-features` passes.
   dylint:
-    needs: pool
+    needs: [pool, ci-mode]
+    if: ${{ needs.ci-mode.outputs.skip_dylint != 'true' }}
     name: Dylint host-platform boundary
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 45
@@ -202,10 +241,38 @@ jobs:
           cargo-dylint-version: ${{ env.DYLINT_VERSION }}
           dylint-link-version: ${{ env.DYLINT_VERSION }}
 
-      - name: Check lint formatting
-        shell: bash
-        working-directory: ${{ env.DYLINT_DIR }}
-        run: soldr cargo fmt --check
+      - run: bash ci/static_gate.sh dylint
+
+  dylint-tests:
+    needs: [pool, ci-mode]
+    name: Dylint unit and UI tests
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    env:
+      DYLINT_DIR: dylints/ban_platform_cfg_outside_boundary
+      DYLINT_VERSION: 6.2.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # setup-soldr installs Soldr's pinned cargo-dylint/dylint-link and the
+      # pre-deployed driver for the lint library's nightly. A bare
+      # `cargo install cargo-dylint` builds the 6.2.0 driver from source,
+      # which fails upstream (E0554 in dylint_driver's build script).
+      # Pinned (was floating @v0): last SHA observed green on main, run
+      # 41178866016. The cargo-registry layer is off because its legacy-v1
+      # archive saved by that run (key ...-962e24c055559d86, 15850 files)
+      # restores 15849 files and drops dylint_internal-6.2.0/template.tar,
+      # breaking every later `cargo test` here; cargo fetches sources fresh.
+      - name: Set up Soldr with managed Dylint
+        uses: zackees/setup-soldr@c6f5541a9a528a5bd3a4dfee911dee3d61cf6db0 # v0 @ 2026-10-31
+        with:
+          cache: true
+          cargo-registry-cache: "false"
+          prebuild-deps: none
+          dylint: true
+          dylint-toolchain: nightly-2026-08-15
+          cargo-dylint-version: ${{ env.DYLINT_VERSION }}
+          dylint-link-version: ${{ env.DYLINT_VERSION }}
 
       - name: Test lint (unit + UI)
         shell: bash
@@ -214,15 +281,27 @@ jobs:
         # for the UI test binary; a plain front-door test exits 127.
         run: soldr rustup run nightly-2026-08-15 cargo test
 
-      - name: Lint workspace (default features)
-        shell: bash
-        run: soldr cargo dylint --path "${DYLINT_DIR}" --workspace -- --all-targets
-
-      - name: Lint workspace (no default features)
-        shell: bash
-        run: soldr cargo dylint --path "${DYLINT_DIR}" --workspace -- --all-targets --no-default-features
+  compile:
+    name: Check and compile test targets
+    needs: [pool, ci-mode]
+    if: ${{ needs.ci-mode.outputs.skip_compile != 'true' }}
+    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+      - name: Setup Soldr
+        uses: zackees/setup-soldr@main
+        with:
+          soldr-version: "0.9.63"
+          toolchain: "1.98.1"
+          linker: platform-default
+          prebuild-deps: none
+      - run: bash ci/static_gate.sh compile
 
   phase1-native:
+    needs: ci-mode
     name: Phase 1 / ${{ matrix.name }}
     # The x64 fixture needs the pinned Noble LLVM packages and Ubuntu 24.04 sources.
     runs-on: ${{ matrix.os }}
@@ -282,6 +361,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
         with:
           targets: ${{ matrix.target }}
+      - name: Setup Soldr
+        uses: zackees/setup-soldr@main
+        with:
+          soldr-version: "0.9.63"
+          toolchain: "1.98.1"
+          linker: platform-default
+          prebuild-deps: none
 
       - name: Install Linux fixture Rust toolchain
         if: matrix.kind == 'linux-gnu'
@@ -292,7 +378,7 @@ jobs:
             --profile minimal \
             --target ${{ matrix.musl_target }} \
             --component rustc-codegen-cranelift-preview
-          rustup toolchain list | grep -q "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}"
+          soldr rustup toolchain list | grep -q "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}"
           printf 'fn main() {}\n' > "${RUNNER_TEMP}/nightly-smoke.rs"
           rustup run "${NIGHTLY_TOOLCHAIN}" rustc \
             -Zcodegen-backend=cranelift \
@@ -559,6 +645,7 @@ jobs:
   # windows-gnu), so it stays compiling on its own Windows host in
   # phase1-native, unchanged.
   phase1-cross-build:
+    needs: ci-mode
     name: Phase 1 cross build (linux -> ${{ matrix.name }})
     # This producer builds only the Windows and macOS native test archives.
     runs-on: ubuntu-24.04
@@ -607,7 +694,7 @@ jobs:
           nextest_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
           mkdir -p "${nextest_bin}"
           curl -fsSL --retry 3 "https://get.nexte.st/${NEXTEST_VERSION}/linux" | tar zxf - -C "${nextest_bin}"
-          cargo nextest --version | grep -q "${NEXTEST_VERSION}"
+          soldr cargo nextest --version | grep -q "${NEXTEST_VERSION}"
 
       - name: Build phase-1 nextest archive via soldr
         shell: bash
@@ -692,6 +779,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
         with:
           targets: ${{ matrix.target }}
+      - name: Setup Soldr
+        uses: zackees/setup-soldr@main
+        with:
+          soldr-version: "0.9.63"
+          toolchain: "1.98.1"
+          linker: platform-default
+          prebuild-deps: none
 
       - name: Install host test tooling
         uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # taplo-cli
@@ -766,7 +860,7 @@ jobs:
           esac
           mkdir -p "${nextest_bin}"
           curl -fsSL --retry 3 "${nextest_url}" | tar zxf - -C "${nextest_bin}"
-          cargo nextest --version | grep -q "${NEXTEST_VERSION}"
+          soldr cargo nextest --version | grep -q "${NEXTEST_VERSION}"
 
       - name: Windows MSVC native tests
         if: matrix.kind == 'windows-msvc'
@@ -811,9 +905,9 @@ jobs:
           PHASE1_NATIVE_FILTER: "package(reld-layout-schema) | package(reld-diff) | package(reld-testkit) | (package(reld-core) & kind(lib)) | (package(reld) & (kind(bin) | binary(acceptance-policy)))"
         run: |
           set -euxo pipefail
-          cargo nextest run --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
+          soldr cargo nextest run --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
             --no-fail-fast --color never -E "$PHASE1_NATIVE_FILTER" 2>&1 | tee platform-tests.log
-          cargo nextest list --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
+          soldr cargo nextest list --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
             --color never -E 'package(reld) & binary(acceptance)' 2>&1 | tee -a platform-tests.log
 
       - name: macOS reld bridge e2e (sqlite)
@@ -875,7 +969,7 @@ jobs:
           --upstream-failed "$PHASE1_UPSTREAM_FAILED"
 
   python:
-    needs: pool
+    needs: [pool, ci-mode]
     name: Python
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -898,6 +992,8 @@ jobs:
   # tools installed on the runner. Mirrors the windows-gnu leg of
   # cross-ship.yml's cross-build job (reld#59, reld#167).
   cross-release:
+    needs: ci-mode
+    if: ${{ needs.ci-mode.outputs.skip_cross-release != 'true' }}
     name: Cross release (linux -> ${{ matrix.target }})
     # The Linux-hosted cross-release build stays on the release runner.
     runs-on: ubuntu-24.04
@@ -927,23 +1023,9 @@ jobs:
           cache-preset: full
           prebuild-deps: soldr-cook
 
-      - name: Cross-compile reld (release) via blessed front door
+      - name: Cross-compile reld and verify the release artifact
         shell: bash
-        run: |
-          set -euxo pipefail
-          # `soldr build --target` is the blessed surface: it mounts the
-          # catalogue toolchain and injects target cc-rs env itself.
-          soldr build --package reld --bin reld --release --locked \
-            --target "${{ matrix.target }}"
-
-      - name: Verify cross-compiled artifact
-        shell: bash
-        run: |
-          set -euxo pipefail
-          out="target/${{ matrix.target }}/release/${{ matrix.artifact }}"
-          test -f "$out"
-          file "$out"
-          file "$out" | grep -q 'PE32'
+        run: bash ci/static_gate.sh cross-release
 
       - name: Upload cross-compiled release artifact
         uses: actions/upload-artifact@v4
@@ -958,7 +1040,7 @@ jobs:
   # ci/ci_summary.py. `needs` only orders it after the jobs it inspects.
   ci-summary:
     name: CI summary
-    needs: [pool, reuse-decision, hygiene, dylint, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
+    needs: [pool, reuse-decision, ci-mode, hygiene, dylint, dylint-tests, compile, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
     if: ${{ always() }}
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 10
@@ -984,7 +1066,7 @@ jobs:
   # repo-wide budget LRU pass (forge-ci/ci.yml#407).
   cache-janitor:
     name: Cache janitor
-    needs: [pool, cancel-superseded, reuse-decision, hygiene, dylint, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
+    needs: [pool, cancel-superseded, reuse-decision, ci-mode, hygiene, dylint, dylint-tests, compile, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
     if: always() && github.event_name != 'pull_request'
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5

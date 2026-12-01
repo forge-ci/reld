@@ -24,7 +24,6 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import TextIO
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = REPO_ROOT / "ci" / "e2e" / "link-workload" / "Cargo.toml"
 BENCHMARK_PACKAGE = "linkbench-app"
@@ -164,14 +163,18 @@ def parse_print_link_args(output: str, *, windows: bool) -> LinkCommand:
         if not all(isinstance(argument, str) for argument in decoded):
             continue
         for index, executable in enumerate(decoded[:-1]):
-            name = (PureWindowsPath(executable).name if windows else Path(executable).name).lower()
+            name = (
+                PureWindowsPath(executable).name if windows else Path(executable).name
+            ).lower()
             if name not in _LINK_DRIVER_NAMES:
                 continue
             arguments = tuple(decoded[index + 1 :])
             linked_output = _output_from_arguments(arguments, windows=windows)
             if linked_output is not None:
                 return LinkCommand(executable, arguments, linked_output, windows)
-    raise BenchmarkError("rustc --print link-args emitted no complete final linker command")
+    raise BenchmarkError(
+        "rustc --print link-args emitted no complete final linker command"
+    )
 
 
 def replace_output(command: LinkCommand, output: Path) -> LinkCommand:
@@ -180,19 +183,25 @@ def replace_output(command: LinkCommand, output: Path) -> LinkCommand:
         for index, argument in enumerate(arguments):
             if argument.upper().startswith("/OUT:"):
                 arguments[index] = f"/OUT:{output}"
-                return LinkCommand(command.executable, tuple(arguments), output, command.windows)
+                return LinkCommand(
+                    command.executable, tuple(arguments), output, command.windows
+                )
     else:
         for index, argument in enumerate(arguments[:-1]):
             if argument == "-o":
                 arguments[index + 1] = str(output)
-                return LinkCommand(command.executable, tuple(arguments), output, command.windows)
+                return LinkCommand(
+                    command.executable, tuple(arguments), output, command.windows
+                )
     raise BenchmarkError("captured final link command has no output argument")
 
 
 def _windows_response_file(arguments: tuple[str, ...]) -> str:
     # MSVC-family linkers accept one CommandLineToArgvW-quoted argument per line.  Preparing this
     # once keeps both response-file I/O and Windows' process command-line limit outside timing.
-    return "\n".join(subprocess.list2cmdline([argument]) for argument in arguments) + "\n"
+    return (
+        "\n".join(subprocess.list2cmdline([argument]) for argument in arguments) + "\n"
+    )
 
 
 def replay_command(
@@ -210,7 +219,9 @@ def replay_command(
         if linker_path is not None:
             executable = str(linker_path)
         if executable is None:
-            raise BenchmarkError(f"no executable resolved for Windows linker {linker!r}")
+            raise BenchmarkError(
+                f"no executable resolved for Windows linker {linker!r}"
+            )
         response = _windows_response_file(command.arguments)
         return [executable, f"@{response_file}"], response
 
@@ -219,7 +230,11 @@ def replay_command(
     # Remove rustc's own linker override first. Linux GCC accepts only a fixed set of -fuse-ld
     # names, so its caller supplies a prebuilt -B directory containing `ld`. Apple Clang accepts
     # absolute -fuse-ld paths, which preserve flavor-bearing ld64.lld/ld64.reld basenames.
-    arguments = [argument for argument in command.arguments if not argument.startswith(("-fuse-ld=", "-B"))]
+    arguments = [
+        argument
+        for argument in command.arguments
+        if not argument.startswith(("-fuse-ld=", "-B"))
+    ]
     if driver_linker_dir is not None:
         arguments.append(f"-B{driver_linker_dir}")
     elif linker != "ld":
@@ -275,28 +290,44 @@ def _target_family(target: str) -> str:
 
 def reference_linker_for_target(target: str) -> str:
     """Return the fastest portable native reference available for this object format."""
-    return {"linux": "wild", "macos": "ld64.lld", "windows": "lld"}[_target_family(target)]
+    return {"linux": "wild", "macos": "ld64.lld", "windows": "lld"}[
+        _target_family(target)
+    ]
 
 
-def reld_output_mode_linkers(reld: Path, baseline_reld: Path, thread_count: int) -> tuple[Linker, ...]:
+def reld_output_mode_linkers(
+    reld: Path, baseline_reld: Path, thread_count: int
+) -> tuple[Linker, ...]:
     """Return HEAD modes plus the fixed pre-issue baseline for the Linux diagnostic."""
     common_arguments = ("-Wl,--engine=reld", f"-Wl,--threads={thread_count}")
     return (
-        Linker("baseline", baseline_reld.absolute(), common_arguments + ("-Wl,--mmap-output-file",)),
+        Linker(
+            "baseline",
+            baseline_reld.absolute(),
+            common_arguments + ("-Wl,--mmap-output-file",),
+        ),
         Linker("default", reld.absolute(), common_arguments),
         Linker("mmap", reld.absolute(), common_arguments + ("-Wl,--mmap-output-file",)),
-        Linker("buffer", reld.absolute(), common_arguments + ("-Wl,--no-mmap-output-file",)),
+        Linker(
+            "buffer", reld.absolute(), common_arguments + ("-Wl,--no-mmap-output-file",)
+        ),
     )
 
 
-def startup_probe_command(target: str, linker: Linker, captured: LinkCommand | None = None) -> list[str]:
+def startup_probe_command(
+    target: str, linker: Linker, captured: LinkCommand | None = None
+) -> list[str]:
     """Build a target-correct, no-link-work command that still loads the concrete linker."""
     executable = str(linker.path) if linker.path is not None else None
     if executable is None and captured is not None and linker.label == "link.exe":
         executable = captured.executable
     if executable is None:
-        raise BenchmarkError(f"no executable resolved for startup probe {linker.label!r}")
-    flag = {"linux": "--version", "macos": "-v", "windows": "/?"}[_target_family(target)]
+        raise BenchmarkError(
+            f"no executable resolved for startup probe {linker.label!r}"
+        )
+    flag = {"linux": "--version", "macos": "-v", "windows": "/?"}[
+        _target_family(target)
+    ]
     return [executable, flag]
 
 
@@ -314,7 +345,9 @@ def benchmark_startup(
     for _ in range(warmup):
         completed = _run_link(command, cwd=Path.cwd(), environment=environment)
         if completed.returncode < 0:
-            raise BenchmarkError(f"{linker.label} startup probe terminated by signal {-completed.returncode}")
+            raise BenchmarkError(
+                f"{linker.label} startup probe terminated by signal {-completed.returncode}"
+            )
 
     samples: list[float] = []
     for _ in range(trials):
@@ -322,7 +355,9 @@ def benchmark_startup(
         completed = _run_link(command, cwd=Path.cwd(), environment=environment)
         samples.append(time.perf_counter() - started)
         if completed.returncode < 0:
-            raise BenchmarkError(f"{linker.label} startup probe terminated by signal {-completed.returncode}")
+            raise BenchmarkError(
+                f"{linker.label} startup probe terminated by signal {-completed.returncode}"
+            )
     return statistics.median(samples)
 
 
@@ -340,14 +375,22 @@ def assert_significant_workload(
     for configuration in CONFIGURATIONS:
         reference_seconds = final_links.get(configuration.label, {}).get(reference)
         if reference_seconds is None or reference_seconds <= 0:
-            failures.append(f"{configuration.label}: missing {reference} reference timing")
+            failures.append(
+                f"{configuration.label}: missing {reference} reference timing"
+            )
             continue
         fraction = largest_startup / reference_seconds
         if fraction > MAX_STARTUP_FRACTION:
-            failures.append(f"{configuration.label}: largest startup {largest_startup:.4f}s is {fraction:.1%} of {reference} final link {reference_seconds:.4f}s")
+            failures.append(
+                f"{configuration.label}: largest startup {largest_startup:.4f}s is {fraction:.1%} of {reference} final link {reference_seconds:.4f}s"
+            )
     if failures:
-        calibration = f" (calibration target: {MIN_REFERENCE_LINK_SECONDS:.3f}s reference link)"
-        raise BenchmarkError("startup-dominated workload" + calibration + ":\n" + "\n".join(failures))
+        calibration = (
+            f" (calibration target: {MIN_REFERENCE_LINK_SECONDS:.3f}s reference link)"
+        )
+        raise BenchmarkError(
+            "startup-dominated workload" + calibration + ":\n" + "\n".join(failures)
+        )
 
 
 def _performance_change(improvement: float) -> str:
@@ -356,7 +399,9 @@ def _performance_change(improvement: float) -> str:
     return f"improved {improvement:.1%} over baseline"
 
 
-def assert_output_mode_improvement(diagnostic_report: dict[str, object], *, log: TextIO | None = None) -> None:
+def assert_output_mode_improvement(
+    diagnostic_report: dict[str, object], *, log: TextIO | None = None
+) -> None:
     """Require a 10% pooled gain and no row regression against the pinned baseline."""
     if diagnostic_report.get("status") != "measured":
         return
@@ -368,21 +413,38 @@ def assert_output_mode_improvement(diagnostic_report: dict[str, object], *, log:
     ratios: list[float] = []
     for configuration in CONFIGURATIONS:
         configuration_report = configurations.get(configuration.label)
-        modes = configuration_report.get("modes") if isinstance(configuration_report, dict) else None
+        modes = (
+            configuration_report.get("modes")
+            if isinstance(configuration_report, dict)
+            else None
+        )
         default = modes.get("default") if isinstance(modes, dict) else None
         baseline = modes.get("baseline") if isinstance(modes, dict) else None
         mmap = modes.get("mmap") if isinstance(modes, dict) else None
-        default_seconds = default.get("median_seconds") if isinstance(default, dict) else None
-        baseline_seconds = baseline.get("median_seconds") if isinstance(baseline, dict) else None
+        default_seconds = (
+            default.get("median_seconds") if isinstance(default, dict) else None
+        )
+        baseline_seconds = (
+            baseline.get("median_seconds") if isinstance(baseline, dict) else None
+        )
         mmap_seconds = mmap.get("median_seconds") if isinstance(mmap, dict) else None
-        if not isinstance(default_seconds, int | float) or not isinstance(baseline_seconds, int | float) or baseline_seconds <= 0 or default_seconds <= 0:
-            failures.append(f"{configuration.label}: missing paired HEAD/baseline medians")
+        if (
+            not isinstance(default_seconds, int | float)
+            or not isinstance(baseline_seconds, int | float)
+            or baseline_seconds <= 0
+            or default_seconds <= 0
+        ):
+            failures.append(
+                f"{configuration.label}: missing paired HEAD/baseline medians"
+            )
             continue
         ratios.append(default_seconds / baseline_seconds)
         improvement = 1.0 - (default_seconds / baseline_seconds)
         configuration_report["head_vs_baseline_improvement_fraction"] = improvement
         if isinstance(mmap_seconds, int | float) and mmap_seconds > 0:
-            configuration_report["default_vs_mmap_improvement_fraction"] = 1.0 - (default_seconds / mmap_seconds)
+            configuration_report["default_vs_mmap_improvement_fraction"] = 1.0 - (
+                default_seconds / mmap_seconds
+            )
         message = (
             f"{configuration.label}: HEAD {_performance_change(improvement)} "
             f"(HEAD {default_seconds:.4f}s; baseline {baseline_seconds:.4f}s; "
@@ -395,12 +457,22 @@ def assert_output_mode_improvement(diagnostic_report: dict[str, object], *, log:
             failures.append(message)
     if ratios and len(ratios) == len(CONFIGURATIONS):
         geomean_improvement = 1.0 - math.prod(ratios) ** (1.0 / len(ratios))
-        diagnostic_report["head_vs_baseline_geomean_improvement_fraction"] = geomean_improvement
+        diagnostic_report["head_vs_baseline_geomean_improvement_fraction"] = (
+            geomean_improvement
+        )
         if geomean_improvement + 1e-12 < MIN_OUTPUT_MODE_IMPROVEMENT:
-            failures.append(f"geometric mean: HEAD {_performance_change(geomean_improvement)} (required improvement {MIN_OUTPUT_MODE_IMPROVEMENT:.0%})")
-    diagnostic_report["performance_gate"] = {"status": "failed" if failures else "passed", "failures": failures}
+            failures.append(
+                f"geometric mean: HEAD {_performance_change(geomean_improvement)} (required improvement {MIN_OUTPUT_MODE_IMPROVEMENT:.0%})"
+            )
+    diagnostic_report["performance_gate"] = {
+        "status": "failed" if failures else "passed",
+        "failures": failures,
+    }
     if failures:
-        raise BenchmarkError("large-output optimization missed its paired performance gate:\n" + "\n".join(failures))
+        raise BenchmarkError(
+            "large-output optimization missed its paired performance gate:\n"
+            + "\n".join(failures)
+        )
 
 
 def capture_final_link(
@@ -435,16 +507,24 @@ def capture_final_link(
             timeout=timeout_seconds,
         )
     except subprocess.TimeoutExpired as error:
-        raise BenchmarkError(f"{configuration.label} compilation/capture exceeded {timeout_seconds:.0f}s") from error
+        raise BenchmarkError(
+            f"{configuration.label} compilation/capture exceeded {timeout_seconds:.0f}s"
+        ) from error
     if completed.returncode:
-        raise BenchmarkError(f"{configuration.label} compilation/capture failed:\n{completed.stderr}")
+        raise BenchmarkError(
+            f"{configuration.label} compilation/capture failed:\n{completed.stderr}"
+        )
     try:
         return parse_print_link_args(completed.stdout, windows=sys.platform == "win32")
     except BenchmarkError as error:
-        raise BenchmarkError(f"{error}\nrustc stdout:\n{completed.stdout}\nrustc stderr:\n{completed.stderr}") from error
+        raise BenchmarkError(
+            f"{error}\nrustc stdout:\n{completed.stdout}\nrustc stderr:\n{completed.stderr}"
+        ) from error
 
 
-def prune_capture_artifacts(command: LinkCommand, *, profile_dir: Path, log: TextIO) -> None:
+def prune_capture_artifacts(
+    command: LinkCommand, *, profile_dir: Path, log: TextIO
+) -> None:
     """Remove only compiler outputs that the captured native link does not reference."""
     argument_text = "\n".join(command.arguments).replace("\\", "/").lower()
     removed_files = 0
@@ -469,19 +549,31 @@ def prune_capture_artifacts(command: LinkCommand, *, profile_dir: Path, log: Tex
     )
 
 
-def release_capture_artifacts(*, profile_dir: Path, target_dir: Path, log: TextIO) -> None:
+def release_capture_artifacts(
+    *, profile_dir: Path, target_dir: Path, log: TextIO
+) -> None:
     """Release one configuration after every linker has replayed its captured link."""
     allowed_profiles = {configuration.profile for configuration in CONFIGURATIONS}
     resolved_target = target_dir.resolve()
     is_junction = getattr(profile_dir, "is_junction", lambda: False)
-    if profile_dir.name not in allowed_profiles or profile_dir.parent.resolve() != resolved_target or profile_dir.is_symlink() or is_junction() or profile_dir.resolve().parent != resolved_target:
-        raise BenchmarkError(f"refusing to release unsafe capture profile: {profile_dir}")
+    if (
+        profile_dir.name not in allowed_profiles
+        or profile_dir.parent.resolve() != resolved_target
+        or profile_dir.is_symlink()
+        or is_junction()
+        or profile_dir.resolve().parent != resolved_target
+    ):
+        raise BenchmarkError(
+            f"refusing to release unsafe capture profile: {profile_dir}"
+        )
     if profile_dir.exists():
         shutil.rmtree(profile_dir)
     print(f"released capture profile {profile_dir.name}", file=log, flush=True)
 
 
-def _run_link(command: list[str], *, cwd: Path, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_link(
+    command: list[str], *, cwd: Path, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         cwd=cwd,
@@ -494,7 +586,13 @@ def _run_link(command: list[str], *, cwd: Path, environment: dict[str, str]) -> 
     )
 
 
-def _run_executable(output: Path, *, cwd: Path, environment: dict[str, str], timeout_seconds: float | None = None) -> subprocess.CompletedProcess[str]:
+def _run_executable(
+    output: Path,
+    *,
+    cwd: Path,
+    environment: dict[str, str],
+    timeout_seconds: float | None = None,
+) -> subprocess.CompletedProcess[str]:
     if not output.is_file() or output.stat().st_size == 0:
         raise BenchmarkError(f"linked output is missing or empty: {output}")
     return subprocess.run(
@@ -519,11 +617,17 @@ def capture_executable_oracle(
 ) -> ExecutableOracle:
     """Capture exact behavior from Cargo's target-native reference executable."""
     try:
-        completed = _run_executable(output, cwd=cwd, environment=environment, timeout_seconds=timeout_seconds)
+        completed = _run_executable(
+            output, cwd=cwd, environment=environment, timeout_seconds=timeout_seconds
+        )
     except subprocess.TimeoutExpired as error:
-        raise BenchmarkError(f"captured reference exceeded {timeout_seconds:.0f}s: {output}") from error
+        raise BenchmarkError(
+            f"captured reference exceeded {timeout_seconds:.0f}s: {output}"
+        ) from error
     if completed.returncode or not completed.stdout.startswith("OK "):
-        raise BenchmarkError(f"captured reference failed its OK oracle ({completed.returncode}):\n{completed.stdout}{completed.stderr}")
+        raise BenchmarkError(
+            f"captured reference failed its OK oracle ({completed.returncode}):\n{completed.stdout}{completed.stderr}"
+        )
     return ExecutableOracle(stdout=completed.stdout, stderr=completed.stderr)
 
 
@@ -536,7 +640,9 @@ def _validate_executable(
 ) -> None:
     completed = _run_executable(output, cwd=cwd, environment=environment)
     if completed.returncode:
-        raise BenchmarkError(f"linked output failed its executable oracle ({completed.returncode}):\n{completed.stdout}{completed.stderr}")
+        raise BenchmarkError(
+            f"linked output failed its executable oracle ({completed.returncode}):\n{completed.stdout}{completed.stderr}"
+        )
     if completed.stdout != oracle.stdout or completed.stderr != oracle.stderr:
         raise BenchmarkError(
             "linked output differed from Cargo's reference executable:\n"
@@ -569,7 +675,9 @@ def _discard_verified_output(output: Path) -> Path | None:
 
 def _reclaim_quarantines(quarantines: list[Path]) -> None:
     """Reclaim quarantines after a linker's timed trials, before another linker runs."""
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
+        subprocess, "DETACHED_PROCESS", 0
+    )
     helpers = [
         subprocess.Popen(
             [sys.executable, "-m", "ci.quarantine_cleanup", str(quarantine)],
@@ -606,7 +714,9 @@ def benchmark_replay(
     driver_linker_dir = None
     if not captured.windows and use_driver_shim:
         if linker.path is None:
-            raise BenchmarkError(f"no executable resolved for Unix linker {linker.label!r}")
+            raise BenchmarkError(
+                f"no executable resolved for Unix linker {linker.label!r}"
+            )
         driver_linker_dir = output_dir / f"driver-{linker.label.replace('.', '-')}"
         driver_linker_dir.mkdir(parents=True, exist_ok=True)
         linker_shim = driver_linker_dir / "ld"
@@ -636,8 +746,12 @@ def benchmark_replay(
             command = prepare_replay(output)
             completed = _run_link(command, cwd=cwd, environment=environment)
             if completed.returncode:
-                raise BenchmarkError(f"{linker.label} warmup link failed:\n{completed.stdout}{completed.stderr}")
-            _validate_executable(output, oracle=oracle, cwd=cwd, environment=environment)
+                raise BenchmarkError(
+                    f"{linker.label} warmup link failed:\n{completed.stdout}{completed.stderr}"
+                )
+            _validate_executable(
+                output, oracle=oracle, cwd=cwd, environment=environment
+            )
             if quarantine := _discard_verified_output(output):
                 quarantines.append(quarantine)
 
@@ -648,11 +762,15 @@ def benchmark_replay(
             completed = _run_link(command, cwd=cwd, environment=environment)
             elapsed = time.perf_counter() - started
             if completed.returncode:
-                raise BenchmarkError(f"{linker.label} timed link failed:\n{completed.stdout}{completed.stderr}")
+                raise BenchmarkError(
+                    f"{linker.label} timed link failed:\n{completed.stdout}{completed.stderr}"
+                )
             samples.append(elapsed)
             # The oracle runs after the timer stops, once for every produced executable. A bad
             # early trial therefore cannot enter the median and then be hidden by an overwrite.
-            _validate_executable(output, oracle=oracle, cwd=cwd, environment=environment)
+            _validate_executable(
+                output, oracle=oracle, cwd=cwd, environment=environment
+            )
             if output_size_sink is not None:
                 output_size_sink.append(output.stat().st_size)
             if quarantine := _discard_verified_output(output):
@@ -685,7 +803,9 @@ def benchmark_linkers_round_robin(
     warmup: int,
     trials: int,
     use_driver_shim: bool,
-) -> tuple[dict[str, float], dict[str, list[float]], dict[str, list[int]], list[list[str]]]:
+) -> tuple[
+    dict[str, float], dict[str, list[float]], dict[str, list[int]], list[list[str]]
+]:
     """Replay linkers in rotating order so cache/writeback position cannot pick a winner."""
     if not linkers:
         raise BenchmarkError("at least one linker is required")
@@ -707,7 +827,9 @@ def benchmark_linkers_round_robin(
                 # Each round must use a fresh /OUT path. A verified Windows executable can remain
                 # locked long enough that neither unlink nor quarantine succeeds; reusing the
                 # previous round's path would then make link.exe fail with LNK1104.
-                output_dir=output_dir / linker.label.replace("/", "-") / f"round-{round_index}",
+                output_dir=output_dir
+                / linker.label.replace("/", "-")
+                / f"round-{round_index}",
                 cwd=cwd,
                 environment=environment,
                 warmup=0,
@@ -747,7 +869,9 @@ def _linux_filesystem_type(path: Path, environment: dict[str, str]) -> str:
         check=False,
     )
     if completed.returncode:
-        raise BenchmarkError(f"unable to identify benchmark filesystem:\n{completed.stderr}")
+        raise BenchmarkError(
+            f"unable to identify benchmark filesystem:\n{completed.stderr}"
+        )
     filesystem = completed.stdout.strip()
     if not filesystem:
         raise BenchmarkError("findmnt reported an empty benchmark filesystem type")
@@ -763,7 +887,9 @@ _PHASE_NAMES = (
 )
 
 
-def _parse_phase_timings(output: str, *, require_creation: bool = True) -> dict[str, float]:
+def _parse_phase_timings(
+    output: str, *, require_creation: bool = True
+) -> dict[str, float]:
     phases: dict[str, float] = {}
     for line in output.splitlines():
         for name in _PHASE_NAMES:
@@ -775,7 +901,9 @@ def _parse_phase_timings(output: str, *, require_creation: bool = True) -> dict[
         required.add("Create output file")
     missing = sorted(required - phases.keys())
     if missing:
-        raise BenchmarkError(f"reld phase trace omitted required phases: {', '.join(missing)}\n{output}")
+        raise BenchmarkError(
+            f"reld phase trace omitted required phases: {', '.join(missing)}\n{output}"
+        )
     return phases
 
 
@@ -813,7 +941,9 @@ def capture_reld_phase_trace(
     command.extend(("-Wl,--time", "-Wl,--no-fork"))
     completed = _run_link(command, cwd=cwd, environment=environment)
     if completed.returncode:
-        raise BenchmarkError(f"reld phase trace failed:\n{completed.stdout}{completed.stderr}")
+        raise BenchmarkError(
+            f"reld phase trace failed:\n{completed.stdout}{completed.stderr}"
+        )
     _validate_executable(output, oracle=oracle, cwd=cwd, environment=environment)
     output_size = output.stat().st_size
     combined_output = completed.stdout + completed.stderr
@@ -852,7 +982,9 @@ def run_benchmark(
         }
         if use_driver_shim:
             if baseline_reld is None or not baseline_reld.is_file():
-                raise BenchmarkError("Linux output-mode diagnostics require the exact baseline reld binary")
+                raise BenchmarkError(
+                    "Linux output-mode diagnostics require the exact baseline reld binary"
+                )
             workdir.mkdir(parents=True, exist_ok=True)
             thread_count = os.cpu_count() or 1
             diagnostic_report["metadata"] = {
@@ -927,17 +1059,21 @@ def run_benchmark(
                 assert baseline_reld is not None
                 modes = reld_output_mode_linkers(reld, baseline_reld, thread_count)
                 diagnostic_trials = max(trials, len(modes))
-                diagnostic_trials = diagnostic_trials + (-diagnostic_trials % len(modes))
-                _, mode_samples, mode_sizes, mode_orders = benchmark_linkers_round_robin(
-                    captured,
-                    modes,
-                    oracle=oracle,
-                    output_dir=workdir / configuration.profile / "output-modes",
-                    cwd=manifest.parent,
-                    environment=environment,
-                    warmup=warmup,
-                    trials=diagnostic_trials,
-                    use_driver_shim=True,
+                diagnostic_trials = diagnostic_trials + (
+                    -diagnostic_trials % len(modes)
+                )
+                _, mode_samples, mode_sizes, mode_orders = (
+                    benchmark_linkers_round_robin(
+                        captured,
+                        modes,
+                        oracle=oracle,
+                        output_dir=workdir / configuration.profile / "output-modes",
+                        cwd=manifest.parent,
+                        environment=environment,
+                        warmup=warmup,
+                        trials=diagnostic_trials,
+                        use_driver_shim=True,
+                    )
                 )
                 configuration_report: dict[str, object] = {
                     "trial_orders": mode_orders,
@@ -949,12 +1085,17 @@ def run_benchmark(
                 for mode in modes:
                     sizes = mode_sizes[mode.label]
                     if not sizes or min(sizes) < 240 * 1024 * 1024:
-                        raise BenchmarkError(f"{configuration.label}/{mode.label} output is not approximately 256 MiB: {sizes}")
+                        raise BenchmarkError(
+                            f"{configuration.label}/{mode.label} output is not approximately 256 MiB: {sizes}"
+                        )
                     phases, phase_output_size, phase_trace = capture_reld_phase_trace(
                         captured,
                         mode,
                         oracle=oracle,
-                        output_dir=workdir / configuration.profile / "phase-traces" / mode.label,
+                        output_dir=workdir
+                        / configuration.profile
+                        / "phase-traces"
+                        / mode.label,
                         cwd=manifest.parent,
                         environment=environment,
                         require_creation=mode.label != "baseline",
@@ -965,7 +1106,9 @@ def run_benchmark(
                         "phase_output_size_bytes": phase_output_size,
                         "phase_seconds": phases,
                         "phase_trace": phase_trace,
-                        "phase_schema": "legacy-pre-creation-instrumentation" if mode.label == "baseline" else "current",
+                        "phase_schema": "legacy-pre-creation-instrumentation"
+                        if mode.label == "baseline"
+                        else "current",
                     }
                 configurations = diagnostic_report["configurations"]
                 assert isinstance(configurations, dict)
@@ -980,7 +1123,9 @@ def run_benchmark(
                 log=log,
             )
 
-    if startup_seconds is None:  # CONFIGURATIONS is intentionally non-empty; keep typing honest.
+    if (
+        startup_seconds is None
+    ):  # CONFIGURATIONS is intentionally non-empty; keep typing honest.
         raise BenchmarkError("startup timings are missing")
 
     lines = [
@@ -989,7 +1134,15 @@ def run_benchmark(
         "| Configuration | " + " | ".join(linker.label for linker in linkers) + " |",
         "|:--------------|" + "|".join("----:" for _ in linkers) + "|",
     ]
-    lines.extend(f"| {configuration.label} | " + " | ".join(f"{final_links[configuration.label][linker.label]:.4f}" for linker in linkers) + " |" for configuration in CONFIGURATIONS)
+    lines.extend(
+        f"| {configuration.label} | "
+        + " | ".join(
+            f"{final_links[configuration.label][linker.label]:.4f}"
+            for linker in linkers
+        )
+        + " |"
+        for configuration in CONFIGURATIONS
+    )
     lines.extend(
         [
             "",
@@ -997,7 +1150,10 @@ def run_benchmark(
             "",
             "| Linker | Seconds |",
             "|:-------|--------:|",
-            *(f"| {linker.label} | {startup_seconds[linker.label]:.4f} |" for linker in linkers),
+            *(
+                f"| {linker.label} | {startup_seconds[linker.label]:.4f} |"
+                for linker in linkers
+            ),
             "",
             "<!-- Startup is reported raw and is never subtracted from final-link medians. -->",
         ]
@@ -1014,7 +1170,9 @@ def run_benchmark(
         except BenchmarkError as error:
             output_mode_error = error
         output_mode_report.parent.mkdir(parents=True, exist_ok=True)
-        output_mode_report.write_text(json.dumps(diagnostic_report, indent=2) + "\n", encoding="utf-8")
+        output_mode_report.write_text(
+            json.dumps(diagnostic_report, indent=2) + "\n", encoding="utf-8"
+        )
     if output_mode_error is not None:
         raise output_mode_error
     assert_significant_workload(target, startup_seconds, final_links)
@@ -1028,7 +1186,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--workdir", type=Path, default=Path("benchmark-output/replay"))
-    parser.add_argument("--target-dir", type=Path, default=REPO_ROOT / "target" / "link-benchmark")
+    parser.add_argument(
+        "--target-dir", type=Path, default=REPO_ROOT / "target" / "link-benchmark"
+    )
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--output-mode-report", type=Path)

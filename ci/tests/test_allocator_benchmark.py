@@ -8,9 +8,9 @@ from ci.allocator_benchmark import (
     BenchmarkFailure,
     _assert_hook_free,
     _assert_no_profile_output,
-    _run_native,
     _prepare_command,
     _profile_improvements,
+    _run_native,
     _timed_link,
     bootstrap_geometric_improvement_ci,
     bootstrap_improvement_ci,
@@ -18,7 +18,11 @@ from ci.allocator_benchmark import (
     rotated_order,
     should_keep_allocator,
 )
-from ci.allocator_profile_runner import profile_evidence, profile_mode_environment, require_identical_artifacts
+from ci.allocator_profile_runner import (
+    profile_evidence,
+    profile_mode_environment,
+    require_identical_artifacts,
+)
 from ci.allocator_source_cleanup import cleanup
 
 
@@ -32,9 +36,14 @@ def test_profiler_environment_is_removed_and_contamination_is_reported() -> None
 
 
 def test_round_order_is_seeded_randomized_and_balanced() -> None:
-    orders = [rotated_order(("system", "mimalloc"), round_index, seed=93) for round_index in range(10)]
+    orders = [
+        rotated_order(("system", "mimalloc"), round_index, seed=93)
+        for round_index in range(10)
+    ]
 
-    assert orders == [rotated_order(("system", "mimalloc"), index, seed=93) for index in range(10)]
+    assert orders == [
+        rotated_order(("system", "mimalloc"), index, seed=93) for index in range(10)
+    ]
     assert sum(order[0] == "system" for order in orders) == 5
     assert sum(order[0] == "mimalloc" for order in orders) == 5
 
@@ -54,11 +63,15 @@ def test_bootstrap_ci_is_reproducible_and_reports_candidate_improvement() -> Non
         bootstrap_improvement_ci([0.0] * 10, [1.0] * 10)
 
 
-def test_benchmark_module_rejects_profiler_contaminated_parent_environment(tmp_path: Path) -> None:
+def test_benchmark_module_rejects_profiler_contaminated_parent_environment(
+    tmp_path: Path,
+) -> None:
     from ci import allocator_benchmark
 
     with pytest.raises(BenchmarkFailure, match="profiler environment contamination"):
-        allocator_benchmark.require_clean_parent_environment({"MIMALLOC_DHAT": "1", "PATH": os.defpath})
+        allocator_benchmark.require_clean_parent_environment(
+            {"MIMALLOC_DHAT": "1", "PATH": os.defpath}
+        )
 
 
 def test_feature_proof_rejects_compiled_pprof(tmp_path: Path) -> None:
@@ -91,13 +104,30 @@ def test_aggregate_bootstrap_preserves_workload_pairing() -> None:
 
 
 def test_shell_builds_both_modes_from_exact_git_archive_and_scrubbed_env() -> None:
-    script = (Path(__file__).parents[1] / "allocator_benchmark.sh").read_text(encoding="utf-8")
+    script = (Path(__file__).parents[1] / "allocator_benchmark.sh").read_text(
+        encoding="utf-8"
+    )
 
-    assert 'git -C "${root}" archive --format=tar --output="${source_archive}" "${candidate_revision}"' in script
-    assert 'baseline_source="$(mktemp -d "${state}/baseline-source-e2d6be5a.XXXXXXXX")"' in script
-    assert 'candidate_source="$(mktemp -d "${state}/candidate-source-e0868677.XXXXXXXX")"' in script
-    assert 'trap \'python3 "${root}/ci/allocator_source_cleanup.py" "${baseline_source}" "${candidate_source}"\' EXIT' in script
-    assert 'test "$(git -C "${root}" rev-parse "${candidate_revision}^{tree}")" = "${candidate_tree}"' in script
+    assert (
+        'git -C "${root}" archive --format=tar --output="${source_archive}" "${candidate_revision}"'
+        in script
+    )
+    assert (
+        'baseline_source="$(mktemp -d "${state}/baseline-source-e2d6be5a.XXXXXXXX")"'
+        in script
+    )
+    assert (
+        'candidate_source="$(mktemp -d "${state}/candidate-source-e0868677.XXXXXXXX")"'
+        in script
+    )
+    assert (
+        'trap \'python3 "${root}/ci/allocator_source_cleanup.py" "${baseline_source}" "${candidate_source}"\' EXIT'
+        in script
+    )
+    assert (
+        'test "$(git -C "${root}" rev-parse "${candidate_revision}^{tree}")" = "${candidate_tree}"'
+        in script
+    )
     assert script.count('"${common_env[@]}" CARGO_TARGET_DIR=') == 2
     assert "env -i" in script
     assert "--no-default-features --features fork,plugins,zstd" in script
@@ -110,7 +140,12 @@ def test_diagnostic_mode_environments_are_isolated(tmp_path: Path) -> None:
     pprof = profile_mode_environment({"PATH": "/bin"}, "pprof", output)
     dhat = profile_mode_environment({"PATH": "/bin"}, "dhat", output)
 
-    assert default == {"PATH": "/bin", "MIMALLOC_PROF": "0", "MIMALLOC_PROF_ACTIVE": "0", "MIMALLOC_DHAT": "0"}
+    assert default == {
+        "PATH": "/bin",
+        "MIMALLOC_PROF": "0",
+        "MIMALLOC_PROF_ACTIVE": "0",
+        "MIMALLOC_DHAT": "0",
+    }
     assert pprof["MIMALLOC_PROF"] == "1"
     assert pprof["MIMALLOC_PROF_DUMP_AT_EXIT"] == str(output)
     assert pprof["MIMALLOC_DHAT"] == "0"
@@ -122,15 +157,21 @@ def test_diagnostic_mode_environments_are_isolated(tmp_path: Path) -> None:
 
 
 def test_allocator_workflow_uses_and_uploads_exact_archives() -> None:
-    workflow = (Path(__file__).parents[2] / ".github" / "workflows" / "allocator-benchmark.yml").read_text(encoding="utf-8")
+    workflow = (
+        Path(__file__).parents[2] / ".github" / "workflows" / "allocator-benchmark.yml"
+    ).read_text(encoding="utf-8")
 
     assert "fetch-depth: 0" in workflow
     assert "RELD_ALLOCATOR_SOURCE_ARCHIVE: /tmp/reld-e0868677.tar" in workflow
     assert "RELD_ALLOCATOR_BASELINE_ARCHIVE: /tmp/reld-e2d6be5a.tar" in workflow
-    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
+    assert (
+        "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
+    )
 
 
-def test_link_and_native_timeouts_are_actionable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_link_and_native_timeouts_are_actionable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from ci import allocator_benchmark
 
     def time_out(command, **kwargs):
@@ -149,19 +190,27 @@ def test_link_and_native_timeouts_are_actionable(tmp_path: Path, monkeypatch: py
         _run_native(tmp_path / "app", "", "", {}, tmp_path, timeout_seconds=7)
 
 
-def test_diagnostic_profiles_must_be_nonempty_and_artifacts_identical(tmp_path: Path) -> None:
+def test_diagnostic_profiles_must_be_nonempty_and_artifacts_identical(
+    tmp_path: Path,
+) -> None:
     profile = tmp_path / "heap.prof"
     with pytest.raises(BenchmarkFailure, match="emitted no profile"):
         profile_evidence(profile, label="no-LTO/pprof")
     profile.write_bytes(b"profile")
     assert profile_evidence(profile, label="no-LTO/pprof")["size_bytes"] == 7
 
-    require_identical_artifacts({"default": "abc", "pprof": "abc", "dhat": "abc"}, configuration="no-LTO")
+    require_identical_artifacts(
+        {"default": "abc", "pprof": "abc", "dhat": "abc"}, configuration="no-LTO"
+    )
     with pytest.raises(BenchmarkFailure, match="artifact identity failed"):
-        require_identical_artifacts({"default": "abc", "pprof": "def"}, configuration="no-LTO")
+        require_identical_artifacts(
+            {"default": "abc", "pprof": "def"}, configuration="no-LTO"
+        )
 
 
-def test_allocator_decision_requires_wall_confidence_and_cpu_rss_non_regression() -> None:
+def test_allocator_decision_requires_wall_confidence_and_cpu_rss_non_regression() -> (
+    None
+):
     good = {
         "wall_seconds": {"bootstrap_95_ci": [0.01, 0.10], "non_regressing": True},
         "cpu_seconds": {"bootstrap_95_ci": [-0.01, 0.05], "non_regressing": True},
@@ -217,16 +266,22 @@ def test_allocator_replay_waits_for_linker_resource_accounting(tmp_path: Path) -
     from ci.benchmark_runner import LinkCommand
 
     captured = LinkCommand("clang", ("input.o", "-o", "app"), tmp_path / "app", False)
-    command = _prepare_command(captured, tmp_path / "reld", tmp_path / "out", tmp_path / "driver")
+    command = _prepare_command(
+        captured, tmp_path / "reld", tmp_path / "out", tmp_path / "driver"
+    )
 
     assert "-Wl,--no-fork" in command
 
 
 @pytest.mark.parametrize("value", [0.0, -0.01, float("nan"), float("inf")])
-def test_invalid_sample_names_profile_metric_vectors_and_evidence(tmp_path: Path, value: float) -> None:
+def test_invalid_sample_names_profile_metric_vectors_and_evidence(
+    tmp_path: Path, value: float
+) -> None:
     samples = {
         "system": [{"wall_seconds": 0.4, "cpu_seconds": 0.02, "peak_rss_kib": 75000.0}],
-        "mimalloc": [{"wall_seconds": 0.3, "cpu_seconds": value, "peak_rss_kib": 74000.0}],
+        "mimalloc": [
+            {"wall_seconds": 0.3, "cpu_seconds": value, "peak_rss_kib": 74000.0}
+        ],
     }
     capture_log = tmp_path / "capture.log"
     with capture_log.open("w") as log, pytest.raises(BenchmarkFailure) as failure:
@@ -236,4 +291,7 @@ def test_invalid_sample_names_profile_metric_vectors_and_evidence(tmp_path: Path
         "full-LTO/cpu_seconds: paired bootstrap requires strictly positive finite measurements; "
         f"system=[0.02]; mimalloc=[{value!r}]; capture log: {capture_log}"
     )
-    assert f"full-LTO/cpu_seconds: system=[0.02]; mimalloc=[{value!r}]" in capture_log.read_text()
+    assert (
+        f"full-LTO/cpu_seconds: system=[0.02]; mimalloc=[{value!r}]"
+        in capture_log.read_text()
+    )

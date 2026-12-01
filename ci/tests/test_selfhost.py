@@ -13,10 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.selfhost import IDENTITY_SECTION
-from ci.selfhost import SelfHostError
-from ci.selfhost import differs_outside
-from ci.selfhost import section_range
+from ci.selfhost import IDENTITY_SECTION, SelfHostError, differs_outside, section_range
 
 
 def build_elf(path: Path, sections: dict[bytes, bytes]) -> Path:
@@ -64,12 +61,16 @@ def build_elf(path: Path, sections: dict[bytes, bytes]) -> Path:
 
 
 def test_section_range_finds_the_identity_section(tmp_path: Path) -> None:
-    path = build_elf(tmp_path / "a.out", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: Reld"})
+    path = build_elf(
+        tmp_path / "a.out", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: Reld"}
+    )
     start, end = section_range(path, IDENTITY_SECTION)
     assert path.read_bytes()[start:end] == b"Linker: Reld"
 
 
-def test_section_range_returns_none_for_a_section_that_is_not_there(tmp_path: Path) -> None:
+def test_section_range_returns_none_for_a_section_that_is_not_there(
+    tmp_path: Path,
+) -> None:
     path = build_elf(tmp_path / "a.out", {b".text": b"\x90" * 16})
     assert section_range(path, IDENTITY_SECTION) is None
 
@@ -82,14 +83,25 @@ def test_section_range_rejects_a_non_elf_file(tmp_path: Path) -> None:
 
 
 def test_a_difference_inside_the_exempt_range_is_allowed(tmp_path: Path) -> None:
-    first = build_elf(tmp_path / "one", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: A"})
-    second = build_elf(tmp_path / "two", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: B"})
+    first = build_elf(
+        tmp_path / "one", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: A"}
+    )
+    second = build_elf(
+        tmp_path / "two", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: B"}
+    )
     assert differs_outside(first, second, section_range(first, IDENTITY_SECTION)) == []
 
 
-def test_a_difference_outside_the_exempt_range_is_reported_with_its_offset(tmp_path: Path) -> None:
-    first = build_elf(tmp_path / "one", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: A"})
-    second = build_elf(tmp_path / "two", {b".text": b"\x90" * 15 + b"\xcc", IDENTITY_SECTION: b"Linker: A"})
+def test_a_difference_outside_the_exempt_range_is_reported_with_its_offset(
+    tmp_path: Path,
+) -> None:
+    first = build_elf(
+        tmp_path / "one", {b".text": b"\x90" * 16, IDENTITY_SECTION: b"Linker: A"}
+    )
+    second = build_elf(
+        tmp_path / "two",
+        {b".text": b"\x90" * 15 + b"\xcc", IDENTITY_SECTION: b"Linker: A"},
+    )
     text_start, text_end = section_range(first, b".text")
     offsets = differs_outside(first, second, section_range(first, IDENTITY_SECTION))
     assert offsets == [text_end - 1]
@@ -102,7 +114,9 @@ def test_no_exemption_means_every_byte_counts(tmp_path: Path) -> None:
     assert differs_outside(first, second, None) != []
 
 
-def test_generations_of_different_sizes_fail_rather_than_compare(tmp_path: Path) -> None:
+def test_generations_of_different_sizes_fail_rather_than_compare(
+    tmp_path: Path,
+) -> None:
     first = build_elf(tmp_path / "one", {b".text": b"\x90" * 16})
     second = build_elf(tmp_path / "two", {b".text": b"\x90" * 32})
     with pytest.raises(SelfHostError, match="differ in size"):

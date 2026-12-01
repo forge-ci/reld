@@ -15,7 +15,6 @@ import re
 from pathlib import Path
 from typing import Sequence
 
-
 RUST_RESULT = re.compile(
     r"test result: (?:ok|FAILED)\. (?P<passed>\d+) passed; "
     r"(?P<failed>\d+) failed; (?P<skip>\d+) ignored"
@@ -67,7 +66,9 @@ def _render_skip_reasons(reasons: collections.Counter[str]) -> str:
         return ""
     rows = "\n".join(
         f"| {_format_reason(reason)} | {count} |"
-        for reason, count in sorted(reasons.items(), key=lambda item: (-item[1], item[0]))
+        for reason, count in sorted(
+            reasons.items(), key=lambda item: (-item[1], item[0])
+        )
     )
     return f"Skipped by reason:\n\n| Reason | Tests |\n|---|---:|\n{rows}\n\n"
 
@@ -82,7 +83,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--upstream-failed",
         choices=("true", "false"),
         default="false",
-        help=("allow logs omitted by an earlier failed job step; successful paths must pass false"),
+        help=(
+            "allow logs omitted by an earlier failed job step; successful paths must pass false"
+        ),
     )
     parser.add_argument(
         "--exact-log-total",
@@ -117,14 +120,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             actual = current_run + current_skipped
             expected = exact_totals.pop(log)
             if actual != expected and not upstream_failed:
-                raise SystemExit(f"{args.job}: {log} registered {actual} tests; expected exactly {expected}")
+                raise SystemExit(
+                    f"{args.job}: {log} registered {actual} tests; expected exactly {expected}"
+                )
         run += current_run
         skipped += current_skipped
     if exact_totals and not upstream_failed:
         missing = ", ".join(map(str, exact_totals))
-        raise SystemExit(f"{args.job}: exact-total logs were not supplied via --log: {missing}")
+        raise SystemExit(
+            f"{args.job}: exact-total logs were not supplied via --log: {missing}"
+        )
     if run < args.minimum_run and not upstream_failed:
-        raise SystemExit(f"{args.job}: only {run} tests ran; expected at least {args.minimum_run}")
+        raise SystemExit(
+            f"{args.job}: only {run} tests ran; expected at least {args.minimum_run}"
+        )
 
     if args.versions.is_file():
         versions = args.versions.read_text(encoding="utf-8", errors="replace").strip()
@@ -135,7 +144,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     status = " (incomplete: an earlier step failed)" if upstream_failed else ""
     missing_note = ""
     if missing_logs:
-        missing_note = f"\nMissing downstream logs: {', '.join(map(str, missing_logs))}\n"
+        missing_note = (
+            f"\nMissing downstream logs: {', '.join(map(str, missing_logs))}\n"
+        )
     reason_section = _render_skip_reasons(reasons)
     summary = f"### Phase 1: {args.job}{status}\n\n| Tests run | Tests skipped |\n|---:|---:|\n| {run} | {skipped} |\n{missing_note}\n{reason_section}Pinned reference versions:\n\n```text\n{versions}\n```\n"
     print(summary)

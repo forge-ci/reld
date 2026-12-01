@@ -98,7 +98,9 @@ def format_table(metrics: CacheMetrics) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", required=True, help="matrix.name, e.g. windows-msvc")
+    parser.add_argument(
+        "--target", required=True, help="matrix.name, e.g. windows-msvc"
+    )
     parser.add_argument("--triple", required=True, help="matrix.target Rust triple")
     parser.add_argument("--cache-hit", default=None)
     parser.add_argument("--build-cache-hit", default=None)
@@ -106,7 +108,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--compile-cache-hits", default=None)
     parser.add_argument("--compile-cache-misses", default=None)
     parser.add_argument("--compile-cache-hit-rate", default=None)
-    parser.add_argument("--wall-seconds", default=None, help="wall-clock seconds the compile step measured")
+    parser.add_argument(
+        "--wall-seconds",
+        default=None,
+        help="wall-clock seconds the compile step measured",
+    )
     args = parser.parse_args(argv)
 
     metrics = CacheMetrics(

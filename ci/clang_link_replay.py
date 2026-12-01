@@ -29,7 +29,6 @@ from typing import Any, Callable
 
 from ci.benchmark_assets import extract_archive, sha256_file
 
-
 LOCK_SCHEMA_VERSION = 1
 OUTPUT_TOKEN = "{OUTPUT}"
 CORPUS_TOKEN = "{CORPUS}"
@@ -87,7 +86,9 @@ def _require_int(value: object, name: str, *, minimum: int = 0) -> int:
 
 def _require_sha256(value: object, name: str) -> str:
     digest = _require_string(value, name)
-    if len(digest) != 64 or any(character not in "0123456789abcdef" for character in digest):
+    if len(digest) != 64 or any(
+        character not in "0123456789abcdef" for character in digest
+    ):
         raise ReplayError(f"{name} must be a lowercase SHA-256 digest")
     return digest
 
@@ -103,7 +104,9 @@ def _safe_relative_path(value: object, name: str, *, allow_dot: bool = False) ->
     raw = _require_string(value, name)
     path = PurePosixPath(raw)
     if path.is_absolute() or ".." in path.parts or "\\" in raw:
-        raise ReplayError(f"{name} must be a safe POSIX path relative to the corpus root")
+        raise ReplayError(
+            f"{name} must be a safe POSIX path relative to the corpus root"
+        )
     if (raw == "." and not allow_dot) or (raw != "." and str(path) != raw):
         raise ReplayError(f"{name} must be a normalized POSIX relative path")
     return raw
@@ -141,11 +144,15 @@ def validate_lock(lock: dict[str, Any]) -> None:
         raise ReplayError("builder.image must pin an image by @sha256 digest")
     packages = _require_list(builder.get("packages"), "builder.packages")
     if not packages:
-        raise ReplayError("builder.packages must record at least one exact package version")
+        raise ReplayError(
+            "builder.packages must record at least one exact package version"
+        )
     for index, package in enumerate(packages):
         package = _require_string(package, f"builder.packages[{index}]")
         if "=" not in package:
-            raise ReplayError(f"builder.packages[{index}] must include an exact version with '='")
+            raise ReplayError(
+                f"builder.packages[{index}] must include an exact version with '='"
+            )
     for field in ("configure_argv", "build_argv"):
         values = _require_list(builder.get(field), f"builder.{field}")
         if not values:
@@ -154,7 +161,9 @@ def validate_lock(lock: dict[str, Any]) -> None:
             _require_string(value, f"builder.{field}[{index}]")
     toolchain = _require_string_map(builder.get("toolchain"), "builder.toolchain")
     if not toolchain:
-        raise ReplayError("builder.toolchain must record the exact compiler and linker versions")
+        raise ReplayError(
+            "builder.toolchain must record the exact compiler and linker versions"
+        )
 
     archive = _require_dict(lock.get("archive"), "archive")
     _require_sha256(archive.get("sha256"), "archive.sha256")
@@ -163,23 +172,35 @@ def validate_lock(lock: dict[str, Any]) -> None:
     if url is not None:
         url = _require_string(url, "archive.url")
         parsed = urllib.parse.urlparse(url)
-        if parsed.scheme != "https" or parsed.netloc != "github.com" or "/releases/download/" not in parsed.path:
-            raise ReplayError("archive.url must be an immutable HTTPS GitHub Release asset URL")
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc != "github.com"
+            or "/releases/download/" not in parsed.path
+        ):
+            raise ReplayError(
+                "archive.url must be an immutable HTTPS GitHub Release asset URL"
+            )
 
     link = _require_dict(lock.get("link"), "link")
     arguments = _require_list(link.get("arguments"), "link.arguments")
     if not arguments:
-        raise ReplayError("link.arguments must contain the exact captured linker argument vector")
+        raise ReplayError(
+            "link.arguments must contain the exact captured linker argument vector"
+        )
     for index, argument in enumerate(arguments):
         _require_string(argument, f"link.arguments[{index}]", allow_empty=True)
     if "--no-fork" not in arguments:
-        raise ReplayError("link.arguments must include '--no-fork' for link-process-only timing")
+        raise ReplayError(
+            "link.arguments must include '--no-fork' for link-process-only timing"
+        )
     if sum(argument.count(OUTPUT_TOKEN) for argument in arguments) != 1:
         raise ReplayError(f"link.arguments must contain {OUTPUT_TOKEN!r} exactly once")
     for argument in arguments:
         scrubbed = argument.replace(OUTPUT_TOKEN, "").replace(CORPUS_TOKEN, "")
         if "{" in scrubbed or "}" in scrubbed:
-            raise ReplayError(f"link.arguments contains an unsupported template token: {argument!r}")
+            raise ReplayError(
+                f"link.arguments contains an unsupported template token: {argument!r}"
+            )
     _safe_relative_path(link.get("cwd"), "link.cwd", allow_dot=True)
     _require_string_map(link.get("environment"), "link.environment")
     _require_string(link.get("stdout_utf8"), "link.stdout_utf8", allow_empty=True)
@@ -200,11 +221,15 @@ def validate_lock(lock: dict[str, Any]) -> None:
     for index, argument in enumerate(oracle_arguments):
         _require_string(argument, f"oracle.arguments[{index}]", allow_empty=True)
     if sum(argument.count(OUTPUT_TOKEN) for argument in oracle_arguments) != 1:
-        raise ReplayError(f"oracle.arguments must contain {OUTPUT_TOKEN!r} exactly once")
+        raise ReplayError(
+            f"oracle.arguments must contain {OUTPUT_TOKEN!r} exactly once"
+        )
     for argument in oracle_arguments:
         scrubbed = argument.replace(OUTPUT_TOKEN, "").replace(CORPUS_TOKEN, "")
         if "{" in scrubbed or "}" in scrubbed:
-            raise ReplayError(f"oracle.arguments contains an unsupported template token: {argument!r}")
+            raise ReplayError(
+                f"oracle.arguments contains an unsupported template token: {argument!r}"
+            )
     _require_int(oracle.get("exit_code"), "oracle.exit_code")
     _require_string(oracle.get("stdout_utf8"), "oracle.stdout_utf8", allow_empty=True)
     _require_string(oracle.get("stderr_utf8"), "oracle.stderr_utf8", allow_empty=True)
@@ -233,7 +258,9 @@ def validate_lock(lock: dict[str, Any]) -> None:
         _require_int(item.get("bytes"), f"files[{index}].bytes")
     missing_responses = sorted(response_paths - file_paths)
     if missing_responses:
-        raise ReplayError(f"response files are absent from the input closure: {missing_responses}")
+        raise ReplayError(
+            f"response files are absent from the input closure: {missing_responses}"
+        )
 
 
 def load_lock(path: Path) -> dict[str, Any]:
@@ -251,15 +278,24 @@ def load_lock(path: Path) -> dict[str, Any]:
 
 
 def _download_archive(url: str, destination: Path) -> None:
-    request = urllib.request.Request(url, headers={"User-Agent": "reld-clang-link-replay/1"})
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "reld-clang-link-replay/1"}
+    )
     try:
-        with urllib.request.urlopen(request) as response, destination.open("wb") as output:  # noqa: S310
+        with (
+            urllib.request.urlopen(request) as response,
+            destination.open("wb") as output,
+        ):  # noqa: S310
             shutil.copyfileobj(response, output, length=CHUNK)
     except OSError as error:
-        raise ReplayError(f"unable to download corpus archive {url}: {error}") from error
+        raise ReplayError(
+            f"unable to download corpus archive {url}: {error}"
+        ) from error
 
 
-def acquire_archive(lock: dict[str, Any], *, archive_override: Path | None, destination: Path) -> Path:
+def acquire_archive(
+    lock: dict[str, Any], *, archive_override: Path | None, destination: Path
+) -> Path:
     """Resolve a local override or immutable release URL, then verify size and SHA-256."""
     archive = _require_dict(lock["archive"], "archive")
     if archive_override is not None:
@@ -304,7 +340,9 @@ def verify_input_closure(lock: dict[str, Any], corpus_root: Path) -> None:
     missing = sorted(set(expected) - set(actual))
     extra = sorted(set(actual) - set(expected))
     if missing or extra:
-        raise ReplayError(f"corpus input closure differs from lock: missing={missing}, extra={extra}")
+        raise ReplayError(
+            f"corpus input closure differs from lock: missing={missing}, extra={extra}"
+        )
     for relative, item in expected.items():
         path = actual[relative]
         actual_bytes = path.stat().st_size
@@ -322,17 +360,23 @@ def verify_input_closure(lock: dict[str, Any], corpus_root: Path) -> None:
 
 def extract_and_verify(lock: dict[str, Any], archive: Path, corpus_root: Path) -> None:
     if corpus_root.exists() and any(corpus_root.iterdir()):
-        raise ReplayError(f"refusing to extract over non-empty corpus directory: {corpus_root}")
+        raise ReplayError(
+            f"refusing to extract over non-empty corpus directory: {corpus_root}"
+        )
     corpus_root.mkdir(parents=True, exist_ok=True)
     try:
         extract_archive(archive, corpus_root)
     except (OSError, subprocess.SubprocessError, SystemExit) as error:
-        raise ReplayError(f"unable to extract corpus archive {archive}: {error}") from error
+        raise ReplayError(
+            f"unable to extract corpus archive {archive}: {error}"
+        ) from error
     verify_input_closure(lock, corpus_root)
 
 
 def _expand(argument: str, *, corpus_root: Path, output: Path) -> str:
-    return argument.replace(CORPUS_TOKEN, str(corpus_root)).replace(OUTPUT_TOKEN, str(output))
+    return argument.replace(CORPUS_TOKEN, str(corpus_root)).replace(
+        OUTPUT_TOKEN, str(output)
+    )
 
 
 def link_recipe(lock: dict[str, Any]) -> LinkRecipe:
@@ -364,11 +408,18 @@ def _run_native_oracle(
     cwd: Path,
     environment: dict[str, str],
 ) -> None:
-    command = [_expand(argument, corpus_root=corpus_root, output=output) for argument in oracle.arguments]
+    command = [
+        _expand(argument, corpus_root=corpus_root, output=output)
+        for argument in oracle.arguments
+    ]
     try:
-        completed = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, check=False)
+        completed = subprocess.run(
+            command, cwd=cwd, env=environment, capture_output=True, check=False
+        )
     except OSError as error:
-        raise ReplayError(f"unable to execute native oracle for {output}: {error}") from error
+        raise ReplayError(
+            f"unable to execute native oracle for {output}: {error}"
+        ) from error
     if (
         completed.returncode != oracle.exit_code
         or completed.stdout != oracle.stdout
@@ -393,7 +444,10 @@ def _link_and_validate(
     """Run one fixed final link and exact native oracle, timing only the linker subprocess."""
     output.unlink(missing_ok=True)
     cwd = corpus_root / recipe.cwd
-    arguments = [_expand(argument, corpus_root=corpus_root, output=output) for argument in recipe.arguments]
+    arguments = [
+        _expand(argument, corpus_root=corpus_root, output=output)
+        for argument in recipe.arguments
+    ]
     command = [str(linker), *arguments]
     started = clock()
     try:
@@ -407,7 +461,11 @@ def _link_and_validate(
     except OSError as error:
         raise ReplayError(f"unable to execute linker {linker}: {error}") from error
     elapsed = clock() - started
-    if completed.returncode != 0 or completed.stdout != recipe.stdout or completed.stderr != recipe.stderr:
+    if (
+        completed.returncode != 0
+        or completed.stdout != recipe.stdout
+        or completed.stderr != recipe.stderr
+    ):
         raise ReplayError(
             f"link failed exact exit/stdout/stderr validation for {linker}: "
             f"{completed.returncode}/{completed.stdout!r}/{completed.stderr!r}"
@@ -444,7 +502,9 @@ def first_differing_offset(left: Path, right: Path) -> int | None:
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def _identity_gate(
@@ -491,7 +551,11 @@ def _identity_gate(
                 f"raw artifact mismatch at offset {difference}: {reference} vs {contender}; "
                 f"all four artifacts and {artifact_dir / 'identity-failure.json'} were retained"
             )
-    return {"status": "passed", "sha256": hashes, "artifacts": [str(path) for path in artifacts]}
+    return {
+        "status": "passed",
+        "sha256": hashes,
+        "artifacts": [str(path) for path in artifacts],
+    }
 
 
 def run_replay(

@@ -54,7 +54,9 @@ def link(reld_link: Path, obj: Path, out: Path, library: str) -> str:
     )
     log = result.stdout + result.stderr
     if result.returncode != 0:
-        raise E2eError(f"link failed ({result.returncode}) with RELD_LLVM_LD={library}:\n{log}")
+        raise E2eError(
+            f"link failed ({result.returncode}) with RELD_LLVM_LD={library}:\n{log}"
+        )
     return log
 
 
@@ -62,7 +64,10 @@ def run(reld_link: Path, library: Path, clang: str, workdir: Path) -> None:
     source = workdir / "a.c"
     obj = workdir / "a.obj"
     source.write_text(SOURCE, encoding="utf-8")
-    subprocess.run([clang, "--target=x86_64-pc-windows-msvc", "-c", str(source), "-o", str(obj)], check=True)
+    subprocess.run(
+        [clang, "--target=x86_64-pc-windows-msvc", "-c", str(source), "-o", str(obj)],
+        check=True,
+    )
 
     in_process = workdir / "in-process.exe"
     log = link(reld_link, obj, in_process, str(library))
@@ -76,20 +81,29 @@ def run(reld_link: Path, library: Path, clang: str, workdir: Path) -> None:
     bridged = workdir / "bridge.exe"
     print(link(reld_link, obj, bridged, "off").strip())
     if in_process.read_bytes() != bridged.read_bytes():
-        raise E2eError("in-process llvm-ld-coff output differs from the lld-link subprocess output")
+        raise E2eError(
+            "in-process llvm-ld-coff output differs from the lld-link subprocess output"
+        )
 
     if platform.system() == "Windows":
         code = subprocess.run([str(in_process)], check=False).returncode
         if code != 42:
             raise E2eError(f"the linked program exited {code}, expected 42")
-    print("llvm-ld-coff e2e: linked in-process, byte-identical to lld-link"
-          + (", runs" if platform.system() == "Windows" else ""))
+    print(
+        "llvm-ld-coff e2e: linked in-process, byte-identical to lld-link"
+        + (", runs" if platform.system() == "Windows" else "")
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reld-link", type=Path, required=True)
-    parser.add_argument("--library", type=Path, required=True, help="the staged llvm-ld-coff shared library")
+    parser.add_argument(
+        "--library",
+        type=Path,
+        required=True,
+        help="the staged llvm-ld-coff shared library",
+    )
     parser.add_argument("--clang", default=shutil.which("clang") or "clang")
     args = parser.parse_args(argv)
     try:

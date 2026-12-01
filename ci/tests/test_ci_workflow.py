@@ -8,7 +8,6 @@ import pytest
 
 from ci import ci_summary, release_manifest, sign_windows_release, windows_ci
 
-
 WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml"
 REPO_ROOT = WORKFLOW.parents[2]
 
@@ -24,29 +23,45 @@ def test_release_manifest_uses_immutable_download_urls_and_exact_platforms():
     ]
 
     document = release_manifest.release_document(
-        repository="zackees/reld", tag="v0.2.0", published_at="2026-09-21T00:00:00Z", assets=assets
+        repository="zackees/reld",
+        tag="v0.2.0",
+        published_at="2026-09-21T00:00:00Z",
+        assets=assets,
     )
 
     assert document["$schema"] == release_manifest.SCHEMA
     assert document["kind"] == "Release"
     assert document["version"] == "0.2.0"
     assert document["source"]["ref"] == "v0.2.0"
-    assert {entry["platform"]["os"] for entry in document["platforms"]} == {"linux", "windows", "darwin"}
+    assert {entry["platform"]["os"] for entry in document["platforms"]} == {
+        "linux",
+        "windows",
+        "darwin",
+    }
     for entry in document["platforms"]:
         url = entry["asset"]["urls"][0]
-        assert url.startswith("https://github.com/zackees/reld/releases/download/v0.2.0/")
+        assert url.startswith(
+            "https://github.com/zackees/reld/releases/download/v0.2.0/"
+        )
         assert entry["asset"]["sha256"] in {asset["sha256"] for asset in assets}
 
 
-def test_release_site_workflow_deploys_a_catalog_from_published_releases(tmp_path: Path):
-    workflow = (REPO_ROOT / ".github" / "workflows" / "release-site.yml").read_text(encoding="utf-8")
+def test_release_site_workflow_deploys_a_catalog_from_published_releases(
+    tmp_path: Path,
+):
+    workflow = (REPO_ROOT / ".github" / "workflows" / "release-site.yml").read_text(
+        encoding="utf-8"
+    )
     assert "workflows: [Release]" in workflow
     assert "types: [completed]" in workflow
     assert "github.event.workflow_run.conclusion == 'success'" in workflow
     assert "github.event.workflow_run.event == 'push'" in workflow
     assert "github.event.workflow_run.event == 'workflow_dispatch'" in workflow
     assert "gh api --paginate --slurp" in workflow
-    assert "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa" in workflow
+    assert (
+        "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa"
+        in workflow
+    )
     assert "actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e" in workflow
 
     assets = [
@@ -58,7 +73,15 @@ def test_release_site_workflow_deploys_a_catalog_from_published_releases(tmp_pat
         for index, triple in enumerate(release_manifest.PLATFORMS, start=1)
     ]
     # This is the exact nested shape emitted by `gh api --paginate --slurp`.
-    releases = [[{"tag_name": "v0.2.0", "published_at": "2026-09-21T00:00:00Z", "assets": assets}]]
+    releases = [
+        [
+            {
+                "tag_name": "v0.2.0",
+                "published_at": "2026-09-21T00:00:00Z",
+                "assets": assets,
+            }
+        ]
+    ]
     releases_path = tmp_path / "releases.json"
     releases_path.write_text(json.dumps(releases), encoding="utf-8")
     output_dir = tmp_path / "site"
@@ -124,8 +147,16 @@ def test_catalog_channel_uses_highest_version_when_an_older_version_was_publishe
     catalog = release_manifest.catalog_document(
         repository="zackees/reld",
         releases=[
-            {"tag_name": "v0.2.0", "published_at": "2026-09-21T00:00:00Z", "assets": github_assets("0.2.0")},
-            {"tag_name": "v0.1.0", "published_at": "2026-09-22T00:00:00Z", "assets": github_assets("0.1.0")},
+            {
+                "tag_name": "v0.2.0",
+                "published_at": "2026-09-21T00:00:00Z",
+                "assets": github_assets("0.2.0"),
+            },
+            {
+                "tag_name": "v0.1.0",
+                "published_at": "2026-09-22T00:00:00Z",
+                "assets": github_assets("0.1.0"),
+            },
         ],
         online_url="https://zackees.github.io/reld/manifest.json",
     )
@@ -144,11 +175,17 @@ def test_catalog_rejects_a_historical_release_with_no_recognized_archives():
         for index, triple in enumerate(release_manifest.PLATFORMS, start=1)
     ]
     releases = [
-        {"tag_name": "v0.2.0", "published_at": "2026-09-21T00:00:00Z", "assets": complete_assets},
+        {
+            "tag_name": "v0.2.0",
+            "published_at": "2026-09-21T00:00:00Z",
+            "assets": complete_assets,
+        },
         {
             "tag_name": "v0.1.0",
             "published_at": "2026-09-17T00:00:00Z",
-            "assets": [{"name": "SHA256SUMS", "size": 123, "digest": f"sha256:{1:064x}"}],
+            "assets": [
+                {"name": "SHA256SUMS", "size": 123, "digest": f"sha256:{1:064x}"}
+            ],
         },
     ]
 
@@ -161,11 +198,21 @@ def test_catalog_rejects_a_historical_release_with_no_recognized_archives():
     except ValueError as error:
         assert "no recognized reld archives" in str(error)
     else:
-        raise AssertionError("historical stable releases without reld archives must be rejected")
+        raise AssertionError(
+            "historical stable releases without reld archives must be rejected"
+        )
 
 
 def test_github_asset_with_no_digest_is_rejected():
-    release = {"assets": [{"name": "reld-v0.2.0-x86_64-unknown-linux-gnu.tar.gz", "size": 123, "digest": None}]}
+    release = {
+        "assets": [
+            {
+                "name": "reld-v0.2.0-x86_64-unknown-linux-gnu.tar.gz",
+                "size": 123,
+                "digest": None,
+            }
+        ]
+    }
 
     try:
         release_manifest._github_assets(release)
@@ -186,7 +233,10 @@ def test_normal_toolchains_pin_the_rust_1981_msrv():
     assert 'rust-version = "1.98.1"' in manifest
     assert 'channel = "1.98.1"' in rust_toolchain
     assert "RUST_VERSION: 1.98.1" in workflow_texts[0]
-    assert all("18f0487477426dce244608110aa2660c2893deb7 # 1.98.1" in text for text in workflow_texts)
+    assert all(
+        "18f0487477426dce244608110aa2660c2893deb7 # 1.98.1" in text
+        for text in workflow_texts
+    )
 
 
 def test_ci_caches_linux_reference_linkers():
@@ -195,7 +245,10 @@ def test_ci_caches_linux_reference_linkers():
     # Linker downloads are cache-gated via actions/cache keyed on pinned versions.
     assert "actions/cache@v4" in text
     assert "reld-linker-cache" in text
-    assert "key: linkers-${{ runner.os }}-${{ runner.arch }}-mold${{ env.MOLD_VERSION }}" in text
+    assert (
+        "key: linkers-${{ runner.os }}-${{ runner.arch }}-mold${{ env.MOLD_VERSION }}"
+        in text
+    )
 
     # The heavy download work is delegated to the Python cache-gated script.
     assert "uv run --no-sync python ci/linker_setup.py" in text
@@ -213,7 +266,9 @@ def test_ci_cross_compiles_release_on_linux():
     assert "cross-release:" in text
     assert "zackees/setup-soldr@main" in text
     assert "cross-targets: ${{ matrix.target }}" in text
-    assert "soldr build --package reld --bin reld --release --locked" in text
+    assert "bash ci/static_gate.sh cross-release" in text
+    static_gate = (REPO_ROOT / "ci" / "static_gate.sh").read_text()
+    assert "soldr build --package reld --bin reld --release --locked" in static_gate
     assert "x86_64-pc-windows-gnu" in text
 
     # The mingw-w64 toolchain is no longer hand-provisioned on the runner --
@@ -250,14 +305,17 @@ def test_ci_uses_bash_to_invoke_python_for_every_windows_msvc_script():
         "sqlite-bridge",
         "self-host",
     ):
-        assert f"shell: bash\n        run: uv run --no-sync python -m ci.windows_ci {command}" in text
+        assert (
+            f"shell: bash\n        run: uv run --no-sync python -m ci.windows_ci {command}"
+            in text
+        )
 
 
 def test_ci_provisions_uv_and_has_no_bare_python_script_invocations():
     text = WORKFLOW.read_text()
 
-    # phase1-native, phase1-native-run, and python each provision their own uv.
-    assert text.count("astral-sh/setup-uv@") == 3
+    # Hygiene and each Python test consumer provision their own uv.
+    assert text.count("astral-sh/setup-uv@") == 4
     assert text.count("uv sync --extra dev") == 3
     assert "uv run --no-project" not in text
     for line in text.splitlines():
@@ -304,7 +362,9 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
     assert "cargo nextest run --archive-file" in native_run
     assert "--workspace-remap" in native_run
     assert "ci.windows_ci native-tests" in native_run
-    assert "os: macos-15" in native_run, "macos-14 is retired 2026-11-02; phase1-native-run must not use it"
+    assert "os: macos-15" in native_run, (
+        "macos-14 is retired 2026-11-02; phase1-native-run must not use it"
+    )
     assert "os: macos-14" not in native_run
     assert "cargo build --workspace" not in native_run
     assert "$CARGO_COMMAND build --workspace" not in native_run
@@ -337,7 +397,10 @@ def test_phase1_native_runs_aarch64_acceptance_on_a_native_arm_runner():
     # It runs the wild ELF acceptance suite (reld#194's scope) and the LTO
     # reference fixtures, parameterized on matrix.arch rather than hard-coded
     # to x86_64.
-    assert '$CARGO_COMMAND test -p reld --test acceptance 2>&1 | tee acceptance-tests.log' in native
+    assert (
+        "$CARGO_COMMAND test -p reld --test acceptance 2>&1 | tee acceptance-tests.log"
+        in native
+    )
     assert "elf/${{ matrix.arch }}/wrap-lto/clang" in native
     assert "elf/x86_64/wrap-lto/clang" not in native
 
@@ -352,7 +415,10 @@ def test_phase1_x86_64_linux_summary_is_unchanged():
         "          --log platform-tests.log --log acceptance-tests.log --log difftest.log"
     ) in text
     assert "--minimum-run 507" in text
-    assert "--exact-log-total difftest.log=100 --exact-log-total external-tests.log=407" in text
+    assert (
+        "--exact-log-total difftest.log=100 --exact-log-total external-tests.log=407"
+        in text
+    )
 
 
 def test_phase1_summary_only_relaxes_missing_log_validation_after_failure():
@@ -370,7 +436,9 @@ def test_phase1_summary_only_relaxes_missing_log_validation_after_failure():
 
 def test_dylint_job_pins_setup_soldr_and_skips_the_registry_layer():
     dylint = _job_blocks(WORKFLOW.read_text())["dylint"]
-    assert "zackees/setup-soldr@v0" not in dylint, "dylint must pin setup-soldr to a SHA, not float on @v0"
+    assert "zackees/setup-soldr@v0" not in dylint, (
+        "dylint must pin setup-soldr to a SHA, not float on @v0"
+    )
     assert "zackees/setup-soldr@c6f5541a9a528a5bd3a4dfee911dee3d61cf6db0" in dylint
     # The legacy-v1 cargo-registry archive drops dylint_internal's template.tar.
     assert 'cargo-registry-cache: "false"' in dylint
@@ -402,7 +470,11 @@ def test_ci_summary_gate_runs_always_on_pr_and_queue_and_exempts_only_real_jobs(
 
 
 SIGNING_PUBLISHER = "Zachary Vorhies"
-SIGNED_PAYLOAD = b"\x30\x82" + SIGNING_PUBLISHER.encode() + sign_windows_release.RFC3161_TIMESTAMP_OID
+SIGNED_PAYLOAD = (
+    b"\x30\x82"
+    + SIGNING_PUBLISHER.encode()
+    + sign_windows_release.RFC3161_TIMESTAMP_OID
+)
 
 
 def _pe(cert: bytes | None = None, *, pe32_plus: bool = True) -> bytes:
@@ -426,13 +498,18 @@ def _pe(cert: bytes | None = None, *, pe32_plus: bool = True) -> bytes:
     ("image", "problem"),
     [
         (_pe(), "no Authenticode signature"),
-        (_pe(b"CN=Someone Else" + sign_windows_release.RFC3161_TIMESTAMP_OID), "publisher"),
+        (
+            _pe(b"CN=Someone Else" + sign_windows_release.RFC3161_TIMESTAMP_OID),
+            "publisher",
+        ),
         (_pe(SIGNING_PUBLISHER.encode()), "timestamp"),
         (_pe(SIGNED_PAYLOAD), None),
         (_pe(SIGNED_PAYLOAD, pe32_plus=False), None),
     ],
 )
-def test_authenticode_check_requires_a_timestamped_signature_by_the_publisher(image, problem):
+def test_authenticode_check_requires_a_timestamped_signature_by_the_publisher(
+    image, problem
+):
     found = sign_windows_release.signature_problem(image, SIGNING_PUBLISHER)
     if problem is None:
         assert found is None
@@ -458,10 +535,26 @@ def test_signing_verify_fails_on_any_unsigned_shipped_pe(tmp_path: Path):
 
 def test_jsign_command_pins_artifact_signing_and_keeps_the_token_off_argv():
     config = sign_windows_release.SigningConfig(
-        sign_windows_release.endpoint_host("https://eus.codesigning.azure.net/"), "acct", "prof", SIGNING_PUBLISHER
+        sign_windows_release.endpoint_host("https://eus.codesigning.azure.net/"),
+        "acct",
+        "prof",
+        SIGNING_PUBLISHER,
     )
-    command = sign_windows_release.jsign_command(Path("jsign.jar"), config, [Path("reld.exe")])
-    flags = {flag: command[command.index(flag) + 1] for flag in ("--storetype", "--keystore", "--alias", "--storepass", "--alg", "--tsaurl", "--tsmode")}
+    command = sign_windows_release.jsign_command(
+        Path("jsign.jar"), config, [Path("reld.exe")]
+    )
+    flags = {
+        flag: command[command.index(flag) + 1]
+        for flag in (
+            "--storetype",
+            "--keystore",
+            "--alias",
+            "--storepass",
+            "--alg",
+            "--tsaurl",
+            "--tsmode",
+        )
+    }
     assert flags == {
         "--storetype": "TRUSTEDSIGNING",
         "--keystore": "eus.codesigning.azure.net",
@@ -471,13 +564,20 @@ def test_jsign_command_pins_artifact_signing_and_keeps_the_token_off_argv():
         "--tsaurl": "http://timestamp.acs.microsoft.com",
         "--tsmode": "RFC3161",
     }
-    assert sign_windows_release.publisher_common_name("CN=Zachary Vorhies, O=Zachary Vorhies, C=US") == SIGNING_PUBLISHER
+    assert (
+        sign_windows_release.publisher_common_name(
+            "CN=Zachary Vorhies, O=Zachary Vorhies, C=US"
+        )
+        == SIGNING_PUBLISHER
+    )
     with pytest.raises(sign_windows_release.SigningError):
         sign_windows_release.endpoint_host("https://example.com/")
 
 
 def test_release_signs_windows_pes_before_packaging_and_smoke_requires_valid():
-    jobs = _job_blocks((REPO_ROOT / ".github" / "workflows" / "release.yml").read_text())
+    jobs = _job_blocks(
+        (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text()
+    )
     cross = jobs["build-cross"]
     assert "id-token: write" in cross and "contents: read" in cross
     order = [
@@ -486,7 +586,12 @@ def test_release_signs_windows_pes_before_packaging_and_smoke_requires_valid():
         cross.index("sign_windows_release.py sign --dir staging --dir llvm-ld-coff"),
         cross.index("ci/package_release.py"),
     ]
-    assert order == sorted(order), "Windows PEs must be signed after the llvm-ld lock check and before packaging"
+    assert order == sorted(order), (
+        "Windows PEs must be signed after the llvm-ld lock check and before packaging"
+    )
     assert "Get-AuthenticodeSignature" in jobs["smoke-windows"]
     assert "-ne 'Valid'" in jobs["smoke-windows"]
-    assert 'if [ "$EVENT_NAME" = "pull_request" ]; then\n            echo "sign=false"' in jobs["preflight"]
+    assert (
+        'if [ "$EVENT_NAME" = "pull_request" ]; then\n            echo "sign=false"'
+        in jobs["preflight"]
+    )

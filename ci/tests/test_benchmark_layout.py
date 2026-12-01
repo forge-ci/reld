@@ -11,10 +11,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ci.benchmark_stats import BENCHMARK_TARGETS
-from ci.benchmark_stats import render_combined_index
-from ci.benchmark_stats import render_readme_block
-from ci.benchmark_stats import write_combined_index
+from ci.benchmark_stats import (
+    BENCHMARK_TARGETS,
+    render_combined_index,
+    render_readme_block,
+    write_combined_index,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +34,9 @@ def test_readme_block_is_one_full_width_chart_per_os() -> None:
 
 def test_readme_file_itself_carries_the_stacked_block() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    block = readme.split("<!-- BENCHMARK:BEGIN -->")[1].split("<!-- BENCHMARK:END -->")[0]
+    block = readme.split("<!-- BENCHMARK:BEGIN -->")[1].split("<!-- BENCHMARK:END -->")[
+        0
+    ]
     assert "<table" not in block
     assert block.count('width="100%"') == len(BENCHMARK_TARGETS)
 

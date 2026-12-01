@@ -8,8 +8,9 @@ reld ships as per-platform binaries (reld#148) rather than to crates.io.
 
 from __future__ import annotations
 
-import tomllib
 from pathlib import Path
+
+import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,7 +40,9 @@ def test_workspace_members_match_the_approved_set() -> None:
     added = sorted(members - APPROVED_MEMBERS)
     removed = sorted(APPROVED_MEMBERS - members)
     assert not added, f"New workspace member(s) {added}. {GUIDANCE}"
-    assert not removed, f"Workspace member(s) {removed} disappeared; update APPROVED_MEMBERS."
+    assert not removed, (
+        f"Workspace member(s) {removed} disappeared; update APPROVED_MEMBERS."
+    )
 
 
 def test_every_crate_is_unpublished() -> None:

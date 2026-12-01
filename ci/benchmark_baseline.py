@@ -16,16 +16,28 @@ def _run(command: list[str], *, cwd: Path) -> None:
     subprocess.run(command, cwd=cwd, check=True)
 
 
-def build_baseline(output: Path, *, cargo: str, baseline_sha: str = ISSUE_74_BASELINE_SHA) -> None:
+def build_baseline(
+    output: Path, *, cargo: str, baseline_sha: str = ISSUE_74_BASELINE_SHA
+) -> None:
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    temporary_root = Path(tempfile.mkdtemp(prefix="reld-issue74-baseline-", dir=os.environ.get("RUNNER_TEMP")))
+    temporary_root = Path(
+        tempfile.mkdtemp(
+            prefix="reld-issue74-baseline-", dir=os.environ.get("RUNNER_TEMP")
+        )
+    )
     worktree = temporary_root / "source"
     target_dir = temporary_root / "target"
     registered = False
     try:
-        _run(["git", "fetch", "--no-tags", "--depth=1", "origin", baseline_sha], cwd=REPO_ROOT)
-        _run(["git", "worktree", "add", "--detach", str(worktree), baseline_sha], cwd=REPO_ROOT)
+        _run(
+            ["git", "fetch", "--no-tags", "--depth=1", "origin", baseline_sha],
+            cwd=REPO_ROOT,
+        )
+        _run(
+            ["git", "worktree", "add", "--detach", str(worktree), baseline_sha],
+            cwd=REPO_ROOT,
+        )
         registered = True
         _run(
             [
@@ -48,7 +60,11 @@ def build_baseline(output: Path, *, cargo: str, baseline_sha: str = ISSUE_74_BAS
         shutil.copy2(target_dir / "release" / binary_name, output)
     finally:
         if registered:
-            subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=REPO_ROOT, check=False)
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(worktree)],
+                cwd=REPO_ROOT,
+                check=False,
+            )
         shutil.rmtree(temporary_root, ignore_errors=True)
 
 

@@ -34,13 +34,21 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def profile_mode_environment(base: dict[str, str], mode: str, output: Path) -> dict[str, str]:
+def profile_mode_environment(
+    base: dict[str, str], mode: str, output: Path
+) -> dict[str, str]:
     environment, contaminated = clean_benchmark_environment(base)
     if contaminated:
-        raise BenchmarkFailure("profiler environment contamination: " + ", ".join(contaminated))
-    environment.update({"MIMALLOC_PROF": "0", "MIMALLOC_PROF_ACTIVE": "0", "MIMALLOC_DHAT": "0"})
+        raise BenchmarkFailure(
+            "profiler environment contamination: " + ", ".join(contaminated)
+        )
+    environment.update(
+        {"MIMALLOC_PROF": "0", "MIMALLOC_PROF_ACTIVE": "0", "MIMALLOC_DHAT": "0"}
+    )
     if mode == "pprof":
-        environment.update({"MIMALLOC_PROF": "1", "MIMALLOC_PROF_DUMP_AT_EXIT": str(output)})
+        environment.update(
+            {"MIMALLOC_PROF": "1", "MIMALLOC_PROF_DUMP_AT_EXIT": str(output)}
+        )
     elif mode == "dhat":
         environment["RELD_DHAT_OUTPUT"] = str(output)
     elif mode != "default":
@@ -51,12 +59,18 @@ def profile_mode_environment(base: dict[str, str], mode: str, output: Path) -> d
 def profile_evidence(path: Path, *, label: str) -> dict[str, object]:
     if not path.is_file() or path.stat().st_size == 0:
         raise BenchmarkFailure(f"{label} emitted no profile")
-    return {"path": str(path), "size_bytes": path.stat().st_size, "sha256": _sha256(path)}
+    return {
+        "path": str(path),
+        "size_bytes": path.stat().st_size,
+        "sha256": _sha256(path),
+    }
 
 
 def require_identical_artifacts(hashes: dict[str, str], *, configuration: str) -> None:
     if len(set(hashes.values())) != 1:
-        raise BenchmarkFailure(f"diagnostic artifact identity failed for {configuration}: {hashes}")
+        raise BenchmarkFailure(
+            f"diagnostic artifact identity failed for {configuration}: {hashes}"
+        )
 
 
 def run(args: argparse.Namespace) -> dict[str, object]:
@@ -64,7 +78,9 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         raise BenchmarkFailure("allocator profiles are supported only on Linux")
     environment, contaminated = clean_benchmark_environment(dict(os.environ))
     if contaminated:
-        raise BenchmarkFailure("profiler environment contamination: " + ", ".join(contaminated))
+        raise BenchmarkFailure(
+            "profiler environment contamination: " + ", ".join(contaminated)
+        )
     output_dir = args.output_dir.resolve()
     target_dir = args.target_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -95,7 +111,9 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                 environment=environment,
                 timeout_seconds=args.native_timeout,
             )
-            prune_capture_artifacts(captured, profile_dir=target_dir / configuration.profile, log=log)
+            prune_capture_artifacts(
+                captured, profile_dir=target_dir / configuration.profile, log=log
+            )
             hashes: dict[str, str] = {}
             profiles: dict[str, dict[str, object]] = {}
             mode_environments: dict[str, dict[str, str]] = {}
@@ -104,7 +122,9 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                     mode_dir = output_dir / configuration.profile / mode
                     mode_dir.mkdir(parents=True, exist_ok=True)
                     output = mode_dir / "app"
-                    command = _prepare_command(captured, binary, output, mode_dir / "driver")
+                    command = _prepare_command(
+                        captured, binary, output, mode_dir / "driver"
+                    )
                     expected_profile: Path | None = None
                     if mode == "pprof":
                         expected_profile = mode_dir / "heap.prof"
@@ -115,7 +135,14 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                         mode,
                         expected_profile or mode_dir / "unused-profile-output",
                     )
-                    mode_environments[mode] = {name: mode_environment[name] for name in ("MIMALLOC_PROF", "MIMALLOC_PROF_ACTIVE", "MIMALLOC_DHAT")}
+                    mode_environments[mode] = {
+                        name: mode_environment[name]
+                        for name in (
+                            "MIMALLOC_PROF",
+                            "MIMALLOC_PROF_ACTIVE",
+                            "MIMALLOC_DHAT",
+                        )
+                    }
                     try:
                         completed = subprocess.run(
                             command,
@@ -127,9 +154,13 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                             timeout=args.link_timeout,
                         )
                     except subprocess.TimeoutExpired as error:
-                        raise BenchmarkFailure(f"{configuration.label}/{mode} profile link exceeded {args.link_timeout:.0f}s") from error
+                        raise BenchmarkFailure(
+                            f"{configuration.label}/{mode} profile link exceeded {args.link_timeout:.0f}s"
+                        ) from error
                     if completed.returncode:
-                        raise BenchmarkFailure(f"{configuration.label}/{mode} profile link failed: {completed.stderr}")
+                        raise BenchmarkFailure(
+                            f"{configuration.label}/{mode} profile link failed: {completed.stderr}"
+                        )
                     _run_native(
                         output,
                         oracle.stdout,
@@ -141,8 +172,17 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                     hashes[mode] = _sha256(output)
                     if expected_profile is not None:
                         profiles[mode] = {
-                            **profile_evidence(expected_profile, label=f"{configuration.label}/{mode}"),
-                            "environment": {name: mode_environment[name] for name in ("MIMALLOC_PROF", "MIMALLOC_PROF_ACTIVE", "MIMALLOC_DHAT")},
+                            **profile_evidence(
+                                expected_profile, label=f"{configuration.label}/{mode}"
+                            ),
+                            "environment": {
+                                name: mode_environment[name]
+                                for name in (
+                                    "MIMALLOC_PROF",
+                                    "MIMALLOC_PROF_ACTIVE",
+                                    "MIMALLOC_DHAT",
+                                )
+                            },
                         }
                     output.unlink()
                     (mode_dir / "driver" / "ld").unlink(missing_ok=True)
@@ -151,7 +191,11 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                 report["configurations"][configuration.label] = {
                     "artifact_sha256": hashes["default"],
                     "mode_artifact_sha256": hashes,
-                    "native_oracle": {"exit_code": 0, "stdout": oracle.stdout, "stderr": oracle.stderr},
+                    "native_oracle": {
+                        "exit_code": 0,
+                        "stdout": oracle.stdout,
+                        "stderr": oracle.stderr,
+                    },
                     "profiles": profiles,
                     "mode_environments": mode_environments,
                 }
@@ -172,7 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
-    parser.add_argument("--target-dir", type=Path, default=Path("target/allocator-profiles/workload"))
+    parser.add_argument(
+        "--target-dir", type=Path, default=Path("target/allocator-profiles/workload")
+    )
     parser.add_argument("--capture-timeout", type=float, default=1_800.0)
     parser.add_argument("--native-timeout", type=float, default=30.0)
     parser.add_argument("--link-timeout", type=float, default=300.0)
@@ -181,7 +227,12 @@ def main(argv: list[str] | None = None) -> int:
     failure: Exception | None = None
     try:
         report = run(args)
-    except (BenchmarkFailure, BenchmarkError, OSError, subprocess.SubprocessError) as error:
+    except (
+        BenchmarkFailure,
+        BenchmarkError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as error:
         failure = error
     finally:
         cleanup_ephemeral_outputs(args.target_dir, args.output_dir)

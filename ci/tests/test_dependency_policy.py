@@ -5,7 +5,6 @@ from pathlib import Path
 
 from ci.check_dependencies import GUIDANCE, check, inventory
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -17,7 +16,7 @@ def _fixture(tmp_path: Path) -> Path:
     )
     (tmp_path / "crates" / "app" / "Cargo.toml").write_text(
         '[package]\nname = "app"\nversion = "0.0.0"\n'
-        '[dependencies]\napproved.workspace = true\n',
+        "[dependencies]\napproved.workspace = true\n",
         encoding="utf-8",
     )
     (tmp_path / "Cargo.lock").write_text(
@@ -34,7 +33,9 @@ def test_current_dependency_graph_matches_approved_baseline() -> None:
 
 
 def test_ci_runs_dependency_gate() -> None:
-    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
     assert "python3 ci/check_dependencies.py" in workflow
 
 
@@ -51,10 +52,14 @@ def test_inventory_covers_every_dependency_kind_and_target(tmp_path: Path) -> No
     edges = inventory(root)["direct_edges"]
     assert any(edge.endswith(":dev-dependencies:devonly") for edge in edges)
     assert any(edge.endswith(":build-dependencies:buildonly") for edge in edges)
-    assert any(edge.endswith(":target.cfg(unix).dependencies:targetonly") for edge in edges)
+    assert any(
+        edge.endswith(":target.cfg(unix).dependencies:targetonly") for edge in edges
+    )
 
 
-def test_new_direct_and_transitive_crates_fail_with_required_guidance(tmp_path: Path) -> None:
+def test_new_direct_and_transitive_crates_fail_with_required_guidance(
+    tmp_path: Path,
+) -> None:
     root = _fixture(tmp_path)
     baseline = root / "baseline.json"
     baseline.write_text(json.dumps(inventory(root)), encoding="utf-8")
@@ -91,7 +96,9 @@ def test_new_direct_and_transitive_crates_fail_with_required_guidance(tmp_path: 
     assert GUIDANCE in result.stderr
 
 
-def test_same_name_version_or_source_substitution_requires_review(tmp_path: Path) -> None:
+def test_same_name_version_or_source_substitution_requires_review(
+    tmp_path: Path,
+) -> None:
     root = _fixture(tmp_path)
     baseline = root / "baseline.json"
     baseline.write_text(json.dumps(inventory(root)), encoding="utf-8")
@@ -102,9 +109,11 @@ def test_same_name_version_or_source_substitution_requires_review(tmp_path: Path
 
     lock.write_text(
         original.replace(
-            'registry+https://github.com/rust-lang/crates.io-index',
-            'git+https://example.invalid/approved?rev=deadbeef',
+            "registry+https://github.com/rust-lang/crates.io-index",
+            "git+https://example.invalid/approved?rev=deadbeef",
         ),
         encoding="utf-8",
     )
-    assert any("git+https://example.invalid" in addition for addition in check(root, baseline))
+    assert any(
+        "git+https://example.invalid" in addition for addition in check(root, baseline)
+    )

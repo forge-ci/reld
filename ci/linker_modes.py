@@ -19,11 +19,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODE_NAMES = ("fast", "thin-lto", "full-lto")
 LLVM_BITCODE_MAGICS = (b"BC\xc0\xde", b"\xde\xc0\x17\x0b")
-ROUTE_PATTERN = re.compile(r"reld: engine=(?P<engine>\S+) " r"\((?P<kind>native|bridge), reason=(?P<reason>[^)]+)\)")
+ROUTE_PATTERN = re.compile(
+    r"reld: engine=(?P<engine>\S+) "
+    r"\((?P<kind>native|bridge), reason=(?P<reason>[^)]+)\)"
+)
 
 
 class PipelineError(RuntimeError):
@@ -126,9 +128,15 @@ def run_checked(
     if result.stdout:
         print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
     if result.stderr:
-        print(result.stderr, end="" if result.stderr.endswith("\n") else "\n", file=sys.stderr)
+        print(
+            result.stderr,
+            end="" if result.stderr.endswith("\n") else "\n",
+            file=sys.stderr,
+        )
     if result.returncode != 0:
-        raise PipelineError(f"command exited with {result.returncode}: {command_text(command)}")
+        raise PipelineError(
+            f"command exited with {result.returncode}: {command_text(command)}"
+        )
     return result
 
 
@@ -145,7 +153,11 @@ def executable_from_cargo_output(output: str, binary_name: str) -> Path | None:
             message = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if message.get("reason") == "compiler-artifact" and message.get("target", {}).get("name") == binary_name and message.get("executable"):
+        if (
+            message.get("reason") == "compiler-artifact"
+            and message.get("target", {}).get("name") == binary_name
+            and message.get("executable")
+        ):
             return Path(message["executable"])
     return None
 
@@ -224,13 +236,21 @@ def parse_route(output: str, host: Host, mode: Mode) -> tuple[str, str, str]:
     if not routes:
         raise PipelineError(f"{mode.name}: reld emitted no routing decision")
     expected_engine, expected_kind = host.expected_engine(mode)
-    matching = [route for route in routes if route["engine"] == expected_engine and route["kind"] == expected_kind]
+    matching = [
+        route
+        for route in routes
+        if route["engine"] == expected_engine and route["kind"] == expected_kind
+    ]
     if not matching:
         rendered = ", ".join(f"{r['engine']}/{r['kind']}" for r in routes)
-        raise PipelineError(f"{host.name}/{mode.name}: expected {expected_engine}/{expected_kind}, got {rendered}")
+        raise PipelineError(
+            f"{host.name}/{mode.name}: expected {expected_engine}/{expected_kind}, got {rendered}"
+        )
     engines = {(route["engine"], route["kind"]) for route in routes}
     if engines != {(expected_engine, expected_kind)}:
-        raise PipelineError(f"{host.name}/{mode.name}: inconsistent routes: {sorted(engines)}")
+        raise PipelineError(
+            f"{host.name}/{mode.name}: inconsistent routes: {sorted(engines)}"
+        )
     route = matching[0]
     return route["engine"], route["kind"], route["reason"]
 
@@ -263,7 +283,9 @@ def exercise_mode(
     command_env = dict(env)
     command_env["RELD_LOG_ENGINE"] = "1"
     if host.name == "windows":
-        command_env["PATH"] = os.pathsep.join([str(linker.parent), command_env.get("PATH", "")])
+        command_env["PATH"] = os.pathsep.join(
+            [str(linker.parent), command_env.get("PATH", "")]
+        )
     sources = write_fixture(mode_dir)
     objects: list[Path] = []
     for source in sources:
@@ -285,7 +307,9 @@ def exercise_mode(
     engine, route_kind, reason = parse_route(linked.stdout + linked.stderr, host, mode)
     executed = run_checked([executable], cwd=mode_dir, env=command_env)
     if "reld-link-mode-ok" not in executed.stdout:
-        raise PipelineError(f"{host.name}/{mode.name}: executable output marker missing")
+        raise PipelineError(
+            f"{host.name}/{mode.name}: executable output marker missing"
+        )
     return ModeResult(
         platform=host.name,
         mode=mode.name,
@@ -312,7 +336,10 @@ def publish_summary(results: Sequence[ModeResult]) -> None:
         "| Platform | Mode | Engine | Route | Reason |",
         "|---|---|---|---|---|",
     ]
-    rows.extend(f"| {result.platform} | {result.mode} | {result.engine} | {result.route_kind} | `{result.reason}` |" for result in results)
+    rows.extend(
+        f"| {result.platform} | {result.mode} | {result.engine} | {result.route_kind} | `{result.reason}` |"
+        for result in results
+    )
     summary = "\n".join(rows) + "\n"
     print(summary)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -325,8 +352,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--platform", choices=("auto", *HOSTS), default="auto")
     parser.add_argument("--mode", action="append", choices=MODE_NAMES, default=[])
     parser.add_argument("--compiler", default=os.environ.get("CLANG", "clang"))
-    parser.add_argument("--cargo-command", default=os.environ.get("CARGO_COMMAND", "cargo"))
-    parser.add_argument("--reld", type=Path, help="use a prebuilt linker and skip cargo build")
+    parser.add_argument(
+        "--cargo-command", default=os.environ.get("CARGO_COMMAND", "cargo")
+    )
+    parser.add_argument(
+        "--reld", type=Path, help="use a prebuilt linker and skip cargo build"
+    )
     parser.add_argument("--report", type=Path, default=Path("linker-modes.json"))
     args = parser.parse_args(argv)
 

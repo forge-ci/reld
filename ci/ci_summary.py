@@ -20,7 +20,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 GATE = "CI summary"
-BLOCKING = frozenset({"failure", "cancelled", "timed_out", "startup_failure", "action_required"})
+BLOCKING = frozenset(
+    {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
+)
 # Maintenance jobs, exempted deliberately by exact name. Each one is either
 # skipped on pull_request or best-effort housekeeping whose failure says nothing
 # about the change:
@@ -62,7 +64,9 @@ def api(url: str) -> tuple[dict, str]:
         except HTTPError as error:
             if error.code not in (403, 429, 500, 502, 503, 504) or attempt == ATTEMPTS:
                 raise
-            print(f"job-list call returned HTTP {error.code}; retry {attempt}/{ATTEMPTS}")
+            print(
+                f"job-list call returned HTTP {error.code}; retry {attempt}/{ATTEMPTS}"
+            )
         except URLError as error:
             if attempt == ATTEMPTS:
                 raise

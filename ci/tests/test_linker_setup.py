@@ -72,7 +72,9 @@ def test_normalize_arch_rejects_unsupported() -> None:
         normalize_arch("riscv64")
 
 
-def test_provision_refuses_unpinned_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_provision_refuses_unpinned_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def fail_if_called(url, dest):
         pytest.fail("_download must not be called for an unpinned digest")
 
@@ -101,7 +103,9 @@ def test_sha256_file(tmp_path: Path) -> None:
     assert sha256_file(blob) == hashlib.sha256(b"hello").hexdigest()
 
 
-def test_download_sends_a_user_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_download_sends_a_user_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     seen: dict[str, str | None] = {}
 
     def fake_urlopen(request):
@@ -116,7 +120,12 @@ def test_download_sends_a_user_agent(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def _deb_artifact(sha: str) -> Artifact:
-    return Artifact(name="libtinfo5", url="https://x/y/libtinfo5_1_amd64.deb", sha256=sha, kind="deb")
+    return Artifact(
+        name="libtinfo5",
+        url="https://x/y/libtinfo5_1_amd64.deb",
+        sha256=sha,
+        kind="deb",
+    )
 
 
 def test_needs_download_true_when_missing(tmp_path: Path) -> None:
@@ -205,7 +214,10 @@ def _make_tarball(path: Path, members: dict[str, bytes]) -> None:
 
 def test_extract_member_toplevel_and_nested(tmp_path: Path) -> None:
     tarball = tmp_path / "wild.tar.gz"
-    _make_tarball(tarball, {"wild-linker-0.9.0/wild": b"WILDBIN", "wild-linker-0.9.0/README": b"x"})
+    _make_tarball(
+        tarball,
+        {"wild-linker-0.9.0/wild": b"WILDBIN", "wild-linker-0.9.0/README": b"x"},
+    )
     dest = tmp_path / "bin" / "ld.wild"
     _extract_member(tarball, "wild", dest)
     assert dest.read_bytes() == b"WILDBIN"

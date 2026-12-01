@@ -1,5 +1,5 @@
-import os
 import json
+import os
 import statistics
 from io import StringIO
 from pathlib import Path
@@ -27,14 +27,16 @@ from ci.benchmark_runner import (
     parse_print_link_args,
     prune_capture_artifacts,
     reld_output_mode_linkers,
-    replay_command,
     replace_output,
+    replay_command,
     startup_probe_command,
 )
 
 
 def test_configurations_are_exactly_the_three_public_lto_rows():
-    assert [(configuration.label, configuration.profile) for configuration in CONFIGURATIONS] == [
+    assert [
+        (configuration.label, configuration.profile) for configuration in CONFIGURATIONS
+    ] == [
         ("no-LTO", "linkbench-no-lto"),
         ("ThinLTO", "linkbench-thin-lto"),
         ("full-LTO", "linkbench-full-lto"),
@@ -107,7 +109,9 @@ def test_capture_timeout_is_reported_as_benchmark_failure(tmp_path: Path, monkey
         )
 
 
-def test_each_configuration_is_replayed_then_released_before_the_next_capture(tmp_path: Path, monkeypatch):
+def test_each_configuration_is_replayed_then_released_before_the_next_capture(
+    tmp_path: Path, monkeypatch
+):
     events: list[str] = []
     linker = Linker("wild", tmp_path / "wild")
 
@@ -143,7 +147,9 @@ def test_each_configuration_is_replayed_then_released_before_the_next_capture(tm
         del log
         events.append(f"release:{profile_dir.name}")
 
-    monkeypatch.setattr(runner_module, "linkers_for_target", lambda target, reld: (linker,))
+    monkeypatch.setattr(
+        runner_module, "linkers_for_target", lambda target, reld: (linker,)
+    )
     monkeypatch.setattr(runner_module, "benchmark_environment", lambda: {})
     monkeypatch.setattr(runner_module, "capture_final_link", fake_capture)
     monkeypatch.setattr(runner_module, "capture_executable_oracle", fake_oracle)
@@ -193,9 +199,13 @@ def test_each_configuration_is_replayed_then_released_before_the_next_capture(tm
     ]
 
 
-def test_linker_trials_rotate_order_and_preserve_every_sample(tmp_path: Path, monkeypatch):
+def test_linker_trials_rotate_order_and_preserve_every_sample(
+    tmp_path: Path, monkeypatch
+):
     captured = LinkCommand("cc", ("main.o", "-o", "/old/app"), Path("/old/app"), False)
-    linkers = tuple(Linker(label, tmp_path / label) for label in ("wild", "reld", "mmap"))
+    linkers = tuple(
+        Linker(label, tmp_path / label) for label in ("wild", "reld", "mmap")
+    )
     calls: list[str] = []
 
     def fake_replay(captured, linker, *, sample_sink, output_size_sink, **kwargs):
@@ -243,9 +253,14 @@ def test_linker_trials_rotate_order_and_preserve_every_sample(tmp_path: Path, mo
     assert set(medians) == {"wild", "reld", "mmap"}
 
 
-def test_four_diagnostic_contenders_each_occupy_every_round_position(tmp_path: Path, monkeypatch):
+def test_four_diagnostic_contenders_each_occupy_every_round_position(
+    tmp_path: Path, monkeypatch
+):
     captured = LinkCommand("cc", ("main.o", "-o", "/old/app"), Path("/old/app"), False)
-    linkers = tuple(Linker(label, tmp_path / label) for label in ("baseline", "default", "mmap", "buffer"))
+    linkers = tuple(
+        Linker(label, tmp_path / label)
+        for label in ("baseline", "default", "mmap", "buffer")
+    )
 
     def fake_replay(captured, linker, *, sample_sink, output_size_sink, **kwargs):
         del captured, linker, kwargs
@@ -271,8 +286,12 @@ def test_four_diagnostic_contenders_each_occupy_every_round_position(tmp_path: P
         assert {order.index(linker.label) for order in orders} == {0, 1, 2, 3}
 
 
-@pytest.mark.parametrize("head_seconds,passes", [(0.75, True), (0.95, False), (1.2, False), (1.02, False)])
-def test_linux_output_mode_report_retains_metadata_samples_sizes_and_phases(tmp_path: Path, monkeypatch, capsys, head_seconds, passes):
+@pytest.mark.parametrize(
+    "head_seconds,passes", [(0.75, True), (0.95, False), (1.2, False), (1.02, False)]
+)
+def test_linux_output_mode_report_retains_metadata_samples_sizes_and_phases(
+    tmp_path: Path, monkeypatch, capsys, head_seconds, passes
+):
     report_path = tmp_path / "output-modes.json"
     baseline_reld = tmp_path / "baseline-reld"
     baseline_reld.write_bytes(b"baseline")
@@ -286,24 +305,51 @@ def test_linux_output_mode_report_retains_metadata_samples_sizes_and_phases(tmp_
     def fake_round_robin(captured, linkers, **kwargs):
         del captured
         trial_count = kwargs["trials"]
-        samples = {linker.label: ([head_seconds] * trial_count if linker.label == "default" else [1.0] * trial_count) for linker in linkers}
+        samples = {
+            linker.label: (
+                [head_seconds] * trial_count
+                if linker.label == "default"
+                else [1.0] * trial_count
+            )
+            for linker in linkers
+        }
         sizes = {linker.label: [256 * 1024 * 1024] * trial_count for linker in linkers}
         orders = [[linker.label for linker in linkers]] * trial_count
-        return ({linker.label: statistics.median(samples[linker.label]) for linker in linkers}, samples, sizes, orders)
+        return (
+            {
+                linker.label: statistics.median(samples[linker.label])
+                for linker in linkers
+            },
+            samples,
+            sizes,
+            orders,
+        )
 
-    monkeypatch.setattr(runner_module, "linkers_for_target", lambda target, reld: (wild,))
+    monkeypatch.setattr(
+        runner_module, "linkers_for_target", lambda target, reld: (wild,)
+    )
     monkeypatch.setattr(runner_module, "benchmark_environment", lambda: {})
-    monkeypatch.setattr(runner_module, "_linux_filesystem_type", lambda path, environment: "ext4")
+    monkeypatch.setattr(
+        runner_module, "_linux_filesystem_type", lambda path, environment: "ext4"
+    )
     monkeypatch.setattr(runner_module, "capture_final_link", fake_capture)
     monkeypatch.setattr(
         runner_module,
         "capture_executable_oracle",
         lambda *args, **kwargs: ExecutableOracle("OK reference\n", ""),
     )
-    monkeypatch.setattr(runner_module, "prune_capture_artifacts", lambda *args, **kwargs: None)
-    monkeypatch.setattr(runner_module, "release_capture_artifacts", lambda **kwargs: None)
-    monkeypatch.setattr(runner_module, "benchmark_startup", lambda *args, **kwargs: 0.01)
-    monkeypatch.setattr(runner_module, "benchmark_linkers_round_robin", fake_round_robin)
+    monkeypatch.setattr(
+        runner_module, "prune_capture_artifacts", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        runner_module, "release_capture_artifacts", lambda **kwargs: None
+    )
+    monkeypatch.setattr(
+        runner_module, "benchmark_startup", lambda *args, **kwargs: 0.01
+    )
+    monkeypatch.setattr(
+        runner_module, "benchmark_linkers_round_robin", fake_round_robin
+    )
     monkeypatch.setattr(
         runner_module,
         "capture_reld_phase_trace",
@@ -378,7 +424,9 @@ def test_reld_phase_trace_parser_requires_dominant_output_phases():
         _parse_phase_timings("12.50 Compute build ID\n")
 
     legacy = output.replace("│ ├──     2.00 Create output file\n", "")
-    assert "Create output file" not in _parse_phase_timings(legacy, require_creation=False)
+    assert "Create output file" not in _parse_phase_timings(
+        legacy, require_creation=False
+    )
 
 
 def test_release_capture_artifacts_rejects_outside_directory(tmp_path: Path):
@@ -388,7 +436,9 @@ def test_release_capture_artifacts_rejects_outside_directory(tmp_path: Path):
     sentinel = outside / "sentinel"
     sentinel.write_text("keep", encoding="utf-8")
 
-    with pytest.raises(BenchmarkError, match="refusing to release unsafe capture profile"):
+    with pytest.raises(
+        BenchmarkError, match="refusing to release unsafe capture profile"
+    ):
         runner_module.release_capture_artifacts(
             profile_dir=outside,
             target_dir=target_dir,
@@ -425,7 +475,14 @@ def test_compiled_policy_is_target_calibrated_for_significant_final_links():
 
 
 def test_benchmark_platform_routes_are_exhaustive():
-    source = (Path(__file__).parents[2] / "crates" / "reld-testkit" / "src" / "bin" / "reld-bench.rs").read_text(encoding="utf-8")
+    source = (
+        Path(__file__).parents[2]
+        / "crates"
+        / "reld-testkit"
+        / "src"
+        / "bin"
+        / "reld-bench.rs"
+    ).read_text(encoding="utf-8")
 
     # Routes follow the compiler's target (reld#137 keeps host cfg out of the testkit). Keep
     # the three supported routes explicit rather than treating every other target as Linux:
@@ -440,13 +497,24 @@ def test_benchmark_platform_routes_are_exhaustive():
 def test_startup_probe_is_target_correct(tmp_path: Path):
     linker = Linker("reference", tmp_path / "linker")
 
-    assert startup_probe_command("x86_64-linux", linker) == [str(linker.path), "--version"]
-    assert startup_probe_command("aarch64-apple-darwin", linker) == [str(linker.path), "-v"]
-    assert startup_probe_command("x86_64-pc-windows-msvc", linker) == [str(linker.path), "/?"]
+    assert startup_probe_command("x86_64-linux", linker) == [
+        str(linker.path),
+        "--version",
+    ]
+    assert startup_probe_command("aarch64-apple-darwin", linker) == [
+        str(linker.path),
+        "-v",
+    ]
+    assert startup_probe_command("x86_64-pc-windows-msvc", linker) == [
+        str(linker.path),
+        "/?",
+    ]
 
 
 def test_output_mode_diagnostics_force_the_native_reld_engine(tmp_path: Path):
-    modes = reld_output_mode_linkers(tmp_path / "ld.reld", tmp_path / "baseline-reld", 4)
+    modes = reld_output_mode_linkers(
+        tmp_path / "ld.reld", tmp_path / "baseline-reld", 4
+    )
 
     assert [mode.label for mode in modes] == ["baseline", "default", "mmap", "buffer"]
     assert all("-Wl,--engine=reld" in mode.driver_arguments for mode in modes)
@@ -457,9 +525,17 @@ def test_output_mode_diagnostics_force_the_native_reld_engine(tmp_path: Path):
 
 
 def test_published_linux_reld_forces_the_native_engine(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(runner_module, "_required_tool", lambda *names: tmp_path / names[0])
+    monkeypatch.setattr(
+        runner_module, "_required_tool", lambda *names: tmp_path / names[0]
+    )
 
-    reld = next(linker for linker in runner_module.linkers_for_target("x86_64-linux", tmp_path / "reld") if linker.label == "reld")
+    reld = next(
+        linker
+        for linker in runner_module.linkers_for_target(
+            "x86_64-linux", tmp_path / "reld"
+        )
+        if linker.label == "reld"
+    )
 
     assert reld.driver_arguments == ("-Wl,--engine=reld",)
 
@@ -472,7 +548,9 @@ def test_paired_output_mode_gate_pools_rows_and_rejects_any_regression():
                 configuration.label: {
                     "modes": {
                         "baseline": {"median_seconds": 1.0},
-                        "default": {"median_seconds": 1.0 - improvements[configuration.label]},
+                        "default": {
+                            "median_seconds": 1.0 - improvements[configuration.label]
+                        },
                         "mmap": {"median_seconds": 1.0},
                     }
                 }
@@ -482,13 +560,17 @@ def test_paired_output_mode_gate_pools_rows_and_rejects_any_regression():
 
     passing = report({"no-LTO": 0.12, "ThinLTO": 0.11, "full-LTO": 0.10})
     assert_output_mode_improvement(passing)
-    assert passing["configurations"]["no-LTO"]["head_vs_baseline_improvement_fraction"] == pytest.approx(0.12)
+    assert passing["configurations"]["no-LTO"][
+        "head_vs_baseline_improvement_fraction"
+    ] == pytest.approx(0.12)
 
     # Measured locally (12 rotating trials): ThinLTO alone is 7.8% inside ~6-10% MAD noise,
     # but the pooled improvement is ~18%, so the honest gate passes.
     measured = report({"no-LTO": 0.147, "ThinLTO": 0.078, "full-LTO": 0.298})
     assert_output_mode_improvement(measured)
-    assert measured["head_vs_baseline_geomean_improvement_fraction"] == pytest.approx(0.181, abs=0.002)
+    assert measured["head_vs_baseline_geomean_improvement_fraction"] == pytest.approx(
+        0.181, abs=0.002
+    )
 
     # The #78 buffered default made every row slower than the baseline: still red.
     regressed = report({"no-LTO": -0.337, "ThinLTO": -0.353, "full-LTO": -0.046})
@@ -536,7 +618,9 @@ def test_capture_pruning_preserves_referenced_native_inputs(tmp_path: Path):
     stale_metadata.write_bytes(b"temporary metadata")
     cargo_output = profile / "linkbench-app"
     cargo_output.write_bytes(b"captured executable")
-    command = LinkCommand("cc", (str(retained), "-o", str(cargo_output)), cargo_output, False)
+    command = LinkCommand(
+        "cc", (str(retained), "-o", str(cargo_output)), cargo_output, False
+    )
 
     prune_capture_artifacts(command, profile_dir=profile, log=StringIO())
 
@@ -546,9 +630,13 @@ def test_capture_pruning_preserves_referenced_native_inputs(tmp_path: Path):
     assert not cargo_output.exists()
 
 
-def test_every_warmup_and_trial_executable_is_verified_outside_timing(tmp_path: Path, monkeypatch):
+def test_every_warmup_and_trial_executable_is_verified_outside_timing(
+    tmp_path: Path, monkeypatch
+):
     original_output = tmp_path / "cargo-output"
-    captured = LinkCommand("cc", ("main.o", "-o", str(original_output)), original_output, False)
+    captured = LinkCommand(
+        "cc", ("main.o", "-o", str(original_output)), original_output, False
+    )
     output_dir = tmp_path / "replays"
     validations: list[Path] = []
 
@@ -592,25 +680,33 @@ def test_every_warmup_and_trial_executable_is_verified_outside_timing(tmp_path: 
     assert all(not path.exists() for path in validations)
 
 
-def test_executable_oracle_requires_exact_reference_behavior(tmp_path: Path, monkeypatch):
+def test_executable_oracle_requires_exact_reference_behavior(
+    tmp_path: Path, monkeypatch
+):
     output = tmp_path / "linked-output"
     output.write_bytes(b"executable")
     oracle = ExecutableOracle("OK trusted-fingerprint\n", "")
     responses = iter(
         [
-            runner_module.subprocess.CompletedProcess([], 0, oracle.stdout, oracle.stderr),
+            runner_module.subprocess.CompletedProcess(
+                [], 0, oracle.stdout, oracle.stderr
+            ),
             runner_module.subprocess.CompletedProcess([], 0, "OK but-wrong\n", ""),
         ]
     )
 
-    monkeypatch.setattr(runner_module, "_run_executable", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(
+        runner_module, "_run_executable", lambda *args, **kwargs: next(responses)
+    )
 
     _validate_executable(output, oracle=oracle, cwd=tmp_path, environment={})
     with pytest.raises(BenchmarkError, match="differed from Cargo's reference"):
         _validate_executable(output, oracle=oracle, cwd=tmp_path, environment={})
 
 
-def test_locked_windows_output_is_quarantined_without_delete_retries(tmp_path: Path, monkeypatch):
+def test_locked_windows_output_is_quarantined_without_delete_retries(
+    tmp_path: Path, monkeypatch
+):
     output = tmp_path / "app-reld.exe"
     output.write_bytes(b"verified executable")
     real_unlink = Path.unlink
@@ -635,7 +731,9 @@ def test_locked_windows_output_is_quarantined_without_delete_retries(tmp_path: P
     assert quarantine == quarantined[0]
 
 
-def test_windows_round_robin_does_not_reuse_locked_trial_output(tmp_path: Path, monkeypatch):
+def test_windows_round_robin_does_not_reuse_locked_trial_output(
+    tmp_path: Path, monkeypatch
+):
     captured = LinkCommand(
         r"C:\VS\link.exe",
         ("main.obj", r"/OUT:C:\capture\app.exe"),
@@ -647,7 +745,11 @@ def test_windows_round_robin_does_not_reuse_locked_trial_output(tmp_path: Path, 
     def fake_run(command, *, cwd, environment):
         del cwd, environment
         response_file = Path(command[1][1:])
-        output_line = next(line.strip('"') for line in response_file.read_text(encoding="utf-8").splitlines() if line.strip('"').upper().startswith("/OUT:"))
+        output_line = next(
+            line.strip('"')
+            for line in response_file.read_text(encoding="utf-8").splitlines()
+            if line.strip('"').upper().startswith("/OUT:")
+        )
         output = Path(output_line[5:])
         if output.exists():
             return runner_module.subprocess.CompletedProcess(
@@ -662,7 +764,9 @@ def test_windows_round_robin_does_not_reuse_locked_trial_output(tmp_path: Path, 
         return runner_module.subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(runner_module, "_run_link", fake_run)
-    monkeypatch.setattr(runner_module, "_validate_executable", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        runner_module, "_validate_executable", lambda *args, **kwargs: None
+    )
     # Reproduce the Windows fallback when the verified executable remains locked and cannot move.
     monkeypatch.setattr(runner_module, "_discard_verified_output", lambda output: None)
 
@@ -684,7 +788,9 @@ def test_windows_round_robin_does_not_reuse_locked_trial_output(tmp_path: Path, 
 
 def test_quarantine_cleanup_runs_after_all_timed_links(tmp_path: Path, monkeypatch):
     original_output = tmp_path / "cargo-output"
-    captured = LinkCommand("cc", ("main.o", "-o", str(original_output)), original_output, False)
+    captured = LinkCommand(
+        "cc", ("main.o", "-o", str(original_output)), original_output, False
+    )
     events: list[str] = []
 
     def fake_run(command, *, cwd, environment):
@@ -781,7 +887,10 @@ def test_replace_output_handles_unix_and_msvc_forms(tmp_path: Path):
     unix_output = tmp_path / "unix-app"
     windows_output = tmp_path / "windows-app.exe"
     assert replace_output(unix, unix_output).arguments[-1] == str(unix_output)
-    assert replace_output(windows, windows_output).arguments[-1] == f"/OUT:{windows_output}"
+    assert (
+        replace_output(windows, windows_output).arguments[-1]
+        == f"/OUT:{windows_output}"
+    )
 
 
 def test_replay_command_selects_driver_linker_on_unix(tmp_path: Path):
@@ -852,7 +961,9 @@ def test_replay_command_uses_response_file_for_windows(tmp_path: Path):
     assert "one.obj" in response
 
 
-def test_non_windows_benchmark_environment_is_inherited(monkeypatch: pytest.MonkeyPatch):
+def test_non_windows_benchmark_environment_is_inherited(
+    monkeypatch: pytest.MonkeyPatch,
+):
     monkeypatch.setattr("ci.benchmark_runner.sys.platform", "linux")
     monkeypatch.setenv("RELD_BENCHMARK_TEST", "present")
 
@@ -860,24 +971,37 @@ def test_non_windows_benchmark_environment_is_inherited(monkeypatch: pytest.Monk
     assert benchmark_environment() is not os.environ
 
 
-@pytest.mark.parametrize("head,baseline,expected", [
-    (0.3889, 0.5198, "improved 25.2% over baseline"),
-    (0.3558, 0.4813, "improved 26.1% over baseline"),
-    (0.5198, 0.3889, "regressed 33.7% versus baseline"),
-    (0.4813, 0.3558, "regressed 35.3% versus baseline"),
-    (0.3907, 0.3735, "regressed 4.6% versus baseline"),
-])
+@pytest.mark.parametrize(
+    "head,baseline,expected",
+    [
+        (0.3889, 0.5198, "improved 25.2% over baseline"),
+        (0.3558, 0.4813, "improved 26.1% over baseline"),
+        (0.5198, 0.3889, "regressed 33.7% versus baseline"),
+        (0.4813, 0.3558, "regressed 35.3% versus baseline"),
+        (0.3907, 0.3735, "regressed 4.6% versus baseline"),
+    ],
+)
 def test_gate_labels_direction_and_operand_order(head, baseline, expected):
-    report = {"status": "measured", "configurations": {
-        config.label: {"modes": {"default": {"median_seconds": head},
-                                  "baseline": {"median_seconds": baseline}}}
-        for config in CONFIGURATIONS
-    }}
+    report = {
+        "status": "measured",
+        "configurations": {
+            config.label: {
+                "modes": {
+                    "default": {"median_seconds": head},
+                    "baseline": {"median_seconds": baseline},
+                }
+            }
+            for config in CONFIGURATIONS
+        },
+    }
     log = StringIO()
     try:
         assert_output_mode_improvement(report, log=log)
     except BenchmarkError as error:
         assert "improved -" not in str(error)
     for config in CONFIGURATIONS:
-        assert f"{config.label}: HEAD {expected} (HEAD {head:.4f}s; baseline {baseline:.4f}s; required row improvement 0%)" in log.getvalue()
+        assert (
+            f"{config.label}: HEAD {expected} (HEAD {head:.4f}s; baseline {baseline:.4f}s; required row improvement 0%)"
+            in log.getvalue()
+        )
     assert "improved -" not in log.getvalue()

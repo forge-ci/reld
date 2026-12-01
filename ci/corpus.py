@@ -153,13 +153,21 @@ _EXPECTED_PROJECT_KEYS = {
 }
 
 
-def _require_argv_list(project_name: str, field_name: str, value: Any) -> tuple[tuple[str, ...], ...]:
+def _require_argv_list(
+    project_name: str, field_name: str, value: Any
+) -> tuple[tuple[str, ...], ...]:
     if not isinstance(value, list) or not value:
         raise CorpusError(f"{project_name}: {field_name} must be a non-empty list")
     argvs: list[tuple[str, ...]] = []
     for argv in value:
-        if not isinstance(argv, list) or not argv or not all(isinstance(part, str) for part in argv):
-            raise CorpusError(f"{project_name}: {field_name} entries must be non-empty lists of strings")
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or not all(isinstance(part, str) for part in argv)
+        ):
+            raise CorpusError(
+                f"{project_name}: {field_name} entries must be non-empty lists of strings"
+            )
         argvs.append(tuple(argv))
     return tuple(argvs)
 
@@ -185,17 +193,25 @@ def load_manifest(path: Path, *, allow_unpinned: bool = False) -> list[Project]:
     seen_names: set[str] = set()
     for entry in entries:
         if not isinstance(entry, dict):
-            raise CorpusError(f"{path}: project entry must be a JSON object, got {entry!r}")
+            raise CorpusError(
+                f"{path}: project entry must be a JSON object, got {entry!r}"
+            )
         raw_name = entry.get("name")
-        label = raw_name if isinstance(raw_name, str) and raw_name else "<unnamed project>"
+        label = (
+            raw_name if isinstance(raw_name, str) and raw_name else "<unnamed project>"
+        )
 
         keys = set(entry.keys())
         missing = _EXPECTED_PROJECT_KEYS - keys
         if missing:
-            raise CorpusError(f"{label}: manifest entry missing key(s) {sorted(missing)}")
+            raise CorpusError(
+                f"{label}: manifest entry missing key(s) {sorted(missing)}"
+            )
         extra = keys - _EXPECTED_PROJECT_KEYS
         if extra:
-            raise CorpusError(f"{label}: manifest entry has unexpected key(s) {sorted(extra)}")
+            raise CorpusError(
+                f"{label}: manifest entry has unexpected key(s) {sorted(extra)}"
+            )
 
         name = entry["name"]
         if not isinstance(name, str) or not name:
@@ -206,10 +222,14 @@ def load_manifest(path: Path, *, allow_unpinned: bool = False) -> list[Project]:
 
         language = entry["language"]
         if language not in ("c", "c++", "rust"):
-            raise CorpusError(f"{name}: language must be one of c, c++, rust, got {language!r}")
+            raise CorpusError(
+                f"{name}: language must be one of c, c++, rust, got {language!r}"
+            )
 
         stressors = entry["stressors"]
-        if not isinstance(stressors, list) or not all(isinstance(s, str) for s in stressors):
+        if not isinstance(stressors, list) or not all(
+            isinstance(s, str) for s in stressors
+        ):
             raise CorpusError(f"{name}: stressors must be a list of strings")
 
         revision = entry["revision"]
@@ -225,16 +245,22 @@ def load_manifest(path: Path, *, allow_unpinned: bool = False) -> list[Project]:
             raise CorpusError(f"{name}: sha256 must be a string")
         if sha256 == UNPINNED:
             if not allow_unpinned:
-                raise CorpusError(f"{name}: sha256 is UNPINNED; run `python -m ci.corpus --pin` first")
+                raise CorpusError(
+                    f"{name}: sha256 is UNPINNED; run `python -m ci.corpus --pin` first"
+                )
         elif not re.fullmatch(r"[0-9a-f]{64}", sha256):
-            raise CorpusError(f"{name}: sha256 must be 64 lowercase hex characters, got {sha256!r}")
+            raise CorpusError(
+                f"{name}: sha256 must be 64 lowercase hex characters, got {sha256!r}"
+            )
 
         archive_root = entry["archive_root"]
         if not isinstance(archive_root, str) or not archive_root:
             raise CorpusError(f"{name}: archive_root must be a non-empty string")
 
         ldflags = entry["ldflags"]
-        if not isinstance(ldflags, list) or not all(isinstance(f, str) for f in ldflags):
+        if not isinstance(ldflags, list) or not all(
+            isinstance(f, str) for f in ldflags
+        ):
             raise CorpusError(f"{name}: ldflags must be a list of strings")
 
         build = _require_argv_list(name, "build", entry["build"])
@@ -246,15 +272,25 @@ def load_manifest(path: Path, *, allow_unpinned: bool = False) -> list[Project]:
         artifacts: list[str] = []
         for artifact in raw_artifacts:
             if not isinstance(artifact, str) or not artifact:
-                raise CorpusError(f"{name}: artifacts entries must be non-empty strings")
+                raise CorpusError(
+                    f"{name}: artifacts entries must be non-empty strings"
+                )
             parts = PurePosixPath(artifact)
             if parts.is_absolute() or ".." in parts.parts:
-                raise CorpusError(f"{name}: artifact path must be relative and not contain '..': {artifact}")
+                raise CorpusError(
+                    f"{name}: artifact path must be relative and not contain '..': {artifact}"
+                )
             artifacts.append(artifact)
 
         timeout_seconds = entry["timeout_seconds"]
-        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds <= 0:
-            raise CorpusError(f"{name}: timeout_seconds must be a positive integer, got {timeout_seconds!r}")
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, int)
+            or timeout_seconds <= 0
+        ):
+            raise CorpusError(
+                f"{name}: timeout_seconds must be a positive integer, got {timeout_seconds!r}"
+            )
 
         projects.append(
             Project(
@@ -291,7 +327,9 @@ def first_failure_line(output: str, returncode: int | None = None) -> str:
     return f"exit {returncode}"[:FIRST_LINE_LIMIT]
 
 
-def classify(reld: Outcome, control: Outcome | None) -> tuple[str, str | None, str | None]:
+def classify(
+    reld: Outcome, control: Outcome | None
+) -> tuple[str, str | None, str | None]:
     """Decide pass/fail/harness_error from the reld attempt and (maybe) the control attempt.
 
     `verify` failing (reld ran, but the artifact was not actually linked by reld) is always a
@@ -300,12 +338,20 @@ def classify(reld: Outcome, control: Outcome | None) -> tuple[str, str | None, s
     if reld.ok:
         return PASS, None, None
     if reld.stage in ("fetch", "verify", "harness"):
-        return HARNESS_ERROR, reld.stage, first_failure_line(reld.output, reld.returncode)
+        return (
+            HARNESS_ERROR,
+            reld.stage,
+            first_failure_line(reld.output, reld.returncode),
+        )
     if control is None:
-        raise ValueError(f"reld failed at stage {reld.stage!r} with no control outcome to compare against")
+        raise ValueError(
+            f"reld failed at stage {reld.stage!r} with no control outcome to compare against"
+        )
     if control.ok:
         return FAIL, reld.stage, first_failure_line(reld.output, reld.returncode)
-    message = "fails without reld too: " + first_failure_line(control.output, control.returncode)
+    message = "fails without reld too: " + first_failure_line(
+        control.output, control.returncode
+    )
     return HARNESS_ERROR, control.stage, message[:FIRST_LINE_LIMIT]
 
 
@@ -360,9 +406,13 @@ def render_summary(report: dict[str, Any]) -> str:
             f"{totals['harness_error']} harness error(s) excluded from the rate"
         )
     lines.append("")
-    lines.append(f"reld commit `{report['reld']['commit']}` ({report['reld']['version']}) on runner `{report['runner'].get('name', '')}`")
+    lines.append(
+        f"reld commit `{report['reld']['commit']}` ({report['reld']['version']}) on runner `{report['runner'].get('name', '')}`"
+    )
     lines.append("")
-    lines.append("| project | language | stressors | revision | status | stage | first line |")
+    lines.append(
+        "| project | language | stressors | revision | status | stage | first line |"
+    )
     lines.append("|---|---|---|---|---|---|---|")
     for project in report["projects"]:
         first_line = (project["first_line"] or "").replace("|", "\\|")
@@ -380,7 +430,9 @@ def render_summary(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def fetch(project: Project, downloads: Path, *, opener: Any = urllib.request.urlopen) -> Path:
+def fetch(
+    project: Project, downloads: Path, *, opener: Any = urllib.request.urlopen
+) -> Path:
     """Download and checksum-verify one project's archive, reusing a cached copy if it matches."""
     downloads.mkdir(parents=True, exist_ok=True)
     basename = project.url.rsplit("/", 1)[-1]
@@ -394,12 +446,16 @@ def fetch(project: Project, downloads: Path, *, opener: Any = urllib.request.url
             part.write_bytes(response.read())
     except (urllib.error.URLError, OSError, ValueError) as error:
         part.unlink(missing_ok=True)
-        raise FetchError(f"{project.name}: failed to download {project.url}: {error}") from error
+        raise FetchError(
+            f"{project.name}: failed to download {project.url}: {error}"
+        ) from error
 
     digest = sha256_file(part)
     if digest != project.sha256:
         part.unlink(missing_ok=True)
-        raise FetchError(f"{project.name}: sha256 mismatch for {project.url}: expected {project.sha256}, got {digest}")
+        raise FetchError(
+            f"{project.name}: sha256 mismatch for {project.url}: expected {project.sha256}, got {digest}"
+        )
     part.replace(target)
     return target
 
@@ -433,11 +489,15 @@ def extract(archive: Path, dest: Path, archive_root: str) -> Path:
 
     root = dest / archive_root
     if not root.is_dir():
-        raise FetchError(f"{archive}: extracted archive has no top-level directory {archive_root!r}")
+        raise FetchError(
+            f"{archive}: extracted archive has no top-level directory {archive_root!r}"
+        )
     return root
 
 
-def run_command(argv: Sequence[str], cwd: Path, env: dict[str, str], timeout: int) -> tuple[int, str]:
+def run_command(
+    argv: Sequence[str], cwd: Path, env: dict[str, str], timeout: int
+) -> tuple[int, str]:
     try:
         result = subprocess.run(
             list(argv),
@@ -473,7 +533,11 @@ def attempt_env(
     ld_flags = ([f"--ld-path={linker}"] if linker else []) + list(project.ldflags)
     env["LDFLAGS"] = " ".join(ld_flags)
     if project.language == "rust":
-        env["RUSTFLAGS"] = f"-C linker={cc} -C link-arg=--ld-path={linker}" if linker else f"-C linker={cc}"
+        env["RUSTFLAGS"] = (
+            f"-C linker={cc} -C link-arg=--ld-path={linker}"
+            if linker
+            else f"-C linker={cc}"
+        )
         env["CARGO_TARGET_DIR"] = str(root / "target")
     return env
 
@@ -512,7 +576,9 @@ def attempt(
     """Extract fresh, build, verify (when linked by reld), then smoke-test."""
     source_root = extract(archive, workdir, project.archive_root)
     # CARGO_TARGET_DIR must sit under the source root: artifacts are resolved relative to it.
-    env = attempt_env(project, linker, cc=cc, cxx=cxx, base_env=os.environ, root=source_root)
+    env = attempt_env(
+        project, linker, cc=cc, cxx=cxx, base_env=os.environ, root=source_root
+    )
 
     output_parts: list[str] = []
     for argv in project.build:
@@ -525,7 +591,9 @@ def attempt(
         for artifact in project.artifacts:
             artifact_path = source_root / artifact
             if not artifact_path.is_file():
-                return Outcome(False, "verify", f"{artifact}: build produced no such file")
+                return Outcome(
+                    False, "verify", f"{artifact}: build produced no such file"
+                )
             if not linked_by_reld(artifact_path):
                 return Outcome(
                     False,
@@ -583,20 +651,34 @@ def run_project(
     try:
         archive = fetch(project, downloads, opener=opener)
     except FetchError as error:
-        return _finish(project, Outcome(False, "fetch", str(error)), None, control, start)
+        return _finish(
+            project, Outcome(False, "fetch", str(error)), None, control, start
+        )
 
     control_outcome: Outcome | None = None
     try:
         try:
             reld_outcome = attempt(
-                project, archive, workdir / project.name / "reld", reld, cc=cc, cxx=cxx, runner=runner
+                project,
+                archive,
+                workdir / project.name / "reld",
+                reld,
+                cc=cc,
+                cxx=cxx,
+                runner=runner,
             )
         except FetchError as error:
             reld_outcome = Outcome(False, "fetch", str(error))
 
         if not reld_outcome.ok and reld_outcome.stage in ("build", "smoke"):
             control_outcome = attempt(
-                project, archive, workdir / project.name / "control", None, cc=cc, cxx=cxx, runner=runner
+                project,
+                archive,
+                workdir / project.name / "control",
+                None,
+                cc=cc,
+                cxx=cxx,
+                runner=runner,
             )
             control = PASS if control_outcome.ok else FAIL
     except Exception as error:  # noqa: BLE001 - one project's bug must not fail the whole run
@@ -669,7 +751,9 @@ def pin(manifest: Path, downloads: Path, *, opener: Any = urlopen) -> list[str]:
                 with opener(url, timeout=120) as response:
                     target.write_bytes(response.read())
             except (urllib.error.URLError, OSError, ValueError) as error:
-                raise FetchError(f"{name}: failed to download {url}: {error}") from error
+                raise FetchError(
+                    f"{name}: failed to download {url}: {error}"
+                ) from error
             digests_by_url[url] = sha256_file(target)
         digest = digests_by_url[url]
 
@@ -689,16 +773,34 @@ def pin(manifest: Path, downloads: Path, *, opener: Any = urlopen) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--reld", type=Path, help="path to the reld binary under test (required unless --pin)")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--reld",
+        type=Path,
+        help="path to the reld binary under test (required unless --pin)",
+    )
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--workdir", type=Path, default=Path("target/corpus"))
-    parser.add_argument("--only", action="append", default=[], metavar="NAME", help="measure only this project (repeatable)")
-    parser.add_argument("--publish", action="store_true", help="write corpus.json and summary.md to --output-dir")
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="measure only this project (repeatable)",
+    )
+    parser.add_argument(
+        "--publish",
+        action="store_true",
+        help="write corpus.json and summary.md to --output-dir",
+    )
     parser.add_argument("--output-dir", type=Path, default=Path("corpus-output"))
     parser.add_argument("--cc", default="clang")
     parser.add_argument("--cxx", default="clang++")
-    parser.add_argument("--pin", action="store_true", help="fill in UNPINNED sha256 entries and exit")
+    parser.add_argument(
+        "--pin", action="store_true", help="fill in UNPINNED sha256 entries and exit"
+    )
     args = parser.parse_args(argv)
 
     if args.pin:
@@ -716,7 +818,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     reld = args.reld.resolve()
     if not (reld.is_file() and os.access(reld, os.X_OK)):
-        sys.stderr.write(f"corpus: reld linker not found at {args.reld} (resolved: {reld})\n")
+        sys.stderr.write(
+            f"corpus: reld linker not found at {args.reld} (resolved: {reld})\n"
+        )
         return 1
 
     try:
@@ -736,13 +840,21 @@ def main(argv: list[str] | None = None) -> int:
     results: list[ProjectResult] = []
     on_ci = os.environ.get("GITHUB_ACTIONS") == "true"
     for project in projects:
-        result = run_project(project, reld, args.workdir, downloads, cc=args.cc, cxx=args.cxx)
+        result = run_project(
+            project, reld, args.workdir, downloads, cc=args.cc, cxx=args.cxx
+        )
         results.append(result)
-        print(f"{result.name}: {result.status} [{result.stage or ''}] {result.first_line or ''}")
+        print(
+            f"{result.name}: {result.status} [{result.stage or ''}] {result.first_line or ''}"
+        )
         if on_ci and result.status == HARNESS_ERROR:
-            print(f"::warning title=corpus harness error::{result.name}: {result.first_line}")
+            print(
+                f"::warning title=corpus harness error::{result.name}: {result.first_line}"
+            )
         elif on_ci and result.status == FAIL:
-            print(f"::notice title=corpus link failure::{result.name}: {result.first_line}")
+            print(
+                f"::notice title=corpus link failure::{result.name}: {result.first_line}"
+            )
 
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     commit, version = reld_identity(reld)
@@ -763,12 +875,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.publish:
         args.output_dir.mkdir(parents=True, exist_ok=True)
-        (args.output_dir / "corpus.json").write_text(json.dumps(report, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+        (args.output_dir / "corpus.json").write_text(
+            json.dumps(report, indent=2, sort_keys=False) + "\n", encoding="utf-8"
+        )
         (args.output_dir / "summary.md").write_text(summary, encoding="utf-8")
 
     measured = report["totals"]["pass"] + report["totals"]["fail"]
     if measured == 0:
-        sys.stderr.write("corpus: no project measured reld; every project was a harness error\n")
+        sys.stderr.write(
+            "corpus: no project measured reld; every project was a harness error\n"
+        )
         return 2
     return 0
 

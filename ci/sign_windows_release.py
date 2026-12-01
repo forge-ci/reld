@@ -37,7 +37,6 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-
 JSIGN_VERSION = "7.6"
 JSIGN_URL = f"https://github.com/ebourg/jsign/releases/download/{JSIGN_VERSION}/jsign-{JSIGN_VERSION}.jar"
 JSIGN_SHA256 = "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5"

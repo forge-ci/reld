@@ -20,7 +20,6 @@ from ci.benchmark_stats import (  # noqa: E402
     EXPECTED_SERIES,
     check_readme_block,
     collect_metadata,
-    main as benchmark_stats_main,
     parse_benchmark_log,
     read_metadata,
     render_readme_block,
@@ -30,8 +29,11 @@ from ci.benchmark_stats import (  # noqa: E402
     series_mode,
     verify_current_outputs,
     verify_remote_freshness,
-    write_readme_block,
     write_outputs,
+    write_readme_block,
+)
+from ci.benchmark_stats import (
+    main as benchmark_stats_main,
 )
 
 SAMPLE_LOG = """
@@ -76,7 +78,10 @@ def sample_log_for_target(target: str) -> str:
         "",
         "| Configuration | " + " | ".join(series) + " |",
         "|:--------------|" + "|".join("----:" for _ in series) + "|",
-        *(f"| {scenario} | " + " | ".join("1.0000" for _ in series) + " |" for scenario in CANONICAL_SCENARIOS),
+        *(
+            f"| {scenario} | " + " | ".join("1.0000" for _ in series) + " |"
+            for scenario in CANONICAL_SCENARIOS
+        ),
         "",
         f"## Linker Startup: {target}",
         "",
@@ -143,7 +148,13 @@ def test_empty_log_yields_nothing():
 def test_write_outputs_produces_all_artifacts(tmp_path):
     r = parse_benchmark_log(SAMPLE_LOG)
     write_outputs(r, collect_metadata(r), tmp_path)
-    for name in ("benchmark-link.jpg", "latest.json", "history.jsonl", "index.html", ".nojekyll"):
+    for name in (
+        "benchmark-link.jpg",
+        "latest.json",
+        "history.jsonl",
+        "index.html",
+        ".nojekyll",
+    ):
         assert (tmp_path / name).exists(), name
 
     payload = json.loads((tmp_path / "latest.json").read_text())
@@ -151,11 +162,41 @@ def test_write_outputs_produces_all_artifacts(tmp_path):
     assert payload["benchmark_id"] == BENCHMARK_ID
     assert payload["metadata"]["benchmark"]["workload"] == "ci/e2e/link-workload"
     assert payload["startup"] == [
-        {"series": "bfd", "seconds": 0.01, "status": "measured", "mode": "reference", "engine": "bfd"},
-        {"series": "lld", "seconds": 0.008, "status": "measured", "mode": "reference", "engine": "lld"},
-        {"series": "mold", "seconds": 0.006, "status": "measured", "mode": "reference", "engine": "mold"},
-        {"series": "wild", "seconds": 0.005, "status": "measured", "mode": "reference", "engine": "wild"},
-        {"series": "reld", "seconds": 0.095, "status": "measured", "mode": "native", "engine": "reld"},
+        {
+            "series": "bfd",
+            "seconds": 0.01,
+            "status": "measured",
+            "mode": "reference",
+            "engine": "bfd",
+        },
+        {
+            "series": "lld",
+            "seconds": 0.008,
+            "status": "measured",
+            "mode": "reference",
+            "engine": "lld",
+        },
+        {
+            "series": "mold",
+            "seconds": 0.006,
+            "status": "measured",
+            "mode": "reference",
+            "engine": "mold",
+        },
+        {
+            "series": "wild",
+            "seconds": 0.005,
+            "status": "measured",
+            "mode": "reference",
+            "engine": "wild",
+        },
+        {
+            "series": "reld",
+            "seconds": 0.095,
+            "status": "measured",
+            "mode": "native",
+            "engine": "reld",
+        },
     ]
     assert len(payload["results"]) == 15
     for entry in payload["results"]:
@@ -211,7 +252,10 @@ def test_reld_engine_and_labels_make_bridge_measurements_unambiguous():
     assert series_engine("reld", "Linux", "x86_64-linux") == "reld"
     assert series_engine("reld", "Linux", "x86_64-pc-windows-msvc") == "lld-link"
     assert series_engine("reld", "Linux", "aarch64-apple-darwin") == "ld64.lld"
-    assert series_label("reld", "Linux", "aarch64-apple-darwin") == "reld (bridge/ld64.lld)"
+    assert (
+        series_label("reld", "Linux", "aarch64-apple-darwin")
+        == "reld (bridge/ld64.lld)"
+    )
     assert series_label("lld", "Linux", "x86_64-linux") == "lld"
 
 
@@ -229,7 +273,9 @@ def test_summary_includes_timings_metadata_and_publish_state(monkeypatch):
 def test_readme_block_is_generated_from_the_target_manifest(tmp_path):
     readme = tmp_path / "README.md"
     readme.write_text(
-        "before\n<!-- BENCHMARK:BEGIN -->\n" + render_readme_block() + "<!-- BENCHMARK:END -->\nafter\n",
+        "before\n<!-- BENCHMARK:BEGIN -->\n"
+        + render_readme_block()
+        + "<!-- BENCHMARK:END -->\nafter\n",
         encoding="utf-8",
     )
     assert [target for target, _ in BENCHMARK_TARGETS] == [
@@ -238,16 +284,25 @@ def test_readme_block_is_generated_from_the_target_manifest(tmp_path):
         "aarch64-apple-darwin",
     ]
     assert check_readme_block(readme)
-    readme.write_text(readme.read_text(encoding="utf-8").replace("macOS", "mac os"), encoding="utf-8")
+    readme.write_text(
+        readme.read_text(encoding="utf-8").replace("macOS", "mac os"), encoding="utf-8"
+    )
     assert not check_readme_block(readme)
     write_readme_block(readme)
     assert check_readme_block(readme)
     # Prose is generated too: an extra sentence is just as much drift as a missing panel.
-    readme.write_text(readme.read_text(encoding="utf-8").replace("current generation time", "old generation time"), encoding="utf-8")
+    readme.write_text(
+        readme.read_text(encoding="utf-8").replace(
+            "current generation time", "old generation time"
+        ),
+        encoding="utf-8",
+    )
     assert not check_readme_block(readme)
 
 
-def test_freshness_guard_rejects_wrong_source_sha_and_accepts_current_outputs(tmp_path, monkeypatch):
+def test_freshness_guard_rejects_wrong_source_sha_and_accepts_current_outputs(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("GITHUB_SHA", "current")
     for target, _ in BENCHMARK_TARGETS:
         target_report = parse_benchmark_log(sample_log_for_target(target))
@@ -258,13 +313,22 @@ def test_freshness_guard_rejects_wrong_source_sha_and_accepts_current_outputs(tm
     assert all("source SHA" in error for error in errors)
 
 
-def test_remote_freshness_accepts_injectable_current_results_and_rejects_stale_or_pending(tmp_path, monkeypatch):
+def test_remote_freshness_accepts_injectable_current_results_and_rejects_stale_or_pending(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("GITHUB_SHA", "current")
     for target, _ in BENCHMARK_TARGETS:
         series = EXPECTED_SERIES[target]
-        lines = [f"## Link Benchmark: {target}", "", "| Scenario | " + " | ".join(series) + " |"]
+        lines = [
+            f"## Link Benchmark: {target}",
+            "",
+            "| Scenario | " + " | ".join(series) + " |",
+        ]
         lines.append("|:---------|" + "|".join("---:" for _ in series) + "|")
-        lines.extend(f"| {scenario} | " + " | ".join("2.0000" for _ in series) + " |" for scenario in CANONICAL_SCENARIOS)
+        lines.extend(
+            f"| {scenario} | " + " | ".join("2.0000" for _ in series) + " |"
+            for scenario in CANONICAL_SCENARIOS
+        )
         lines.extend(
             [
                 "",
@@ -281,7 +345,9 @@ def test_remote_freshness_accepts_injectable_current_results_and_rejects_stale_o
 
     def fetch(url):
         target = url.split("/")[-2]
-        return json.loads((tmp_path / target / "latest.json").read_text(encoding="utf-8"))
+        return json.loads(
+            (tmp_path / target / "latest.json").read_text(encoding="utf-8")
+        )
 
     assert (
         verify_remote_freshness(
@@ -299,13 +365,34 @@ def test_remote_freshness_accepts_injectable_current_results_and_rejects_stale_o
     def stale_fetch(url):
         return stale if "x86_64-linux" in url else fetch(url)
 
-    assert any("old" in error for error in verify_remote_freshness("local", 60, fetch_json=stale_fetch, now=now))
+    assert any(
+        "old" in error
+        for error in verify_remote_freshness(
+            "local", 60, fetch_json=stale_fetch, now=now
+        )
+    )
     pending = fetch("https://example.invalid/stats/x86_64-linux/latest.json")
     pending["results"][0]["status"] = "pending"
-    assert any("not measured" in error for error in verify_remote_freshness("local", 60, fetch_json=lambda url: pending if "x86_64-linux" in url else fetch(url), now=now))
+    assert any(
+        "not measured" in error
+        for error in verify_remote_freshness(
+            "local",
+            60,
+            fetch_json=lambda url: pending if "x86_64-linux" in url else fetch(url),
+            now=now,
+        )
+    )
     unexpected = fetch("https://example.invalid/stats/x86_64-linux/latest.json")
     unexpected["results"][0]["configuration"] = "tiny (1 unit)"
-    assert any("unexpected configuration" in error for error in verify_remote_freshness("local", 60, fetch_json=lambda url: unexpected if "x86_64-linux" in url else fetch(url), now=now))
+    assert any(
+        "unexpected configuration" in error
+        for error in verify_remote_freshness(
+            "local",
+            60,
+            fetch_json=lambda url: unexpected if "x86_64-linux" in url else fetch(url),
+            now=now,
+        )
+    )
     wrong_sha = fetch("https://example.invalid/stats/x86_64-linux/latest.json")
     wrong_sha["metadata"]["git_sha"] = "old"
     assert any(
@@ -318,8 +405,12 @@ def test_remote_freshness_accepts_injectable_current_results_and_rejects_stale_o
             now=now,
         )
     )
-    wrong_engine = fetch("https://example.invalid/stats/x86_64-pc-windows-msvc/latest.json")
-    reld = next(result for result in wrong_engine["results"] if result["series"] == "reld")
+    wrong_engine = fetch(
+        "https://example.invalid/stats/x86_64-pc-windows-msvc/latest.json"
+    )
+    reld = next(
+        result for result in wrong_engine["results"] if result["series"] == "reld"
+    )
     reld["mode"] = "native"
     reld["engine"] = "reld"
     errors = verify_remote_freshness(
@@ -348,7 +439,9 @@ def test_history_appends_and_caps(tmp_path):
 
 def test_history_drops_incompatible_size_based_generation(tmp_path):
     history = tmp_path / "history.jsonl"
-    history.write_text('{"target":"x86_64-linux","results":[{"scenario":"large (512 units)"}]}\n')
+    history.write_text(
+        '{"target":"x86_64-linux","results":[{"scenario":"large (512 units)"}]}\n'
+    )
     report = parse_benchmark_log(SAMPLE_LOG)
 
     write_outputs(report, collect_metadata(report), tmp_path)
@@ -357,7 +450,9 @@ def test_history_drops_incompatible_size_based_generation(tmp_path):
     assert len(lines) == 1
     entry = json.loads(lines[0])
     assert entry["benchmark_id"] == BENCHMARK_ID
-    assert {result["configuration"] for result in entry["results"]} == set(CANONICAL_SCENARIOS)
+    assert {result["configuration"] for result in entry["results"]} == set(
+        CANONICAL_SCENARIOS
+    )
 
 
 def test_render_refuses_empty(tmp_path):

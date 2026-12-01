@@ -21,10 +21,24 @@ LICENSE_FILES = ("LICENSE-MIT", "LICENSE-APACHE", "NOTICE")
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True, help="Release version, e.g. 0.1.0")
-    parser.add_argument("--triple", required=True, help="Rust target triple, e.g. x86_64-unknown-linux-gnu")
+    parser.add_argument(
+        "--triple",
+        required=True,
+        help="Rust target triple, e.g. x86_64-unknown-linux-gnu",
+    )
     parser.add_argument("--binary-ext", default="", help="Executable suffix, e.g. .exe")
-    parser.add_argument("--input-dir", required=True, type=Path, help="Directory containing reld[.exe] and reld-link[.exe]")
-    parser.add_argument("--output-dir", required=True, type=Path, help="Directory to write the archive into")
+    parser.add_argument(
+        "--input-dir",
+        required=True,
+        type=Path,
+        help="Directory containing reld[.exe] and reld-link[.exe]",
+    )
+    parser.add_argument(
+        "--output-dir",
+        required=True,
+        type=Path,
+        help="Directory to write the archive into",
+    )
     parser.add_argument(
         "--extra-dir",
         type=Path,
@@ -58,7 +72,9 @@ def main() -> None:
         for src in sorted(args.extra_dir.iterdir()):
             if src.is_file():
                 if (payload_dir / src.name).exists():
-                    raise SystemExit(f"extra file {src.name} would overwrite a packaged file")
+                    raise SystemExit(
+                        f"extra file {src.name} would overwrite a packaged file"
+                    )
                 shutil.copy2(src, payload_dir / src.name)
 
     for name in LICENSE_FILES:

@@ -25,8 +25,7 @@ import struct
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
-from dataclasses import field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 GIB = 1024**3
@@ -109,7 +108,9 @@ def driver_source(chunk_count: int) -> str:
     That failure is about the C runtime's code model, not about the linker, so the gate drops the
     runtime, builds the payload with `-mcmodel=large`, and exits by syscall.
     """
-    externs = "\n".join(f"extern const unsigned char chunk{i};" for i in range(chunk_count))
+    externs = "\n".join(
+        f"extern const unsigned char chunk{i};" for i in range(chunk_count)
+    )
     terms = " + ".join(f"chunk{i}" for i in range(chunk_count))
     expected = sum((i % 251) + 1 for i in range(chunk_count))
     return (
@@ -133,8 +134,12 @@ def driver_source(chunk_count: int) -> str:
     )
 
 
-def _run(command: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+def _run(
+    command: list[str], *, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        command, cwd=cwd, capture_output=True, text=True, check=False
+    )
     if result.returncode != 0:
         raise ScaleGateError(
             f"`{' '.join(command[:3])} …` exited {result.returncode}\n{result.stdout}\n{result.stderr}"
@@ -142,7 +147,9 @@ def _run(command: list[str], *, cwd: Path | None = None) -> subprocess.Completed
     return result
 
 
-def build_inputs(workdir: Path, chunk_count: int, chunk_bytes: int, cc: str) -> list[Path]:
+def build_inputs(
+    workdir: Path, chunk_count: int, chunk_bytes: int, cc: str
+) -> list[Path]:
     objects: list[Path] = []
     for index in range(chunk_count):
         source = workdir / f"chunk{index}.s"
@@ -156,11 +163,24 @@ def build_inputs(workdir: Path, chunk_count: int, chunk_bytes: int, cc: str) -> 
     driver = workdir / "driver.c"
     driver_obj = workdir / "driver.o"
     driver.write_text(driver_source(chunk_count), encoding="utf-8")
-    _run([cc, "-c", "-mcmodel=large", "-ffreestanding", "-fno-builtin", "-o", str(driver_obj), str(driver)])
+    _run(
+        [
+            cc,
+            "-c",
+            "-mcmodel=large",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-o",
+            str(driver_obj),
+            str(driver),
+        ]
+    )
     return [driver_obj, *objects]
 
 
-def run_measured(command: list[str], workdir: Path) -> tuple[subprocess.CompletedProcess[str], float, int]:
+def run_measured(
+    command: list[str], workdir: Path
+) -> tuple[subprocess.CompletedProcess[str], float, int]:
     """Run a command and return its result, wall seconds, and *its own* peak RSS.
 
     `getrusage(RUSAGE_CHILDREN)` would not do: it is a high-water mark across every child this
@@ -212,9 +232,13 @@ def link(reld: Path, cc: str, objects: list[Path], output: Path) -> tuple[float,
 
     combined = f"{result.stdout}\n{result.stderr}"
     if "panicked at" in combined or "RUST_BACKTRACE" in combined:
-        raise ScaleGateError(f"reld panicked while linking a {MINIMUM_OUTPUT_BYTES // GIB} GiB output:\n{combined}")
+        raise ScaleGateError(
+            f"reld panicked while linking a {MINIMUM_OUTPUT_BYTES // GIB} GiB output:\n{combined}"
+        )
     if result.returncode != 0:
-        raise ScaleGateError(f"link failed with status {result.returncode}:\n{combined}")
+        raise ScaleGateError(
+            f"link failed with status {result.returncode}:\n{combined}"
+        )
     if not output.exists():
         raise ScaleGateError("link reported success but wrote no output")
 
@@ -245,10 +269,14 @@ def validate_elf(path: Path) -> ElfSummary:
         if header[4] != 2:
             raise ScaleGateError(f"{path} is not ELFCLASS64")
         if header[5] != 1:
-            raise ScaleGateError(f"{path} is not little-endian; this gate is x86_64/aarch64 only")
+            raise ScaleGateError(
+                f"{path} is not little-endian; this gate is x86_64/aarch64 only"
+            )
 
         e_phoff, e_shoff = struct.unpack_from("<QQ", header, 32)
-        e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from("<HHHH", header, 54)
+        e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from(
+            "<HHHH", header, 54
+        )
 
         if e_shnum and e_shoff + e_shnum * e_shentsize > file_bytes:
             raise ScaleGateError(
@@ -279,7 +307,9 @@ def validate_elf(path: Path) -> ElfSummary:
             handle.seek(e_phoff + index * e_phentsize)
             entry = handle.read(e_phentsize)
             p_type = struct.unpack_from("<I", entry, 0)[0]
-            p_offset, _p_vaddr, _p_paddr, p_filesz, p_memsz = struct.unpack_from("<QQQQQ", entry, 8)
+            p_offset, _p_vaddr, _p_paddr, p_filesz, p_memsz = struct.unpack_from(
+                "<QQQQQ", entry, 8
+            )
             if p_type == 1 and p_filesz > p_memsz:  # PT_LOAD
                 raise ScaleGateError(
                     f"segment {index} has p_filesz {p_filesz} greater than p_memsz {p_memsz}: overflowed field"
@@ -310,7 +340,9 @@ def execute(output: Path) -> None:
 
 
 def reld_commit(reld: Path) -> str:
-    result = subprocess.run([str(reld), "--version"], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [str(reld), "--version"], capture_output=True, text=True, check=False
+    )
     return result.stdout.strip() if result.returncode == 0 else "unknown"
 
 
@@ -337,7 +369,9 @@ def run_gate(
     )
 
     objects = build_inputs(workdir, chunk_count, chunk_bytes, cc)
-    metrics.link_wall_seconds, metrics.link_peak_rss_bytes = link(reld, cc, objects, output)
+    metrics.link_wall_seconds, metrics.link_peak_rss_bytes = link(
+        reld, cc, objects, output
+    )
 
     # The inputs are gigabytes and nothing else needs them; the runner's disk does.
     for obj in objects:

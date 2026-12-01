@@ -14,7 +14,11 @@ def test_baseline_builder_uses_isolated_exact_sha_worktree(tmp_path: Path, monke
             Path(command[-2]).mkdir(parents=True)
         if "--target-dir" in command:
             target_dir = Path(command[command.index("--target-dir") + 1])
-            binary = target_dir / "release" / ("reld.exe" if baseline_module.os.name == "nt" else "reld")
+            binary = (
+                target_dir
+                / "release"
+                / ("reld.exe" if baseline_module.os.name == "nt" else "reld")
+            )
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"baseline-binary")
 
@@ -26,7 +30,14 @@ def test_baseline_builder_uses_isolated_exact_sha_worktree(tmp_path: Path, monke
     baseline_module.build_baseline(output, cargo="cargo")
 
     assert output.read_bytes() == b"baseline-binary"
-    assert commands[0] == ["git", "fetch", "--no-tags", "--depth=1", "origin", ISSUE_74_BASELINE_SHA]
+    assert commands[0] == [
+        "git",
+        "fetch",
+        "--no-tags",
+        "--depth=1",
+        "origin",
+        ISSUE_74_BASELINE_SHA,
+    ]
     assert commands[1][-1] == ISSUE_74_BASELINE_SHA
     assert "--locked" in commands[2]
     assert "--release" in commands[2]

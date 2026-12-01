@@ -99,7 +99,10 @@ def test_entry_rejects_unknown_configuration(tmp_path: Path) -> None:
     pack_dir(_make_corpus(tmp_path), archive)
     with pytest.raises(SystemExit):
         entry_from_archive(
-            platform="x", configuration="bogus", archive=archive, archive_path="x/c.tar.gz"
+            platform="x",
+            configuration="bogus",
+            archive=archive,
+            archive_path="x/c.tar.gz",
         )
 
 
@@ -127,7 +130,9 @@ def test_configurations_cover_quick_and_lto() -> None:
 
 
 def test_validate_manifest_good_and_bad() -> None:
-    good = build_manifest([_entry("linux", "quick")], generated_at="t", corpus_version="v1")
+    good = build_manifest(
+        [_entry("linux", "quick")], generated_at="t", corpus_version="v1"
+    )
     validate_manifest(good)  # no raise
 
     bad_ver = dict(good)
@@ -135,7 +140,9 @@ def test_validate_manifest_good_and_bad() -> None:
     with pytest.raises(SystemExit):
         validate_manifest(bad_ver)
 
-    bad_digest = build_manifest([_entry("linux", "thin-lto")], generated_at="t", corpus_version="v1")
+    bad_digest = build_manifest(
+        [_entry("linux", "thin-lto")], generated_at="t", corpus_version="v1"
+    )
     bad_digest["assets"][0]["sha256"] = "short"
     with pytest.raises(SystemExit):
         validate_manifest(bad_digest)
@@ -156,7 +163,9 @@ def test_write_load_roundtrip(tmp_path: Path) -> None:
 
 
 def test_resolve_entry() -> None:
-    manifest = build_manifest([_entry("linux", "quick")], generated_at="t", corpus_version="v1")
+    manifest = build_manifest(
+        [_entry("linux", "quick")], generated_at="t", corpus_version="v1"
+    )
     assert resolve_entry(manifest, "linux", "quick") is not None
     assert resolve_entry(manifest, "linux", "thin-lto") is None
 
@@ -169,7 +178,9 @@ def test_fetch_red_then_green(tmp_path: Path) -> None:
     # RED — manifest has no matching asset yet.
     empty = build_manifest([], generated_at="t", corpus_version="v1")
     with pytest.raises(SystemExit):
-        fetch_and_extract(empty, "x86_64-linux", "quick", base=str(base), dest=tmp_path / "d0")
+        fetch_and_extract(
+            empty, "x86_64-linux", "quick", base=str(base), dest=tmp_path / "d0"
+        )
 
     # Publish: pack the corpus into the assets tree, build the manifest.
     corpus = _make_corpus(tmp_path)
@@ -185,7 +196,9 @@ def test_fetch_red_then_green(tmp_path: Path) -> None:
     manifest = build_manifest([entry], generated_at="t", corpus_version="v1")
 
     # GREEN — fetch resolves, verifies sha256, extracts, and yields the recipe.
-    out = fetch_and_extract(manifest, "x86_64-linux", "quick", base=str(base), dest=tmp_path / "d1")
+    out = fetch_and_extract(
+        manifest, "x86_64-linux", "quick", base=str(base), dest=tmp_path / "d1"
+    )
     assert (out / "corpus.json").is_file()
     assert (out / "objs" / "a.o").read_bytes() == b"\x7fELF-a"
 
@@ -196,10 +209,15 @@ def test_fetch_detects_tampering(tmp_path: Path) -> None:
     archive = base / archive_path
     pack_dir(_make_corpus(tmp_path), archive)
     entry = entry_from_archive(
-        platform="x86_64-linux", configuration="quick", archive=archive, archive_path=archive_path
+        platform="x86_64-linux",
+        configuration="quick",
+        archive=archive,
+        archive_path=archive_path,
     )
     manifest = build_manifest([entry], generated_at="t", corpus_version="v1")
     # Corrupt the published archive after the manifest recorded its digest.
     archive.write_bytes(archive.read_bytes() + b"tampered")
     with pytest.raises(SystemExit):
-        fetch_and_extract(manifest, "x86_64-linux", "quick", base=str(base), dest=tmp_path / "d")
+        fetch_and_extract(
+            manifest, "x86_64-linux", "quick", base=str(base), dest=tmp_path / "d"
+        )

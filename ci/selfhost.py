@@ -66,7 +66,9 @@ def section_range(path: Path, name: bytes) -> tuple[int, int] | None:
     return None
 
 
-def differs_outside(first: Path, second: Path, exempt: tuple[int, int] | None) -> list[int]:
+def differs_outside(
+    first: Path, second: Path, exempt: tuple[int, int] | None
+) -> list[int]:
     """Offsets at which two binaries differ, ignoring one exempt range.
 
     Returns offsets rather than a bool so a failure can say where the divergence is instead of
@@ -79,7 +81,11 @@ def differs_outside(first: Path, second: Path, exempt: tuple[int, int] | None) -
             f"generations differ in size: {first} is {len(left)} bytes, {second} is {len(right)}"
         )
     start, stop = exempt if exempt else (-1, -1)
-    return [offset for offset in range(len(left)) if left[offset] != right[offset] and not start <= offset < stop]
+    return [
+        offset
+        for offset in range(len(left))
+        if left[offset] != right[offset] and not start <= offset < stop
+    ]
 
 
 def build(linker: Path | None, target_dir: Path, *, cargo: str = "cargo") -> Path:
@@ -106,7 +112,9 @@ def build(linker: Path | None, target_dir: Path, *, cargo: str = "cargo") -> Pat
 
 
 def check_runs(binary: Path) -> str:
-    result = subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [str(binary), "--version"], capture_output=True, text=True, check=False
+    )
     if result.returncode != 0 or "Reld" not in result.stdout:
         raise SelfHostError(
             f"{binary} does not run: exit {result.returncode}\n{result.stdout}\n{result.stderr}"
@@ -127,13 +135,21 @@ def link_and_run_a_program(linker: Path, workdir: Path, *, cc: str = "clang") ->
         check=False,
     )
     if result.returncode != 0:
-        raise SelfHostError(f"the self-hosted reld failed to link a program:\n{result.stderr}")
+        raise SelfHostError(
+            f"the self-hosted reld failed to link a program:\n{result.stderr}"
+        )
     if subprocess.run([str(binary)], check=False).returncode != 42:
-        raise SelfHostError("a program linked by the self-hosted reld did not run correctly")
+        raise SelfHostError(
+            "a program linked by the self-hosted reld did not run correctly"
+        )
 
 
-def run_gate(root: Path, *, cargo: str = "cargo", cc: str = "clang") -> list[Generation]:
-    generations = [Generation(0, build(None, root / "gen0", cargo=cargo), "the host toolchain")]
+def run_gate(
+    root: Path, *, cargo: str = "cargo", cc: str = "clang"
+) -> list[Generation]:
+    generations = [
+        Generation(0, build(None, root / "gen0", cargo=cargo), "the host toolchain")
+    ]
     for index in (1, 2):
         previous = generations[-1]
         binary = build(previous.binary, root / f"gen{index}", cargo=cargo)
@@ -141,7 +157,9 @@ def run_gate(root: Path, *, cargo: str = "cargo", cc: str = "clang") -> list[Gen
 
     for generation in generations:
         version = check_runs(generation.binary)
-        print(f"generation {generation.index}: linked by {generation.linked_by} -> {version}")
+        print(
+            f"generation {generation.index}: linked by {generation.linked_by} -> {version}"
+        )
 
     first, second = generations[1].binary, generations[2].binary
     exempt = section_range(first, IDENTITY_SECTION)
@@ -166,7 +184,12 @@ def run_gate(root: Path, *, cargo: str = "cargo", cc: str = "clang") -> list[Gen
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("target/selfhost"), help="where to build the generations")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path("target/selfhost"),
+        help="where to build the generations",
+    )
     parser.add_argument("--cargo", default=os.environ.get("CARGO_COMMAND", "cargo"))
     parser.add_argument("--cc", default="clang")
     args = parser.parse_args(argv)

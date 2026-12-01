@@ -197,7 +197,9 @@ def parse_benchmark_log(text: str) -> Report:
         if line.startswith(STARTUP_HEADING_PREFIX):
             startup_label = line[len(STARTUP_HEADING_PREFIX) :].strip()
             if report.label and startup_label != report.label:
-                raise ValueError(f"startup target {startup_label!r} does not match {report.label!r}")
+                raise ValueError(
+                    f"startup target {startup_label!r} does not match {report.label!r}"
+                )
             report.label = report.label or startup_label
             table_kind = "startup"
             header = []
@@ -231,8 +233,12 @@ def parse_benchmark_log(text: str) -> Report:
                 report.startup_seconds[scenario] = value
             continue
         for idx, series in enumerate(report.series, start=1):
-            value, pending = _classify(cells[idx]) if idx < len(cells) else (None, False)
-            report.rows.append(Row(scenario=scenario, series=series, seconds=value, pending=pending))
+            value, pending = (
+                _classify(cells[idx]) if idx < len(cells) else (None, False)
+            )
+            report.rows.append(
+                Row(scenario=scenario, series=series, seconds=value, pending=pending)
+            )
 
     return report
 
@@ -308,7 +314,9 @@ def collect_metadata(report: Report) -> dict[str, Any]:
         "repository": repo,
         "git_sha": os.environ.get("GITHUB_SHA", ""),
         "git_ref": os.environ.get("GITHUB_REF", ""),
-        "run_url": f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else None,
+        "run_url": f"https://github.com/{repo}/actions/runs/{run_id}"
+        if run_id
+        else None,
         "target": report.label,
         "benchmark": {
             "id": BENCHMARK_ID,
@@ -338,11 +346,15 @@ def read_metadata(path: Path, report: Report) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("metadata root is not an object")
     if payload.get("target") != report.label:
-        raise ValueError(f"metadata target {payload.get('target')!r} does not match {report.label!r}")
+        raise ValueError(
+            f"metadata target {payload.get('target')!r} does not match {report.label!r}"
+        )
     return payload
 
 
-def render_summary(report: Report, meta: dict[str, Any], publish_outcome: str = "rendered") -> str:
+def render_summary(
+    report: Report, meta: dict[str, Any], publish_outcome: str = "rendered"
+) -> str:
     """Render the concise, per-target Actions/log report required to diagnose publication.
 
     It intentionally derives statuses from every scenario, not only a series-level success: an
@@ -374,7 +386,9 @@ def render_summary(report: Report, meta: dict[str, Any], publish_outcome: str = 
                 cells.append(f"{row.scenario}: {row.seconds:.4f}")
             else:
                 cells.append(f"{row.scenario}: {'pending' if row.pending else 'n/a'}")
-        lines.append(f"| {series} | {series_mode(series, runner_os, target)} | {series_engine(series, runner_os, target)} | {report.series_status(series)} | {' ; '.join(cells) or 'n/a'} |")
+        lines.append(
+            f"| {series} | {series_mode(series, runner_os, target)} | {series_engine(series, runner_os, target)} | {report.series_status(series)} | {' ; '.join(cells) or 'n/a'} |"
+        )
     lines.extend(
         [
             "",
@@ -382,7 +396,10 @@ def render_summary(report: Report, meta: dict[str, Any], publish_outcome: str = 
             "",
             "| Series | Startup (seconds) |",
             "|:-------|------------------:|",
-            *(f"| {series} | {report.startup_seconds.get(series, float('nan')):.4f} |" for series in report.series),
+            *(
+                f"| {series} | {report.startup_seconds.get(series, float('nan')):.4f} |"
+                for series in report.series
+            ),
         ]
     )
     return "\n".join(lines) + "\n"
@@ -453,7 +470,9 @@ h2{{font-size:1.1rem;margin:0 0 .5rem}}
 """
 
 
-def write_combined_index(root: Path, generated_at: str | None = None, repository: str = "zackees/reld") -> Path:
+def write_combined_index(
+    root: Path, generated_at: str | None = None, repository: str = "zackees/reld"
+) -> Path:
     """Write the combined page at the root of the per-target directories."""
     stamp = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     root.mkdir(parents=True, exist_ok=True)
@@ -479,13 +498,19 @@ def write_readme_block(path: Path) -> None:
     begin = "<!-- BENCHMARK:BEGIN -->"
     end = "<!-- BENCHMARK:END -->"
     if text.count(begin) != 1 or text.count(end) != 1:
-        raise ValueError("README must contain exactly one BENCHMARK:BEGIN and BENCHMARK:END marker")
+        raise ValueError(
+            "README must contain exactly one BENCHMARK:BEGIN and BENCHMARK:END marker"
+        )
     before, remainder = text.split(begin, 1)
     _, after = remainder.split(end, 1)
-    path.write_text(f"{before}{begin}\n{render_readme_block()}{end}{after}", encoding="utf-8")
+    path.write_text(
+        f"{before}{begin}\n{render_readme_block()}{end}{after}", encoding="utf-8"
+    )
 
 
-def validate_startup_and_significance(payload: dict[str, Any], target: str) -> list[str]:
+def validate_startup_and_significance(
+    payload: dict[str, Any], target: str
+) -> list[str]:
     """Validate startup coverage and recompute the public significance invariant."""
     errors: list[str] = []
     startup = payload.get("startup")
@@ -506,26 +531,44 @@ def validate_startup_and_significance(payload: dict[str, Any], target: str) -> l
             errors.append(f"{target}: {series} startup is missing")
             continue
         seconds = entry.get("seconds")
-        if entry.get("status") != "measured" or not isinstance(seconds, (int, float)) or seconds <= 0:
+        if (
+            entry.get("status") != "measured"
+            or not isinstance(seconds, (int, float))
+            or seconds <= 0
+        ):
             errors.append(f"{target}: {series} startup is not measured")
         expected_mode = series_mode(series, "", target)
         expected_engine = series_engine(series, "", target)
         if entry.get("mode") != expected_mode:
-            errors.append(f"{target}: {series} startup mode {entry.get('mode')!r} != {expected_mode!r}")
+            errors.append(
+                f"{target}: {series} startup mode {entry.get('mode')!r} != {expected_mode!r}"
+            )
         if entry.get("engine") != expected_engine:
-            errors.append(f"{target}: {series} startup engine {entry.get('engine')!r} != {expected_engine!r}")
+            errors.append(
+                f"{target}: {series} startup engine {entry.get('engine')!r} != {expected_engine!r}"
+            )
     unexpected = sorted(set(cells) - set(EXPECTED_SERIES[target]))
     if unexpected:
         errors.append(f"{target}: unexpected startup series: {', '.join(unexpected)}")
 
-    numeric_startups = [entry.get("seconds") for entry in cells.values() if isinstance(entry.get("seconds"), (int, float))]
+    numeric_startups = [
+        entry.get("seconds")
+        for entry in cells.values()
+        if isinstance(entry.get("seconds"), (int, float))
+    ]
     results = payload.get("results")
     if numeric_startups and isinstance(results, list):
         largest = max(numeric_startups)
         reference = REFERENCE_SERIES[target]
         for scenario in CANONICAL_SCENARIOS:
             reference_cell = next(
-                (entry for entry in results if isinstance(entry, dict) and entry.get("configuration") == scenario and entry.get("series") == reference),
+                (
+                    entry
+                    for entry in results
+                    if isinstance(entry, dict)
+                    and entry.get("configuration") == scenario
+                    and entry.get("series") == reference
+                ),
                 None,
             )
             seconds = reference_cell.get("seconds") if reference_cell else None
@@ -533,11 +576,15 @@ def validate_startup_and_significance(payload: dict[str, Any], target: str) -> l
                 continue
             fraction = largest / seconds
             if fraction > MAX_STARTUP_FRACTION:
-                errors.append(f"{target}: {scenario} is startup-dominated ({fraction:.1%}; limit {MAX_STARTUP_FRACTION:.0%})")
+                errors.append(
+                    f"{target}: {scenario} is startup-dominated ({fraction:.1%}; limit {MAX_STARTUP_FRACTION:.0%})"
+                )
     return errors
 
 
-def verify_current_outputs(out_root: Path, expected_sha: str, max_age_seconds: int) -> list[str]:
+def verify_current_outputs(
+    out_root: Path, expected_sha: str, max_age_seconds: int
+) -> list[str]:
     """Validate local generated artifacts before they are force-published.
 
     A successful force-push of this tree therefore cannot publish a chart from a different source
@@ -558,24 +605,36 @@ def verify_current_outputs(out_root: Path, expected_sha: str, max_age_seconds: i
             errors.append(f"{target}: invalid latest.json metadata ({error})")
             continue
         if payload.get("schema_version") != SCHEMA_VERSION:
-            errors.append(f"{target}: schema version {payload.get('schema_version')!r} != {SCHEMA_VERSION}")
+            errors.append(
+                f"{target}: schema version {payload.get('schema_version')!r} != {SCHEMA_VERSION}"
+            )
         if payload.get("benchmark_id") != BENCHMARK_ID:
-            errors.append(f"{target}: benchmark id {payload.get('benchmark_id')!r} != {BENCHMARK_ID!r}")
+            errors.append(
+                f"{target}: benchmark id {payload.get('benchmark_id')!r} != {BENCHMARK_ID!r}"
+            )
         if meta.get("target") != target:
             errors.append(f"{target}: metadata target is {meta.get('target')!r}")
         if expected_sha and meta.get("git_sha") != expected_sha:
-            errors.append(f"{target}: source SHA {meta.get('git_sha')!r} != {expected_sha!r}")
+            errors.append(
+                f"{target}: source SHA {meta.get('git_sha')!r} != {expected_sha!r}"
+            )
         errors.extend(validate_startup_and_significance(payload, target))
         age = now - calendar.timegm(stamp)
         if age < -300 or age > max_age_seconds:
-            errors.append(f"{target}: generated timestamp is {age:.0f}s old (limit {max_age_seconds}s)")
+            errors.append(
+                f"{target}: generated timestamp is {age:.0f}s old (limit {max_age_seconds}s)"
+            )
     return errors
 
 
 def _parse_timestamp(value: object) -> float:
     if not isinstance(value, str):
         raise ValueError("generated_at is absent or not a string")
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    return (
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
@@ -608,19 +667,27 @@ def verify_remote_freshness(
         try:
             payload = fetch_json(url)
             if payload.get("schema_version") != SCHEMA_VERSION:
-                errors.append(f"{target}: schema version {payload.get('schema_version')!r} != {SCHEMA_VERSION}")
+                errors.append(
+                    f"{target}: schema version {payload.get('schema_version')!r} != {SCHEMA_VERSION}"
+                )
             if payload.get("benchmark_id") != BENCHMARK_ID:
-                errors.append(f"{target}: benchmark id {payload.get('benchmark_id')!r} != {BENCHMARK_ID!r}")
+                errors.append(
+                    f"{target}: benchmark id {payload.get('benchmark_id')!r} != {BENCHMARK_ID!r}"
+                )
             meta = payload["metadata"]
             if not isinstance(meta, dict):
                 raise ValueError("metadata is not an object")
             age = checked_at - _parse_timestamp(meta.get("generated_at"))
             if age < -300 or age > max_age_seconds:
-                errors.append(f"{target}: latest.json is {age:.0f}s old (limit {max_age_seconds}s)")
+                errors.append(
+                    f"{target}: latest.json is {age:.0f}s old (limit {max_age_seconds}s)"
+                )
             if meta.get("target") != target:
                 errors.append(f"{target}: metadata target is {meta.get('target')!r}")
             if expected_sha and meta.get("git_sha") != expected_sha:
-                errors.append(f"{target}: source SHA {meta.get('git_sha')!r} != {expected_sha!r}")
+                errors.append(
+                    f"{target}: source SHA {meta.get('git_sha')!r} != {expected_sha!r}"
+                )
             errors.extend(validate_startup_and_significance(payload, target))
             results = payload.get("results")
             if not isinstance(results, list):
@@ -636,27 +703,39 @@ def verify_remote_freshness(
                     str(result.get("series", "")),
                 )
                 if key in cells:
-                    errors.append(f"{target}: duplicate result for {key[0]!r}/{key[1]!r}")
+                    errors.append(
+                        f"{target}: duplicate result for {key[0]!r}/{key[1]!r}"
+                    )
                 cells[key] = result
             actual_scenarios = {scenario for scenario, _ in cells}
             unexpected = sorted(actual_scenarios - set(CANONICAL_SCENARIOS))
             if unexpected:
-                errors.append(f"{target}: unexpected configuration(s): {', '.join(unexpected)}")
+                errors.append(
+                    f"{target}: unexpected configuration(s): {', '.join(unexpected)}"
+                )
             for series in EXPECTED_SERIES[target]:
                 for scenario in CANONICAL_SCENARIOS:
                     cell = cells.get((scenario, series))
                     if cell is None:
                         errors.append(f"{target}: {series} missing {scenario}")
-                    elif cell.get("status") != "measured" or cell.get("seconds") is None:
+                    elif (
+                        cell.get("status") != "measured" or cell.get("seconds") is None
+                    ):
                         errors.append(f"{target}: {series} {scenario} is not measured")
                     else:
                         expected_mode = series_mode(series, "", target)
                         expected_engine = series_engine(series, "", target)
                         if cell.get("mode") != expected_mode:
-                            errors.append(f"{target}: {series} {scenario} mode {cell.get('mode')!r} != {expected_mode!r}")
+                            errors.append(
+                                f"{target}: {series} {scenario} mode {cell.get('mode')!r} != {expected_mode!r}"
+                            )
                         if cell.get("engine") != expected_engine:
-                            errors.append(f"{target}: {series} {scenario} engine {cell.get('engine')!r} != {expected_engine!r}")
-        except Exception as error:  # malformed/unreachable remote artifacts are freshness failures
+                            errors.append(
+                                f"{target}: {series} {scenario} engine {cell.get('engine')!r} != {expected_engine!r}"
+                            )
+        except (
+            Exception
+        ) as error:  # malformed/unreachable remote artifacts are freshness failures
             errors.append(f"{target}: cannot validate {url}: {error}")
     return errors
 
@@ -735,15 +814,30 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
                 edge = PENDING if pending else NA
                 label = "pending" if pending else "n/a"
                 d.rectangle(
-                    [bar_x * SCALE, (y + 4) * SCALE, (bar_x + 60) * SCALE, (y + 18) * SCALE],
+                    [
+                        bar_x * SCALE,
+                        (y + 4) * SCALE,
+                        (bar_x + 60) * SCALE,
+                        (y + 18) * SCALE,
+                    ],
                     outline=edge,
                     width=SCALE,
                 )
-                d.text(((bar_x + 70) * SCALE, (y + 5) * SCALE), label, font=f_meta, fill=edge)
+                d.text(
+                    ((bar_x + 70) * SCALE, (y + 5) * SCALE),
+                    label,
+                    font=f_meta,
+                    fill=edge,
+                )
             else:
                 w = max(2, int(bar_max * (v / peak))) if peak > 0 else 2
                 d.rectangle(
-                    [bar_x * SCALE, (y + 4) * SCALE, (bar_x + w) * SCALE, (y + 18) * SCALE],
+                    [
+                        bar_x * SCALE,
+                        (y + 4) * SCALE,
+                        (bar_x + w) * SCALE,
+                        (y + 18) * SCALE,
+                    ],
                     fill=color,
                 )
                 d.text(
@@ -754,12 +848,29 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
                 )
             y += row_h
 
-        d.line([(20 * SCALE, y * SCALE), ((WIDTH - 20) * SCALE, y * SCALE)], fill=GRID, width=SCALE)
+        d.line(
+            [(20 * SCALE, y * SCALE), ((WIDTH - 20) * SCALE, y * SCALE)],
+            fill=GRID,
+            width=SCALE,
+        )
         y += 8
 
-    startup_text = "  |  ".join(f"{series_label(series, meta['runner']['os'], meta.get('target', ''))}: {seconds:.4f}s" for series, seconds in report.startup_seconds.items())
-    d.text((20 * SCALE, (y + 6) * SCALE), "fixed linker startup (not subtracted)", font=f_meta, fill=FG)
-    d.text((20 * SCALE, (y + 25) * SCALE), startup_text or "startup data missing", font=f_meta, fill=MUTED)
+    startup_text = "  |  ".join(
+        f"{series_label(series, meta['runner']['os'], meta.get('target', ''))}: {seconds:.4f}s"
+        for series, seconds in report.startup_seconds.items()
+    )
+    d.text(
+        (20 * SCALE, (y + 6) * SCALE),
+        "fixed linker startup (not subtracted)",
+        font=f_meta,
+        fill=FG,
+    )
+    d.text(
+        (20 * SCALE, (y + 25) * SCALE),
+        startup_text or "startup data missing",
+        font=f_meta,
+        fill=MUTED,
+    )
 
     d.text(
         (20 * SCALE, (height - 24) * SCALE),
@@ -775,7 +886,9 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
 def render_html(report: Report, meta: dict[str, Any]) -> str:
     runner_os = meta.get("runner", {}).get("os", "")
     target = meta.get("target", "")
-    head = "".join(f"<th>{series_label(s, runner_os, target)}</th>" for s in report.series)
+    head = "".join(
+        f"<th>{series_label(s, runner_os, target)}</th>" for s in report.series
+    )
     body = ""
     for sc in report.scenarios():
         cells = ""
@@ -788,7 +901,10 @@ def render_html(report: Report, meta: dict[str, Any]) -> str:
             else:
                 cells += '<td class="na">n/a</td>'
         body += f"<tr><td>{sc}</td>{cells}</tr>"
-    startup_body = "".join(f"<tr><td>{series_label(series, runner_os, target)}</td><td>{seconds:.4f}s</td></tr>" for series, seconds in report.startup_seconds.items())
+    startup_body = "".join(
+        f"<tr><td>{series_label(series, runner_os, target)}</td><td>{seconds:.4f}s</td></tr>"
+        for series, seconds in report.startup_seconds.items()
+    )
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>reld benchmarks</title>
 <style>
@@ -845,17 +961,24 @@ def write_outputs(report: Report, meta: dict[str, Any], out_dir: Path) -> None:
             for series, seconds in report.startup_seconds.items()
         ],
     }
-    (out_dir / "latest.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (out_dir / "latest.json").write_text(
+        json.dumps(payload, indent=2), encoding="utf-8"
+    )
 
     history = out_dir / "history.jsonl"
-    old_lines = history.read_text(encoding="utf-8").splitlines() if history.exists() else []
+    old_lines = (
+        history.read_text(encoding="utf-8").splitlines() if history.exists() else []
+    )
     prior = []
     for line in old_lines:
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if entry.get("schema_version") == SCHEMA_VERSION and entry.get("benchmark_id") == BENCHMARK_ID:
+        if (
+            entry.get("schema_version") == SCHEMA_VERSION
+            and entry.get("benchmark_id") == BENCHMARK_ID
+        ):
             prior.append(line)
     prior.append(
         json.dumps(
@@ -898,7 +1021,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--publish-outcome",
-        default=os.environ.get("RELD_BENCHMARK_PUBLISH_OUTCOME", "rendered; publication pending"),
+        default=os.environ.get(
+            "RELD_BENCHMARK_PUBLISH_OUTCOME", "rendered; publication pending"
+        ),
         help="outcome shown in the log/Actions summary report",
     )
     p.add_argument(
@@ -955,7 +1080,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.check_readme:
         if not check_readme_block(args.check_readme):
-            sys.stderr.write(f"{args.check_readme}: BENCHMARK block drifted from ci.benchmark_stats manifest\n")
+            sys.stderr.write(
+                f"{args.check_readme}: BENCHMARK block drifted from ci.benchmark_stats manifest\n"
+            )
             return 1
         print(f"{args.check_readme}: generated BENCHMARK block matches target manifest")
         return 0
@@ -968,16 +1095,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.write_readme}: wrote canonical generated BENCHMARK block")
         return 0
     if args.write_combined_index:
-        path = write_combined_index(args.write_combined_index, repository=os.environ.get("GITHUB_REPOSITORY", "zackees/reld"))
+        path = write_combined_index(
+            args.write_combined_index,
+            repository=os.environ.get("GITHUB_REPOSITORY", "zackees/reld"),
+        )
         print(f"{path}: wrote combined benchmark index")
         return 0
     if args.verify_current_outputs:
-        errors = verify_current_outputs(args.verify_current_outputs, args.expected_sha, args.max_age_seconds)
+        errors = verify_current_outputs(
+            args.verify_current_outputs, args.expected_sha, args.max_age_seconds
+        )
         if errors:
             sys.stderr.write("benchmark artifact freshness check failed:\n")
             sys.stderr.write("\n".join(f"- {error}" for error in errors) + "\n")
             return 1
-        print(f"benchmark artifacts are current for {args.expected_sha or 'local/unset SHA'} (max age {args.max_age_seconds}s)")
+        print(
+            f"benchmark artifacts are current for {args.expected_sha or 'local/unset SHA'} (max age {args.max_age_seconds}s)"
+        )
         return 0
     if args.check_remote_freshness:
         errors = verify_remote_freshness(
@@ -995,7 +1129,9 @@ def main(argv: list[str] | None = None) -> int:
             f"| status | {'current' if not errors else 'stale or incomplete'} |",
         ]
         if errors:
-            lines.extend(["", "**Freshness check failed:**", *[f"- {error}" for error in errors]])
+            lines.extend(
+                ["", "**Freshness check failed:**", *[f"- {error}" for error in errors]]
+            )
         summary = "\n".join(lines) + "\n"
         print(summary)
         if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -1021,7 +1157,11 @@ def main(argv: list[str] | None = None) -> int:
 
     report = parse_benchmark_log(text)
     try:
-        meta = read_metadata(args.metadata_path, report) if args.metadata_path else collect_metadata(report)
+        meta = (
+            read_metadata(args.metadata_path, report)
+            if args.metadata_path
+            else collect_metadata(report)
+        )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         sys.stderr.write(f"invalid benchmark metadata: {error}\n")
         return 1

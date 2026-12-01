@@ -26,7 +26,9 @@ def _lock(entries: dict[str, dict[str, object]]) -> dict[str, object]:
     return {"schema_version": 1, "comparators": entries}
 
 
-def _entry(*, archive: bytes = b"archive", binary: bytes = b"binary") -> dict[str, object]:
+def _entry(
+    *, archive: bytes = b"archive", binary: bytes = b"binary"
+) -> dict[str, object]:
     return {
         "url": "https://example.invalid/releases/download/v1/tool.tar.gz",
         "archive_sha256": _sha(archive),
@@ -104,7 +106,10 @@ def test_comparator_lock_requires_all_fixed_contenders_and_immutable_fields() ->
 
     floating = _lock(entries)
     floating["comparators"] = dict(entries)
-    floating["comparators"]["bfd"] = {**_entry(), "url": "https://example.invalid/latest/tool.tar.gz"}
+    floating["comparators"]["bfd"] = {
+        **_entry(),
+        "url": "https://example.invalid/latest/tool.tar.gz",
+    }
     with pytest.raises(competition.CompetitionError, match="immutable release URL"):
         competition.validate_comparator_lock(floating)
 
@@ -112,11 +117,24 @@ def test_comparator_lock_requires_all_fixed_contenders_and_immutable_fields() ->
     with pytest.raises(competition.CompetitionError, match="must contain exactly"):
         competition.validate_comparator_lock(missing)
 
-    placeholders = _lock({name: {**_entry(), "archive_sha256": "0" * 64} for name in competition.EXTERNAL_CONTENDERS})
+    placeholders = _lock(
+        {
+            name: {**_entry(), "archive_sha256": "0" * 64}
+            for name in competition.EXTERNAL_CONTENDERS
+        }
+    )
     with pytest.raises(competition.CompetitionError, match="unpublished placeholder"):
         competition.validate_comparator_lock(placeholders)
 
-    bad_recipe = _lock({name: {**_entry(), "recipe": {"remove_arguments": [], "extra_arguments": ["--threads=99"]}} for name in competition.EXTERNAL_CONTENDERS})
+    bad_recipe = _lock(
+        {
+            name: {
+                **_entry(),
+                "recipe": {"remove_arguments": [], "extra_arguments": ["--threads=99"]},
+            }
+            for name in competition.EXTERNAL_CONTENDERS
+        }
+    )
     with pytest.raises(competition.CompetitionError, match="exact default-fork recipe"):
         competition.validate_comparator_lock(bad_recipe)
 
@@ -136,24 +154,33 @@ def test_provision_verifies_archive_binary_and_exact_version(tmp_path: Path) -> 
     assert tuple(paths) == competition.EXTERNAL_CONTENDERS
     assert paths["mold"].read_bytes() == payload
 
-    bad = _lock({name: {**entry, "binary_sha256": "1" * 64} for name in competition.EXTERNAL_CONTENDERS})
+    bad = _lock(
+        {
+            name: {**entry, "binary_sha256": "1" * 64}
+            for name in competition.EXTERNAL_CONTENDERS
+        }
+    )
     with pytest.raises(competition.CompetitionError, match="binary SHA-256 mismatch"):
         competition.provision_comparators(bad, tmp_path / "bad", fetch=fetch)
 
 
-def test_provision_keeps_verified_runtime_tree_and_replaces_stale_closure(tmp_path: Path) -> None:
+def test_provision_keeps_verified_runtime_tree_and_replaces_stale_closure(
+    tmp_path: Path,
+) -> None:
     first_archive = _archive_tree(
         tmp_path / "first.tar.gz",
         {
-            "bin/tool": (b"#!/bin/sh\ncat \"$(dirname \"$0\")/tool.bin\"\n", 0o755),
+            "bin/tool": (b'#!/bin/sh\ncat "$(dirname "$0")/tool.bin"\n', 0o755),
             "bin/tool.bin": (b"tool 1.0\n", 0o644),
             "lib/obsolete": (b"old", 0o644),
         },
     )
-    launcher = b"#!/bin/sh\ncat \"$(dirname \"$0\")/tool.bin\"\n"
+    launcher = b'#!/bin/sh\ncat "$(dirname "$0")/tool.bin"\n'
     first_entry = _entry(archive=first_archive, binary=launcher)
     first_lock = _lock({name: first_entry for name in competition.EXTERNAL_CONTENDERS})
-    paths = competition.provision_comparators(first_lock, tmp_path / "out", fetch=lambda url: first_archive)
+    paths = competition.provision_comparators(
+        first_lock, tmp_path / "out", fetch=lambda url: first_archive
+    )
     assert paths["mold"] == tmp_path / "out" / "mold" / "bin" / "tool"
     assert paths["mold"].stat().st_mode & 0o111
     assert (tmp_path / "out" / "mold" / "bin" / "tool.bin").read_text() == "tool 1.0\n"
@@ -164,20 +191,28 @@ def test_provision_keeps_verified_runtime_tree_and_replaces_stale_closure(tmp_pa
         {"bin/tool": (launcher, 0o755), "bin/tool.bin": (b"tool 1.0\n", 0o644)},
     )
     second_entry = _entry(archive=second_archive, binary=launcher)
-    second_lock = _lock({name: second_entry for name in competition.EXTERNAL_CONTENDERS})
-    second_paths = competition.provision_comparators(second_lock, tmp_path / "out", fetch=lambda url: second_archive)
+    second_lock = _lock(
+        {name: second_entry for name in competition.EXTERNAL_CONTENDERS}
+    )
+    second_paths = competition.provision_comparators(
+        second_lock, tmp_path / "out", fetch=lambda url: second_archive
+    )
     assert second_paths["mold"].read_bytes() == launcher
     assert not (tmp_path / "out" / "mold" / "lib" / "obsolete").exists()
 
 
-def test_identity_gate_requires_four_reld_bytes_and_two_per_external(tmp_path: Path) -> None:
+def test_identity_gate_requires_four_reld_bytes_and_two_per_external(
+    tmp_path: Path,
+) -> None:
     calls: list[str] = []
     outputs: list[Path] = []
 
     def link(label: str, output: Path) -> None:
         calls.append(label)
         outputs.append(output)
-        output.write_bytes(b"reld" if label in {"baseline", "candidate"} else label.encode())
+        output.write_bytes(
+            b"reld" if label in {"baseline", "candidate"} else label.encode()
+        )
 
     result = competition.identity_gate(
         {name: Path(name) for name in competition.CONTENDER_ORDER},
@@ -186,7 +221,20 @@ def test_identity_gate_requires_four_reld_bytes_and_two_per_external(tmp_path: P
         artifact_dir=tmp_path,
         output_path=tmp_path / "fixed-output",
     )
-    assert calls == ["baseline", "baseline", "candidate", "candidate", "bfd", "bfd", "lld", "lld", "mold", "mold", "wild", "wild"]
+    assert calls == [
+        "baseline",
+        "baseline",
+        "candidate",
+        "candidate",
+        "bfd",
+        "bfd",
+        "lld",
+        "lld",
+        "mold",
+        "mold",
+        "wild",
+        "wild",
+    ]
     assert outputs == [tmp_path / "fixed-output"] * 12
     assert result["reld_identity"]["sha256"] == _sha(b"reld")
     assert result["comparators"]["wild"]["sha256"] == _sha(b"wild")
@@ -204,26 +252,56 @@ def test_identity_gate_retains_first_offset_on_candidate_delta(tmp_path: Path) -
             artifact_dir=tmp_path,
             output_path=tmp_path / "fixed-output",
         )
-    assert {path.name for path in tmp_path.iterdir()} >= {"baseline-1", "baseline-2", "candidate-1", "candidate-2", "identity-failure.json"}
-    assert json.loads((tmp_path / "identity-failure.json").read_text())["first_differing_offset"] == 1
+    assert {path.name for path in tmp_path.iterdir()} >= {
+        "baseline-1",
+        "baseline-2",
+        "candidate-1",
+        "candidate-2",
+        "identity-failure.json",
+    }
+    assert (
+        json.loads((tmp_path / "identity-failure.json").read_text())[
+            "first_differing_offset"
+        ]
+        == 1
+    )
 
 
-def test_seeded_williams_round_plan_requires_two_warmups_twelve_rounds_and_balances_order_effects() -> None:
+def test_seeded_williams_round_plan_requires_two_warmups_twelve_rounds_and_balances_order_effects() -> (
+    None
+):
     with pytest.raises(competition.CompetitionError, match="at least two warmups"):
         competition.round_plan(samples=12, warmups=1, seed=103)
-    with pytest.raises(competition.CompetitionError, match="at least 12 and divisible by 6"):
+    with pytest.raises(
+        competition.CompetitionError, match="at least 12 and divisible by 6"
+    ):
         competition.round_plan(samples=10, warmups=2, seed=103)
-    with pytest.raises(competition.CompetitionError, match="at least 12 and divisible by 6"):
+    with pytest.raises(
+        competition.CompetitionError, match="at least 12 and divisible by 6"
+    ):
         competition.round_plan(samples=13, warmups=2, seed=103)
     plan = competition.round_plan(samples=12, warmups=2, seed=103)
-    assert plan["design"] == {"name": "seeded-even-n-williams", "contenders": 6, "blocks": 2}
+    assert plan["design"] == {
+        "name": "seeded-even-n-williams",
+        "contenders": 6,
+        "blocks": 2,
+    }
     assert len(plan["warmups"]) == 2
     assert len(plan["rounds"]) == 12
     for contender in competition.CONTENDER_ORDER:
         positions = [row["order"].index(contender) for row in plan["rounds"]]
         assert [positions.count(position) for position in range(6)] == [2] * 6
-    earlier = {(left, right): 0 for index, left in enumerate(competition.CONTENDER_ORDER) for right in competition.CONTENDER_ORDER[index + 1 :]}
-    carryover = {(left, right): 0 for left in competition.CONTENDER_ORDER for right in competition.CONTENDER_ORDER if left != right}
+    earlier = {
+        (left, right): 0
+        for index, left in enumerate(competition.CONTENDER_ORDER)
+        for right in competition.CONTENDER_ORDER[index + 1 :]
+    }
+    carryover = {
+        (left, right): 0
+        for left in competition.CONTENDER_ORDER
+        for right in competition.CONTENDER_ORDER
+        if left != right
+    }
     for row in plan["rounds"]:
         order = row["order"]
         for left, right in earlier:
@@ -235,8 +313,12 @@ def test_seeded_williams_round_plan_requires_two_warmups_twelve_rounds_and_balan
 
 
 def test_paired_bootstrap_is_deterministic_and_never_pools_mismatched_rounds() -> None:
-    baseline = [{"round": n, "wall_seconds": 10.0, "peak_rss_kib": 100.0} for n in range(10)]
-    candidate = [{"round": n, "wall_seconds": 8.0, "peak_rss_kib": 90.0} for n in range(10)]
+    baseline = [
+        {"round": n, "wall_seconds": 10.0, "peak_rss_kib": 100.0} for n in range(10)
+    ]
+    candidate = [
+        {"round": n, "wall_seconds": 8.0, "peak_rss_kib": 90.0} for n in range(10)
+    ]
     first = competition.paired_comparison(baseline, candidate, seed=103)
     second = competition.paired_comparison(baseline, candidate, seed=103)
     assert first == second
@@ -262,7 +344,10 @@ def test_sample_validation_requires_whole_tree_metrics_and_identity_hash() -> No
         "output_sha256": "a" * 64,
     }
     competition.validate_sample(sample)
-    sample["metric_backend"] = {"wall_seconds": competition.WALL_CLOCK_BACKEND, "peak_rss_kib": "gnu-time-parent"}
+    sample["metric_backend"] = {
+        "wall_seconds": competition.WALL_CLOCK_BACKEND,
+        "peak_rss_kib": "gnu-time-parent",
+    }
     with pytest.raises(competition.CompetitionError, match="whole-tree"):
         competition.validate_sample(sample)
     sample["metric_backend"] = {
@@ -274,12 +359,24 @@ def test_sample_validation_requires_whole_tree_metrics_and_identity_hash() -> No
         competition.validate_sample(sample)
 
 
-def test_report_uses_the_renderer_canonical_contender_summary_and_comparison_schema(tmp_path: Path) -> None:
+def test_report_uses_the_renderer_canonical_contender_summary_and_comparison_schema(
+    tmp_path: Path,
+) -> None:
     report = _renderer_report(tmp_path)
 
     assert report["contender_order"] == list(competition.CONTENDER_ORDER)
     assert list(report["contenders"]) == list(competition.CONTENDER_ORDER)
-    assert set(report) >= {"contender_order", "contenders", "comparisons", "raw_samples", "workload", "artifact_comparison_policy", "identity", "provenance", "metric_scope"}
+    assert set(report) >= {
+        "contender_order",
+        "contenders",
+        "comparisons",
+        "raw_samples",
+        "workload",
+        "artifact_comparison_policy",
+        "identity",
+        "provenance",
+        "metric_scope",
+    }
     assert report["workload"]["id"] == "llvmorg-22.1.8-clang-final-link"
     policy = report["artifact_comparison_policy"]
     assert policy == report["provenance"]["artifact_comparison_policy"]
@@ -300,32 +397,62 @@ def test_report_uses_the_renderer_canonical_contender_summary_and_comparison_sch
         assert set(contender) == {"label", "path", "sha256", "summaries"}
         for metric in ("wall_seconds", "peak_rss_kib"):
             summary = contender["summaries"][metric]
-            assert set(summary) == {"median", "median_absolute_deviation", "min", "max", "bootstrap_95_ci"}
+            assert set(summary) == {
+                "median",
+                "median_absolute_deviation",
+                "min",
+                "max",
+                "bootstrap_95_ci",
+            }
             lower, upper = summary["bootstrap_95_ci"]
             assert lower <= summary["median"] <= upper
             assert summary["min"] <= lower <= upper <= summary["max"]
-    assert [comparison["reference"] for comparison in report["comparisons"]] == [*competition.EXTERNAL_CONTENDERS, "baseline"]
+    assert [comparison["reference"] for comparison in report["comparisons"]] == [
+        *competition.EXTERNAL_CONTENDERS,
+        "baseline",
+    ]
     for comparison in report["comparisons"]:
         assert set(comparison) == {"reference", "candidate", "metrics"}
         assert comparison["candidate"] == "candidate"
         assert set(comparison["metrics"]) == {"wall_seconds", "peak_rss_kib"}
     sample = report["raw_samples"][0]
-    assert set(sample) >= {"round", "position", "contender", "wall_seconds", "peak_rss_kib", "output_sha256", "metric_backend", "order", "cgroup_memory_peak_bytes", "cgroup_cpu_usec"}
+    assert set(sample) >= {
+        "round",
+        "position",
+        "contender",
+        "wall_seconds",
+        "peak_rss_kib",
+        "output_sha256",
+        "metric_backend",
+        "order",
+        "cgroup_memory_peak_bytes",
+        "cgroup_cpu_usec",
+    }
 
 
-def test_write_evidence_creates_atomic_renderer_sidecars_with_jsonl_parity(tmp_path: Path) -> None:
+def test_write_evidence_creates_atomic_renderer_sidecars_with_jsonl_parity(
+    tmp_path: Path,
+) -> None:
     report = _renderer_report(tmp_path / "binaries")
     report_path = tmp_path / "evidence" / "report.json"
     competition.write_evidence(report, report_path)
 
     assert json.loads(report_path.read_text()) == report
-    raw_samples = [json.loads(line) for line in (report_path.parent / "raw-samples.jsonl").read_text().splitlines()]
+    raw_samples = [
+        json.loads(line)
+        for line in (report_path.parent / "raw-samples.jsonl").read_text().splitlines()
+    ]
     assert raw_samples == report["raw_samples"]
-    assert json.loads((report_path.parent / "provenance.json").read_text()) == report["provenance"]
+    assert (
+        json.loads((report_path.parent / "provenance.json").read_text())
+        == report["provenance"]
+    )
     assert not list(report_path.parent.glob(".*.tmp"))
 
 
-def test_cgroup_launcher_blocks_target_until_ready_measurement_release(tmp_path: Path) -> None:
+def test_cgroup_launcher_blocks_target_until_ready_measurement_release(
+    tmp_path: Path,
+) -> None:
     cgroup = tmp_path / "trial"
     cgroup.mkdir()
     (cgroup / "cgroup.procs").touch()
@@ -336,9 +463,13 @@ def test_cgroup_launcher_blocks_target_until_ready_measurement_release(tmp_path:
         "from pathlib import Path; import sys, time; Path(sys.argv[1]).write_text(str(time.perf_counter()))",
         str(marker),
     ]
-    launcher = competition.CgroupLauncher.start(cgroup, command, cwd=tmp_path, environment=dict(os.environ))
+    launcher = competition.CgroupLauncher.start(
+        cgroup, command, cwd=tmp_path, environment=dict(os.environ)
+    )
     try:
-        assert (cgroup / "cgroup.procs").read_text().strip() == str(launcher.process.pid)
+        assert (cgroup / "cgroup.procs").read_text().strip() == str(
+            launcher.process.pid
+        )
         assert not marker.exists()
         time.sleep(0.02)
         assert not marker.exists()
@@ -353,10 +484,14 @@ def test_cgroup_launcher_blocks_target_until_ready_measurement_release(tmp_path:
     assert float(marker.read_text()) >= measurement_started
 
 
-def test_cgroup_launcher_reports_immediate_readiness_failure_output(tmp_path: Path) -> None:
+def test_cgroup_launcher_reports_immediate_readiness_failure_output(
+    tmp_path: Path,
+) -> None:
     cgroup = tmp_path / "missing-cgroup-procs"
 
-    with pytest.raises(competition.CompetitionError, match=r"exited before readiness: returncode=1") as error:
+    with pytest.raises(
+        competition.CompetitionError, match=r"exited before readiness: returncode=1"
+    ) as error:
         competition.CgroupLauncher.start(
             cgroup,
             [competition.sys.executable, "-c", "raise SystemExit(0)"],
@@ -367,7 +502,9 @@ def test_cgroup_launcher_reports_immediate_readiness_failure_output(tmp_path: Pa
     assert "measurement timeout" not in str(error.value)
 
 
-def test_target_rss_sampler_excludes_pre_exec_python_and_includes_post_exec_tree() -> None:
+def test_target_rss_sampler_excludes_pre_exec_python_and_includes_post_exec_tree() -> (
+    None
+):
     executable = iter(["/checked/python", "/checked/linker"])
     sampled: list[Path] = []
     sampler = competition.TargetRssSampler(
@@ -421,7 +558,11 @@ def test_workload_from_checked_corpus_lock_is_explicit_for_renderer() -> None:
                 "repository": "https://github.com/llvm/llvm-project.git",
                 "peeled_commit": "a" * 40,
             },
-            "archive": {"url": "https://example.invalid/corpus.tar.zst", "sha256": "b" * 64, "bytes": 42},
+            "archive": {
+                "url": "https://example.invalid/corpus.tar.zst",
+                "sha256": "b" * 64,
+                "bytes": 42,
+            },
         }
     )
     assert workload == {
@@ -430,11 +571,17 @@ def test_workload_from_checked_corpus_lock_is_explicit_for_renderer() -> None:
         "source_repository": "https://github.com/llvm/llvm-project.git",
         "source_peeled_commit": "a" * 40,
         "platform": "x86_64-unknown-linux-gnu",
-        "archive": {"url": "https://example.invalid/corpus.tar.zst", "sha256": "b" * 64, "bytes": 42},
+        "archive": {
+            "url": "https://example.invalid/corpus.tar.zst",
+            "sha256": "b" * 64,
+            "bytes": 42,
+        },
     }
 
 
-def test_host_provenance_parses_bounded_host_evidence_and_equivalent_operation_templates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_host_provenance_parses_bounded_host_evidence_and_equivalent_operation_templates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for key, value in {
         "GITHUB_SHA": "candidate-sha",
         "GITHUB_RUN_ID": "123",
@@ -467,30 +614,60 @@ def test_host_provenance_parses_bounded_host_evidence_and_equivalent_operation_t
         workdir=workdir,
         cgroup_root=cgroup,
         output_path=workdir / "link-output",
-        recipe=SimpleNamespace(arguments=("--no-fork", "-o", "{OUTPUT}", "@{CORPUS}/link.rsp"), cwd=".", environment={"LANG": "C", "LC_ALL": "C", "PATH": "/usr/bin:/bin"}),
+        recipe=SimpleNamespace(
+            arguments=("--no-fork", "-o", "{OUTPUT}", "@{CORPUS}/link.rsp"),
+            cwd=".",
+            environment={"LANG": "C", "LC_ALL": "C", "PATH": "/usr/bin:/bin"},
+        ),
         contenders=contenders,
         read_text=lambda path: fixtures[str(path)],
     )
     assert provenance["host"]["cpu_model"] == "Test CPU"
     assert provenance["host"]["memtotal_kib"] == 12345
     assert provenance["host"]["pressure"]["memory"]["full"]["total"] == 6
-    assert {key: provenance["runner_image_env"][key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "RUNNER_ENVIRONMENT", "BASELINE_SHA")} == {
+    assert {
+        key: provenance["runner_image_env"][key]
+        for key in (
+            "GITHUB_SHA",
+            "GITHUB_RUN_ID",
+            "GITHUB_RUN_ATTEMPT",
+            "RUNNER_ENVIRONMENT",
+            "BASELINE_SHA",
+        )
+    } == {
         "GITHUB_SHA": "candidate-sha",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "RUNNER_ENVIRONMENT": "github-hosted",
         "BASELINE_SHA": "baseline-sha",
     }
-    assert provenance["cgroup"] == {"path": str(cgroup), "controllers": ["cpu", "memory"], "subtree_control": ["cpu", "memory"]}
+    assert provenance["cgroup"] == {
+        "path": str(cgroup),
+        "controllers": ["cpu", "memory"],
+        "subtree_control": ["cpu", "memory"],
+    }
     commands = provenance["commands"]
-    assert [commands[label]["argv"][1:] for label in competition.CONTENDER_ORDER] == [commands["bfd"]["argv"][1:]] * len(competition.CONTENDER_ORDER)
-    assert {commands[label]["cwd"] for label in competition.CONTENDER_ORDER} == {str(corpus)}
-    assert {json.dumps(commands[label]["environment"], sort_keys=True) for label in competition.CONTENDER_ORDER} == {json.dumps({"LANG": "C", "LC_ALL": "C", "PATH": "/usr/bin:/bin"}, sort_keys=True)}
+    assert [commands[label]["argv"][1:] for label in competition.CONTENDER_ORDER] == [
+        commands["bfd"]["argv"][1:]
+    ] * len(competition.CONTENDER_ORDER)
+    assert {commands[label]["cwd"] for label in competition.CONTENDER_ORDER} == {
+        str(corpus)
+    }
+    assert {
+        json.dumps(commands[label]["environment"], sort_keys=True)
+        for label in competition.CONTENDER_ORDER
+    } == {
+        json.dumps(
+            {"LANG": "C", "LC_ALL": "C", "PATH": "/usr/bin:/bin"}, sort_keys=True
+        )
+    }
     with pytest.raises(competition.CompetitionError, match="non-allowlisted"):
         competition._allowlisted_recipe_environment({"SECRET": "nope"})
 
 
-def test_replay_runs_rss_self_test_before_expensive_corpus_acquisition(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_replay_runs_rss_self_test_before_expensive_corpus_acquisition(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(competition.sys, "platform", "linux")
     monkeypatch.setattr(competition, "load_lock", lambda path: {})
     monkeypatch.setattr(competition, "load_comparator_lock", lambda path: {})
@@ -501,8 +678,14 @@ def test_replay_runs_rss_self_test_before_expensive_corpus_acquisition(monkeypat
         raise competition.CompetitionError("intentional self-test stop")
 
     monkeypatch.setattr(competition, "validate_rss_measurement", fail_closed)
-    monkeypatch.setattr(competition, "acquire_archive", lambda **kwargs: pytest.fail("must not acquire corpus first"))
-    with pytest.raises(competition.CompetitionError, match="intentional self-test stop"):
+    monkeypatch.setattr(
+        competition,
+        "acquire_archive",
+        lambda **kwargs: pytest.fail("must not acquire corpus first"),
+    )
+    with pytest.raises(
+        competition.CompetitionError, match="intentional self-test stop"
+    ):
         competition.run_replay(
             Namespace(
                 samples=12,

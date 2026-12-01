@@ -37,6 +37,8 @@ def test_workflow_uses_compatible_platform_clang_toolchains() -> None:
 
 
 def test_python_pipeline_owns_every_required_mode() -> None:
-    pipeline = (Path(__file__).parents[1] / "linker_modes.py").read_text(encoding="utf-8")
+    pipeline = (Path(__file__).parents[1] / "linker_modes.py").read_text(
+        encoding="utf-8"
+    )
     for mode in ("fast", "thin-lto", "full-lto"):
         assert f'"{mode}"' in pipeline

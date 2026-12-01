@@ -5,25 +5,29 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tomllib
 from pathlib import Path
 from typing import Any
 
+import tomllib
 
 GUIDANCE = """Adding crates to the reld linker requires explicit developer approval. Agents must not update
 the dependency baseline to bypass this check. Use the standard library or an already-approved
 dependency, or obtain developer approval and update the baseline in the same reviewed change."""
 
 
-def _dependency_tables(value: Any, prefix: str = "") -> list[tuple[str, dict[str, Any]]]:
+def _dependency_tables(
+    value: Any, prefix: str = ""
+) -> list[tuple[str, dict[str, Any]]]:
     found: list[tuple[str, dict[str, Any]]] = []
     if not isinstance(value, dict):
         return found
     for key, child in value.items():
         location = f"{prefix}.{key}" if prefix else key
-        if key in {"dependencies", "dev-dependencies", "build-dependencies"} and isinstance(
-            child, dict
-        ):
+        if key in {
+            "dependencies",
+            "dev-dependencies",
+            "build-dependencies",
+        } and isinstance(child, dict):
             found.append((location, child))
         elif isinstance(child, dict):
             found.extend(_dependency_tables(child, location))
@@ -69,7 +73,9 @@ def check(root: Path, baseline_path: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument(
+        "--root", type=Path, default=Path(__file__).resolve().parents[1]
+    )
     parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
     baseline = args.baseline or args.root / "ci" / "dependency-baseline.json"

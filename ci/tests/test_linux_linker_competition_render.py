@@ -134,7 +134,11 @@ def _realistic_issue_103_report() -> dict[str, object]:
                 "peak_rss_kib": "cgroup-v2-proc-vmrss-sum",
             },
             "provenance": {
-                "runner": {"image": "ubuntu-24.04", "kernel": "6.8.0", "cpu_model": "example CPU"},
+                "runner": {
+                    "image": "ubuntu-24.04",
+                    "kernel": "6.8.0",
+                    "cpu_model": "example CPU",
+                },
                 "corpus_lock_sha256": "b" * 64,
                 "baseline_source_sha": "c" * 40,
                 "candidate_source_sha": "d" * 40,
@@ -147,10 +151,15 @@ def _realistic_issue_103_report() -> dict[str, object]:
         detail = report["contenders"][contender]
         detail["binary"] = {"sha256": "e" * 64, "version": f"{contender} version"}
         detail["artifact_identity"] = {"sha256": "a" * 64, "self_deterministic": True}
-        detail["diagnostics"] = {"cgroup_memory_peak_bytes": 1024 * 1024, "cpu_usage_usec": 1_000}
+        detail["diagnostics"] = {
+            "cgroup_memory_peak_bytes": 1024 * 1024,
+            "cpu_usage_usec": 1_000,
+        }
         for metric in ("wall_seconds", "peak_rss_kib"):
             detail["summaries"][metric]["sample_count"] = 10
-            detail["summaries"][metric]["unit"] = "seconds" if metric == "wall_seconds" else "KiB"
+            detail["summaries"][metric]["unit"] = (
+                "seconds" if metric == "wall_seconds" else "KiB"
+            )
     report["comparisons"][0].update(
         {"method": "paired bootstrap median ratio", "iterations": 20_000, "seed": 103}
     )
@@ -186,13 +195,36 @@ def test_report_contract_is_fixed_and_accepts_complete_evidence():
 @pytest.mark.parametrize(
     ("mutate", "match"),
     [
-        (lambda report: report.__setitem__("contender_order", list(reversed(CONTENDER_ORDER))), "contender_order"),
-        (lambda report: report["contenders"]["lld"]["summaries"].pop("peak_rss_kib"), "peak_rss_kib"),
+        (
+            lambda report: report.__setitem__(
+                "contender_order", list(reversed(CONTENDER_ORDER))
+            ),
+            "contender_order",
+        ),
+        (
+            lambda report: report["contenders"]["lld"]["summaries"].pop("peak_rss_kib"),
+            "peak_rss_kib",
+        ),
         (lambda report: report.__setitem__("combined_score", 1.0), "combined score"),
         (lambda report: report["workload"].pop("archive"), "workload is missing"),
-        (lambda report: report["artifact_comparison_policy"]["wild"].__setitem__("artifact_equivalence_claim", True), "no-equivalence disclaimer"),
-        (lambda report: report["contenders"]["mold"]["summaries"]["wall_seconds"].__setitem__("bootstrap_95_ci", [0.1]), "bootstrap_95_ci"),
-        (lambda report: report["raw_samples"][0].__setitem__("metric_backend", "gnu-time-parent"), "metric_backend"),
+        (
+            lambda report: report["artifact_comparison_policy"]["wild"].__setitem__(
+                "artifact_equivalence_claim", True
+            ),
+            "no-equivalence disclaimer",
+        ),
+        (
+            lambda report: report["contenders"]["mold"]["summaries"][
+                "wall_seconds"
+            ].__setitem__("bootstrap_95_ci", [0.1]),
+            "bootstrap_95_ci",
+        ),
+        (
+            lambda report: report["raw_samples"][0].__setitem__(
+                "metric_backend", "gnu-time-parent"
+            ),
+            "metric_backend",
+        ),
         (lambda report: report["raw_samples"].pop(), "raw_samples"),
     ],
 )
@@ -227,7 +259,9 @@ def test_render_surfaces_have_aligned_wall_and_rss_values(tmp_path: Path):
     assert "No scalar combined score" in summary
     assert ARTIFACT_COMPARISON_DISCLAIMER in html
     assert ARTIFACT_COMPARISON_DISCLAIMER in summary
-    assert json.loads(paths.json.read_text(encoding="utf-8"))["contender_order"] == list(CONTENDER_ORDER)
+    assert json.loads(paths.json.read_text(encoding="utf-8"))[
+        "contender_order"
+    ] == list(CONTENDER_ORDER)
 
 
 def test_png_and_html_contract_require_one_grouped_dual_axis_chart(tmp_path: Path):
@@ -249,7 +283,9 @@ def test_png_and_html_contract_require_one_grouped_dual_axis_chart(tmp_path: Pat
     assert "separate zero-based axes" in html
 
 
-def test_grouped_chart_annotation_boxes_are_in_bounds_and_non_overlapping(tmp_path: Path):
+def test_grouped_chart_annotation_boxes_are_in_bounds_and_non_overlapping(
+    tmp_path: Path,
+):
     """Close six-contender values still get separate deterministic annotation columns."""
     report = _report()
     for contender in CONTENDER_ORDER:
@@ -262,7 +298,9 @@ def test_grouped_chart_annotation_boxes_are_in_bounds_and_non_overlapping(tmp_pa
     with Image.open(paths.png) as image:
         boxes = json.loads(image.text["annotation_boxes"])
 
-    assert len(boxes) == len(CONTENDER_ORDER) * 2 * 2  # median and CI for both metric bars
+    assert (
+        len(boxes) == len(CONTENDER_ORDER) * 2 * 2
+    )  # median and CI for both metric bars
     for box in boxes:
         assert 170 <= box["x"]
         assert box["x"] + box["width"] <= 1630
@@ -270,12 +308,20 @@ def test_grouped_chart_annotation_boxes_are_in_bounds_and_non_overlapping(tmp_pa
         assert box["y"] + box["height"] <= 725
     for index, first in enumerate(boxes):
         for second in boxes[index + 1 :]:
-            overlap_x = first["x"] < second["x"] + second["width"] and second["x"] < first["x"] + first["width"]
-            overlap_y = first["y"] < second["y"] + second["height"] and second["y"] < first["y"] + first["height"]
+            overlap_x = (
+                first["x"] < second["x"] + second["width"]
+                and second["x"] < first["x"] + first["width"]
+            )
+            overlap_y = (
+                first["y"] < second["y"] + second["height"]
+                and second["y"] < first["y"] + first["height"]
+            )
             assert not (overlap_x and overlap_y), (first, second)
 
 
-def test_grouped_chart_long_value_annotations_stay_readable_and_non_overlapping(tmp_path: Path):
+def test_grouped_chart_long_value_annotations_stay_readable_and_non_overlapping(
+    tmp_path: Path,
+):
     """Host-feasible long seconds/MiB labels cannot collide across metric columns."""
     report = _report()
     for contender in CONTENDER_ORDER:
@@ -291,8 +337,14 @@ def test_grouped_chart_long_value_annotations_stay_readable_and_non_overlapping(
     assert all(box["font_size"] >= 8 for box in boxes)
     for index, first in enumerate(boxes):
         for second in boxes[index + 1 :]:
-            overlap_x = first["x"] < second["x"] + second["width"] and second["x"] < first["x"] + first["width"]
-            overlap_y = first["y"] < second["y"] + second["height"] and second["y"] < first["y"] + first["height"]
+            overlap_x = (
+                first["x"] < second["x"] + second["width"]
+                and second["x"] < first["x"] + first["width"]
+            )
+            overlap_y = (
+                first["y"] < second["y"] + second["height"]
+                and second["y"] < first["y"] + first["height"]
+            )
             assert not (overlap_x and overlap_y), (first, second)
 
 
@@ -310,10 +362,15 @@ def test_complete_manifest_seals_the_same_json_html_png_and_summary(tmp_path: Pa
     for name, expected in manifest["files"].items():
         actual = hashlib.sha256((paths.manifest.parent / name).read_bytes()).hexdigest()
         assert expected == {"sha256": actual}
-    assert json.loads(paths.json.read_text(encoding="utf-8"))["raw_samples"] == _report()["raw_samples"]
+    assert (
+        json.loads(paths.json.read_text(encoding="utf-8"))["raw_samples"]
+        == _report()["raw_samples"]
+    )
 
 
-def test_render_failure_publishes_no_partial_destination_or_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_render_failure_publishes_no_partial_destination_or_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     report_path = tmp_path / "report.json"
     output_dir = tmp_path / "published"
     summary_path = tmp_path / "job-summary.md"
@@ -324,7 +381,16 @@ def test_render_failure_publishes_no_partial_destination_or_summary(tmp_path: Pa
 
     monkeypatch.setattr(renderer, "render_png", fail_png)
     with pytest.raises(SystemExit) as error:
-        main(["--report", str(report_path), "--output-dir", str(output_dir), "--summary-output", str(summary_path)])
+        main(
+            [
+                "--report",
+                str(report_path),
+                "--output-dir",
+                str(output_dir),
+                "--summary-output",
+                str(summary_path),
+            ]
+        )
 
     assert error.value.code == 1
     assert not output_dir.exists()
@@ -332,7 +398,9 @@ def test_render_failure_publishes_no_partial_destination_or_summary(tmp_path: Pa
     assert not list(tmp_path.glob(".published.staging-*"))
 
 
-def test_render_failure_restores_existing_complete_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_render_failure_restores_existing_complete_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     output_dir = tmp_path / "published"
     first = render_report(_report(), output_dir)
     previous_manifest = first.manifest.read_bytes()
@@ -373,7 +441,10 @@ def test_realistic_measurement_schema_and_every_surface_stay_in_parity(tmp_path:
     }
     assert copied["raw_samples"][0]["cgroup_memory_peak_bytes"] == 1_024 * 1_024
     assert copied["contenders"]["candidate"]["diagnostics"]["cpu_usage_usec"] == 1_000
-    assert copied["artifact_comparison_policy"] == report["provenance"]["artifact_comparison_policy"]
+    assert (
+        copied["artifact_comparison_policy"]
+        == report["provenance"]["artifact_comparison_policy"]
+    )
     assert ARTIFACT_COMPARISON_DISCLAIMER in html
     assert ARTIFACT_COMPARISON_DISCLAIMER in markdown
 
@@ -389,9 +460,15 @@ def test_realistic_measurement_schema_and_every_surface_stay_in_parity(tmp_path:
         assert f"{rss['median'] / 1024:.3f} MiB" in html
         assert f"{rss['median'] / 1024:.3f} MiB" in markdown
         assert png_values[contender]["wall_seconds"]["median"] == wall["median"]
-        assert png_values[contender]["wall_seconds"]["bootstrap_95_ci"] == wall["bootstrap_95_ci"]
+        assert (
+            png_values[contender]["wall_seconds"]["bootstrap_95_ci"]
+            == wall["bootstrap_95_ci"]
+        )
         assert png_values[contender]["peak_rss_kib"]["median"] == rss["median"]
-        assert png_values[contender]["peak_rss_kib"]["bootstrap_95_ci"] == rss["bootstrap_95_ci"]
+        assert (
+            png_values[contender]["peak_rss_kib"]["bootstrap_95_ci"]
+            == rss["bootstrap_95_ci"]
+        )
 
 
 def test_measurement_build_report_renders_without_schema_translation(tmp_path: Path):
@@ -444,13 +521,17 @@ def test_measurement_build_report_renders_without_schema_translation(tmp_path: P
 
     assert report["schema_version"] == 2
     assert report["contender_order"] == list(CONTENDER_ORDER)
-    assert {name: detail["label"] for name, detail in report["contenders"].items()} == CONTENDER_LABELS
+    assert {
+        name: detail["label"] for name, detail in report["contenders"].items()
+    } == CONTENDER_LABELS
     assert copied == report
     assert copied["raw_samples"][0]["metric_backend"] == {
         "wall_seconds": competition.WALL_CLOCK_BACKEND,
         "peak_rss_kib": competition.RSS_BACKEND,
     }
-    assert copied["artifact_comparison_policy"] == competition.artifact_comparison_policy()
+    assert (
+        copied["artifact_comparison_policy"] == competition.artifact_comparison_policy()
+    )
     assert ARTIFACT_COMPARISON_DISCLAIMER in html
     assert ARTIFACT_COMPARISON_DISCLAIMER in markdown
     for contender in CONTENDER_ORDER:
@@ -464,7 +545,10 @@ def test_measurement_build_report_renders_without_schema_translation(tmp_path: P
 
 def test_summary_rejects_wall_only_or_rss_only_claims():
     report = _report()
-    report["comparisons"][0]["metrics"]["peak_rss_kib"]["bootstrap_95_ci"] = [-0.10, 0.10]
+    report["comparisons"][0]["metrics"]["peak_rss_kib"]["bootstrap_95_ci"] = [
+        -0.10,
+        0.10,
+    ]
 
     summary = render_summary(report)
 
@@ -487,6 +571,20 @@ def test_cli_writes_summary_to_explicit_path(tmp_path: Path):
     summary_path = tmp_path / "job-summary.md"
     report_path.write_text(json.dumps(_report()), encoding="utf-8")
 
-    assert main(["--report", str(report_path), "--output-dir", str(output_dir), "--summary-output", str(summary_path)]) == 0
+    assert (
+        main(
+            [
+                "--report",
+                str(report_path),
+                "--output-dir",
+                str(output_dir),
+                "--summary-output",
+                str(summary_path),
+            ]
+        )
+        == 0
+    )
 
-    assert summary_path.read_text(encoding="utf-8") == (output_dir / "summary.md").read_text(encoding="utf-8")
+    assert summary_path.read_text(encoding="utf-8") == (
+        output_dir / "summary.md"
+    ).read_text(encoding="utf-8")
