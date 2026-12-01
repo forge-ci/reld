@@ -12,9 +12,10 @@ case "${1:?expected dependencies, hygiene, dylint, compile, or cross-release}" i
     soldr cargo deny check licenses
     ;;
   dylint)
-    soldr rustup component add --toolchain nightly-2026-08-15 rustc-dev rust-src llvm-tools-preview
     (
       cd "$dylint_dir"
+      # Setup Soldr exports the root workspace's stable toolchain in CI.
+      unset RUSTUP_TOOLCHAIN
       soldr cargo fmt --check
       # Use the library's pinned nightly and let Soldr provision dylint-link.
       soldr cargo test --no-run
