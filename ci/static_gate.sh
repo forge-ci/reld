@@ -12,6 +12,7 @@ case "${1:?expected dependencies, hygiene, dylint, compile, or cross-release}" i
     soldr cargo deny check licenses
     ;;
   dylint)
+    soldr rustup component add --toolchain nightly-2026-08-15 rustc-dev rust-src llvm-tools-preview
     (
       cd "$dylint_dir"
       soldr cargo fmt --check

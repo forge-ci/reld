@@ -3180,7 +3180,10 @@ fn build_obj(
         CompilerKind::Rust => ".d",
     };
 
-    let mut command = Command::new(&compiler);
+    let mut command = match compiler_kind {
+        CompilerKind::C => Command::new(&compiler),
+        CompilerKind::Rust => config.rustc_channel.command(),
+    };
 
     // We may be building multiple things with the same name in parallel from different test
     // processes, so we change to the build directory for the current test, so that if the compiler
@@ -3239,7 +3242,6 @@ fn build_obj(
                 .env("RELD_SAVE_SKIP_LINKING", "1")
                 .env(reld_core::bridge::RELD_ENGINE_ENV, "reld")
                 .env(reld_core::args::RELD_UNSUPPORTED_ENV, "ignore")
-                .args(config.rustc_channel.as_arg())
                 .args(["-C", "linker=clang"])
                 .args(["-C", &format!("link-arg=--ld-path={reld}")]);
 
@@ -3447,16 +3449,21 @@ fn add_cross_args(
 }
 
 impl RustcChannel {
-    fn as_arg(&self) -> Option<String> {
-        match self {
-            RustcChannel::Stable => Some("+stable".to_owned()),
-            RustcChannel::Beta => Some("+beta".to_owned()),
-            RustcChannel::Nightly => Some(format!(
-                "+{}",
-                std::env::var(NIGHTLY_TOOLCHAIN_VAR).unwrap_or_else(|_| "nightly".to_owned())
-            )),
+    fn command(&self) -> Command {
+        let mut command = Command::new("soldr");
+        command.arg("rustc");
+        let toolchain = match self {
+            RustcChannel::Stable => Some("stable".to_owned()),
+            RustcChannel::Beta => Some("beta".to_owned()),
+            RustcChannel::Nightly => {
+                Some(std::env::var(NIGHTLY_TOOLCHAIN_VAR).unwrap_or_else(|_| "nightly".to_owned()))
+            }
             RustcChannel::Default => None,
+        };
+        if let Some(toolchain) = toolchain {
+            command.env("RUSTUP_TOOLCHAIN", toolchain);
         }
+        command
     }
 }
 
@@ -6711,7 +6718,7 @@ fn verify_linker_plugin_requirements(
         bail!("The `plugins` feature is disabled");
     }
 
-    let (compiler, compiler_kind) = compiler_for_file(src, cross_arch, config)?
+    let (_, compiler_kind) = compiler_for_file(src, cross_arch, config)?
         .with_context(|| format!("Config in {} does not use a linker driver", src.display()))?;
 
     match compiler_kind {
@@ -6733,8 +6740,7 @@ fn verify_linker_plugin_requirements(
 
             // Check compiler plugin compatibility with the installed clang. This eliminates
             // platforms where the LLVM version used by clang doesn't match the compiler's version.
-            let mut command = Command::new(&compiler);
-            command.args(config.rustc_channel.as_arg());
+            let mut command = config.rustc_channel.command();
             command.arg(verifier_path);
             command.args([
                 "-Clinker=clang",
