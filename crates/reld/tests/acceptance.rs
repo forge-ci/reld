@@ -3453,6 +3453,10 @@ impl RustcChannel {
         let mut command = Command::new("soldr");
         // Fixtures exercise the linker directly and may suppress its normal output.
         command.args(["--no-cache", "rustc"]);
+        // This fixture compiler is independent of the Soldr command running the test.
+        command
+            .env_remove("IN_SOLDR_PID")
+            .env_remove("IN_SOLDR_ROLE");
         let toolchain = match self {
             RustcChannel::Stable => Some("stable".to_owned()),
             RustcChannel::Beta => Some("beta".to_owned()),
