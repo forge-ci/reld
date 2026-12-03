@@ -1675,3 +1675,76 @@ def test_download_plain_retries_transient_500_and_truncation_and_fails_fast_on_4
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_acquire_lease_polls_409_direct_r2_until_ready() -> None:
+    """HTTP 409 'uploading directly to R2' must poll past wait_secs until ready."""
+    calls: list[int] = []
+    responses = [
+        MOD.HttpResponse(
+            status=409,
+            body_text=(
+                '{"error":"k is uploading directly to R2; retry once ready",'
+                '"code":"conflict"}'
+            ),
+        ),
+        MOD.HttpResponse(
+            status=409,
+            body_text=(
+                '{"error":"k is uploading directly to R2; retry once ready",'
+                '"code":"conflict"}'
+            ),
+        ),
+        MOD.HttpResponse(
+            status=200,
+            body_text='{"mode":"r2_direct","url":"https://r2.example/k","sha256":"abc"}',
+        ),
+    ]
+
+    orig_req = MOD._http_json_request
+
+    def fake_req(
+        method: str,
+        url: str,
+        token: str | None = None,
+        payload_json: str | None = None,
+        timeout: float = 30.0,
+    ) -> object:
+        del method, url, token, payload_json, timeout
+        idx = len(calls)
+        calls.append(idx)
+        return responses[min(idx, len(responses) - 1)]
+
+    MOD._http_json_request = fake_req  # type: ignore[assignment]
+    try:
+        lease = MOD._acquire_lease(
+            "https://artifacts.example",
+            "reld/1/bundle.tar",
+            "tok",
+            wait_secs=0,
+            direct_r2_min_wait_secs=5.0,
+            poll_interval_secs=0.01,
+        )
+        assert lease.mode == "r2_direct"
+        assert lease.url == "https://r2.example/k"
+        assert len(calls) == 3
+
+        # Unrelated HTTP 409 conflicts fail fast in 1 attempt
+        calls.clear()
+        responses[:] = [
+            MOD.HttpResponse(
+                status=409, body_text='{"error":"digest mismatch","code":"conflict"}'
+            )
+        ]
+        with pytest.raises(RuntimeError, match="lease failed HTTP 409"):
+            MOD._acquire_lease(
+                "https://artifacts.example",
+                "reld/1/bundle.tar",
+                "tok",
+                wait_secs=0,
+                direct_r2_min_wait_secs=5.0,
+                poll_interval_secs=0.01,
+            )
+        assert len(calls) == 1
+    finally:
+        MOD._http_json_request = orig_req  # type: ignore[assignment]
