@@ -4307,16 +4307,18 @@ impl<'data, P: Platform> ObjectLayoutState<'data, P> {
             .context("Cannot parse .riscv.attributes section")?;
         }
 
-        let export_all_dynamic = resources.symbol_db.output_kind == OutputKind::SharedObject
-            && (!self.input.has_archive_semantics()
-                || resources
-                    .symbol_db
-                    .args
-                    .should_export_dynamic(self.input.lib_name()))
-            || resources.symbol_db.output_kind.needs_dynsym()
-                && resources.symbol_db.args.should_export_all_dynamic_symbols();
+        let allow_archive_export = !self.input.has_archive_semantics()
+            || resources
+                .symbol_db
+                .args
+                .should_export_dynamic(self.input.lib_name());
+        let export_all_dynamic = allow_archive_export
+            && (resources.symbol_db.output_kind == OutputKind::SharedObject
+                || resources.symbol_db.output_kind.needs_dynsym()
+                    && resources.symbol_db.args.should_export_all_dynamic_symbols());
         if export_all_dynamic
-            || resources.symbol_db.output_kind.needs_dynsym()
+            || allow_archive_export
+                && resources.symbol_db.output_kind.needs_dynsym()
                 && resources.symbol_db.export_list.is_some()
         {
             self.load_non_hidden_symbols::<A>(common, resources, queue, export_all_dynamic, scope)?;
@@ -4782,8 +4784,14 @@ impl<'data, P: Platform> ObjectLayoutState<'data, P> {
         // in regular object. When that happens, if we resolve the symbol to the definition from the
         // regular object, then the shared object might send us a request to export the definition
         // provided by the regular object. This isn't always possible, since the symbol might be
-        // hidden.
-        if !can_export_symbol(sym, symbol_id, resources, true) {
+        // hidden or come from an archive excluded by `--exclude-libs`.
+        if (self.input.has_archive_semantics()
+            && !resources
+                .symbol_db
+                .args
+                .should_export_dynamic(self.input.lib_name()))
+            || !can_export_symbol(sym, symbol_id, resources, true)
+        {
             return Ok(());
         }
 
