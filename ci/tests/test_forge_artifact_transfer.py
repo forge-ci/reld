@@ -1709,7 +1709,7 @@ def test_acquire_lease_polls_409_direct_r2_until_ready() -> None:
         token: str | None = None,
         payload_json: str | None = None,
         timeout: float = 30.0,
-    ) -> MOD.HttpResponse:
+    ) -> object:
         del method, url, token, payload_json, timeout
         idx = len(calls)
         calls.append(idx)
