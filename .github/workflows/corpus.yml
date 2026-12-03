@@ -29,8 +29,8 @@ env:
 jobs:
   pool:
     name: Check Dell dispatcher availability
-    # Signal needs an independent runner even when the Dell pool is down.
-    runs-on: ubuntu-24.04
+    # Route on forge-quick (isolated from the Dell pool; unset FORGE_QUICK_LABELS falls back to hosted).
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository)) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 2
     permissions: {}
     outputs:
