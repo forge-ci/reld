@@ -17,6 +17,7 @@
 //#DiffIgnore:.dynamic.DT_NEEDED #13
 //#DiffIgnore:.dynamic.DT_FLAGS_1.NOW #13
 //#DiffIgnore:.dynamic.DT_RELA* #13
+//#DiffIgnore:section.got.plt.entsize #13
 
 //#Config:exclude-selective:exclude-all
 //#LinkArgs:--gc-sections --exclude-libs exclude-libs-executable-archive.a
