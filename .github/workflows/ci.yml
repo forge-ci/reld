@@ -598,6 +598,9 @@ jobs:
     # This producer builds only the Windows and macOS native test archives.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -667,7 +670,38 @@ jobs:
             file "package/${bin}" | grep -q '${{ matrix.format }}'
           done
 
-      - uses: actions/upload-artifact@v4
+      # Upload phase-1 package to artifacts.forge-ci.com via GitHub Actions OIDC
+      # (zero static secrets; uses local host daemon if FORGE_ARTIFACT_UPLOADER_URL
+      # is set on a self-hosted Dell runner, otherwise direct streaming upload).
+      # Fails open to actions/upload-artifact@v4 if unreachable or on fork PRs.
+      - name: Handoff phase-1 package to Forge artifact cache
+        id: forge_artifact_handoff
+        shell: bash
+        env:
+          FORGE_ARTIFACT_CACHE_URL: https://artifacts.forge-ci.com
+        run: |
+          set -euo pipefail
+          key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"
+          path_args=(--path phase1-tests.tar.zst)
+          for bin in ${{ matrix.bins }}; do
+            path_args+=(--path "${bin}")
+          done
+          if python3 .github/scripts/forge_artifact_transfer.py handoff \
+            --key "$key" \
+            --base-dir package \
+            --oidc \
+            --compress auto \
+            --ttl-secs 21600 \
+            "${path_args[@]}"; then
+            echo "uploaded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Forge artifact cache handoff failed for $key; falling back to actions/upload-artifact"
+            echo "uploaded=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload phase-1 package (fallback)
+        if: steps.forge_artifact_handoff.outputs.uploaded != 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: package/
@@ -683,6 +717,9 @@ jobs:
     needs: phase1-cross-build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
     env:
       PHASE1_UPSTREAM_FAILED: "false"
       PHASE1_NEXTEST_ARCHIVE: ${{ github.workspace }}/phase1-package/phase1-tests.tar.zst
@@ -767,7 +804,32 @@ jobs:
           "${RUNNER_TEMP}/smoke-apple-ld"
           "${RUNNER_TEMP}/smoke-lld"
 
-      - uses: actions/download-artifact@v4
+      # Fetch phase-1 package from artifacts.forge-ci.com via GitHub Actions OIDC
+      # (zero static secrets; direct R2 presigned download or live cut-through stream).
+      # Fails open to actions/download-artifact@v4 if unavailable or uploaded via fallback.
+      - name: Fetch phase-1 package from Forge artifact cache
+        id: forge_artifact_fetch
+        shell: bash
+        env:
+          FORGE_ARTIFACT_CACHE_URL: https://artifacts.forge-ci.com
+        run: |
+          set -euo pipefail
+          key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"
+          if uv run --no-sync python .github/scripts/forge_artifact_transfer.py fetch \
+            --oidc \
+            --extract \
+            --dest phase1-package \
+            --wait-secs 30 \
+            --key "$key"; then
+            echo "fetched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Forge artifact cache fetch failed for $key; falling back to actions/download-artifact"
+            echo "fetched=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download phase-1 package (fallback)
+        if: steps.forge_artifact_fetch.outputs.fetched != 'true'
+        uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: phase1-package
