@@ -1017,6 +1017,24 @@ fn probe_input_requirement(path: &Path) -> Option<Requirement> {
     None
 }
 
+fn is_gcc_default_lto_plugin_path(value: &str) -> bool {
+    let file_name = Path::new(value)
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or(value);
+    file_name == "liblto_plugin.so" || file_name.starts_with("liblto_plugin.so.")
+}
+
+fn is_gcc_default_plugin_opt(value: &str) -> bool {
+    if value.starts_with("-fresolution=") || value.starts_with("-pass-through=") {
+        return true;
+    }
+    Path::new(value)
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| name == "lto-wrapper")
+}
+
 fn collect_requested_capabilities(
     args: impl IntoIterator<Item = OsString>,
     requirements: &mut Vec<Requirement>,
@@ -1051,15 +1069,31 @@ fn collect_requested_capabilities(
                 capability: Capability::Lto,
                 trigger: "flag:-flto",
             })
-        } else if arg == "-plugin"
-            || arg == "--plugin"
-            || arg.starts_with("-plugin=")
-            || arg.starts_with("--plugin=")
+        } else if arg == "-plugin" || arg == "--plugin" {
+            let is_gcc_default = args
+                .next()
+                .and_then(|value| value.into_string().ok())
+                .is_some_and(|value| is_gcc_default_lto_plugin_path(&value));
+            if is_gcc_default {
+                None
+            } else {
+                Some(Requirement {
+                    capability: Capability::Lto,
+                    trigger: "flag:--plugin",
+                })
+            }
+        } else if let Some(value) = arg
+            .strip_prefix("-plugin=")
+            .or_else(|| arg.strip_prefix("--plugin="))
         {
-            Some(Requirement {
-                capability: Capability::Lto,
-                trigger: "flag:--plugin",
-            })
+            if is_gcc_default_lto_plugin_path(value) {
+                None
+            } else {
+                Some(Requirement {
+                    capability: Capability::Lto,
+                    trigger: "flag:--plugin",
+                })
+            }
         } else if arg.eq_ignore_ascii_case("/ltcg")
             || arg.to_ascii_lowercase().starts_with("/ltcg:")
             || arg.eq_ignore_ascii_case("/gl")
@@ -1090,17 +1124,33 @@ fn collect_requested_capabilities(
                 capability: Capability::DiscardAll,
                 trigger: "flag:--discard-all",
             })
-        } else if arg == "-plugin-opt"
-            || arg.starts_with("-plugin-opt=")
-            || arg == "--plugin-opt"
-            || arg.starts_with("--plugin-opt=")
+        } else if arg == "-plugin-opt" || arg == "--plugin-opt" {
+            let is_gcc_default = args
+                .next()
+                .and_then(|value| value.into_string().ok())
+                .is_some_and(|value| is_gcc_default_plugin_opt(&value));
+            if is_gcc_default {
+                None
+            } else {
+                // rustc `-C linker-plugin-lto` through clang emits `-plugin-opt=…`
+                // with no `-plugin`/`-flto`; bitcode needs lld's real LTO.
+                Some(Requirement {
+                    capability: Capability::Lto,
+                    trigger: "flag:-plugin-opt",
+                })
+            }
+        } else if let Some(value) = arg
+            .strip_prefix("-plugin-opt=")
+            .or_else(|| arg.strip_prefix("--plugin-opt="))
         {
-            // rustc `-C linker-plugin-lto` through clang emits `-plugin-opt=…`
-            // with no `-plugin`/`-flto`; bitcode needs lld's real LTO.
-            Some(Requirement {
-                capability: Capability::Lto,
-                trigger: "flag:-plugin-opt",
-            })
+            if is_gcc_default_plugin_opt(value) {
+                None
+            } else {
+                Some(Requirement {
+                    capability: Capability::Lto,
+                    trigger: "flag:-plugin-opt",
+                })
+            }
         } else if arg == "--fix-cortex-a53-843419" || arg == "-fix-cortex-a53-843419" {
             Some(Requirement {
                 capability: Capability::CortexA53Erratum,
@@ -3325,6 +3375,93 @@ mod tests {
         ];
         let route = select_route_with_env(&argv, BridgeTarget::Elf.into(), None).unwrap();
         assert_eq!(route.engine.name, "reld");
+    }
+
+    #[test]
+    fn gcc_default_lto_plugin_stays_native_without_flto() {
+        // GCC passes liblto_plugin.so + lto-wrapper/-fresolution/-pass-through on every link
+        // even without -flto (reld#255). Ordinary GCC links must stay on native reld.
+        let gcc_default_argv = [
+            "ld.reld",
+            "-plugin",
+            "/usr/libexec/gcc/x86_64-linux-gnu/15/liblto_plugin.so",
+            "-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/15/lto-wrapper",
+            "-plugin-opt=-fresolution=/tmp/cc1234.res",
+            "-plugin-opt=-pass-through=-lgcc",
+            "-plugin-opt=-pass-through=-lc",
+            "foo.o",
+        ];
+        let route = select_route_with_env(
+            &gcc_default_argv
+                .iter()
+                .map(OsString::from)
+                .collect::<Vec<_>>(),
+            BridgeTarget::Elf.into(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(route.engine.name, "reld");
+        assert!(!route.is_bridge());
+
+        let gcc_versioned_argv = [
+            "ld.reld",
+            "--plugin=/usr/libexec/gcc/x86_64-linux-gnu/15/liblto_plugin.so.0.0.0",
+            "-plugin-opt",
+            "/usr/libexec/gcc/x86_64-linux-gnu/15/lto-wrapper",
+            "--plugin-opt",
+            "-fresolution=/tmp/cc5678.res",
+            "--plugin-opt=-pass-through=-lgcc_s",
+            "foo.o",
+        ];
+        let route = select_route_with_env(
+            &gcc_versioned_argv
+                .iter()
+                .map(OsString::from)
+                .collect::<Vec<_>>(),
+            BridgeTarget::Elf.into(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(route.engine.name, "reld");
+        assert!(!route.is_bridge());
+
+        // Real LTO triggers (GCC -flto, LLVMgold.so, non-boilerplate -plugin-opt, or bitcode)
+        // must still route to lld.
+        let gcc_flto_argv = [
+            "ld.reld",
+            "-plugin",
+            "/usr/libexec/gcc/x86_64-linux-gnu/15/liblto_plugin.so",
+            "-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/15/lto-wrapper",
+            "-flto",
+            "foo.o",
+        ];
+        let route = select_route_with_env(
+            &gcc_flto_argv.iter().map(OsString::from).collect::<Vec<_>>(),
+            BridgeTarget::Elf.into(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(route.engine.name, "lld");
+        assert_eq!(route.reason, SelectionReason::Capability("flag:-flto"));
+
+        let llvm_opt_argv = [
+            "ld.reld",
+            "-plugin",
+            "/usr/libexec/gcc/x86_64-linux-gnu/15/liblto_plugin.so",
+            "-plugin-opt=O2",
+            "foo.o",
+        ];
+        let route = select_route_with_env(
+            &llvm_opt_argv.iter().map(OsString::from).collect::<Vec<_>>(),
+            BridgeTarget::Elf.into(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(route.engine.name, "lld");
+        assert_eq!(
+            route.reason,
+            SelectionReason::Capability("flag:-plugin-opt")
+        );
     }
 
     #[test]
