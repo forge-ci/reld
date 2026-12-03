@@ -157,7 +157,9 @@ platform-selector = "crates/reld/src/platform.rs"
 platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**"]
 # actions: write (SEC-002): cache-maint, plus the merge queue's cancel-superseded
 # and cache-janitor jobs (GEN-022, forge-ci/ci.yml#409/#405).
-permissions       = { "id-token: write" = ["release", "build-cross"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor"] }
+# id-token: write: Azure Artifact Signing (release/build-cross) and Forge artifact
+# cache OIDC exchange (phase1-cross-build/phase1-native-run, forge-ci/forge-ci.com#81).
+permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor"] }
 
 # ── Publish ────────────────────────────────────────────────────────────────────
 # reld ships release binaries and a release site; it publishes nothing to PyPI.
