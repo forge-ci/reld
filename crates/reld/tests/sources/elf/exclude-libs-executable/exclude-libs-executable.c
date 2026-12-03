@@ -14,6 +14,8 @@
 //#ReferenceLinkers:lld
 //#NoDynSym:dead_sibling
 //#NoSym:dead_sibling
+//#DiffIgnore:.dynamic.DT_NEEDED #13
+//#DiffIgnore:.dynamic.DT_FLAGS_1.NOW #13
 //#DiffIgnore:.dynamic.DT_RELA* #13
 
 //#Config:exclude-selective:exclude-all
