@@ -1583,3 +1583,95 @@ def test_python_direct_r2_fallbacks_relay_chunked_and_http_unsupported(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_download_plain_retries_transient_500_and_truncation_and_fails_fast_on_403(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    payload = b"presigned-r2-artifact-body-" * 512
+    expected_sha = hashlib.sha256(payload).hexdigest()
+    plan: dict[str, list[str]] = {
+        "/transient500": ["500", "500", "ok"],
+        "/truncated": ["truncate", "ok"],
+        "/forbidden": ["403", "ok"],
+    }
+    hit_counts: dict[str, int] = {"/transient500": 0, "/truncated": 0, "/forbidden": 0}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            route = self.path.split("?", 1)[0]
+            if route not in plan:
+                self.send_response(404)
+                self.end_headers()
+                return
+            idx = hit_counts[route]
+            hit_counts[route] += 1
+            action = plan[route][min(idx, len(plan[route]) - 1)]
+            if action in ("500", "403"):
+                body = f"error {action}".encode("utf-8")
+                self.send_response(int(action))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if action == "truncate":
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload[:128])
+                self.wfile.flush()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    sleeps: list[float] = []
+    monkeypatch.setattr(MOD.time, "sleep", sleeps.append)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        sig_secret = "super-secret-amz-sig-xyz"
+
+        # Case 1: Two consecutive HTTP 500s -> succeeds on attempt 3 with exact SHA-256
+        out_500 = tmp_path / "r2_500.tar"
+        res_500 = MOD._download_plain(
+            f"{base}/transient500?X-Amz-Signature={sig_secret}", out_500, max_retries=5
+        )
+        assert hit_counts["/transient500"] == 3
+        assert res_500 == MOD.DownloadResult(
+            size_bytes=len(payload), sha256=expected_sha, mode="redirect-r2"
+        )
+        assert out_500.read_bytes() == payload
+        assert sleeps == [0.5, 1.0]
+        err = capsys.readouterr().err
+        assert "HTTP 500" in err
+        assert sig_secret not in err
+
+        # Case 2: Mid-stream IncompleteRead resets file & hasher on retry
+        sleeps.clear()
+        out_trunc = tmp_path / "r2_trunc.tar"
+        res_trunc = MOD._download_plain(f"{base}/truncated", out_trunc, max_retries=5)
+        assert hit_counts["/truncated"] == 2
+        assert res_trunc.sha256 == expected_sha
+        assert out_trunc.read_bytes() == payload
+        assert sleeps == [0.5]
+
+        # Case 3: Non-retryable HTTP 403 fails fast with zero retries and zero sleep
+        sleeps.clear()
+        out_403 = tmp_path / "r2_403.tar"
+        with pytest.raises(MOD.urllib.error.HTTPError) as exc_info:
+            MOD._download_plain(f"{base}/forbidden", out_403, max_retries=5)
+        assert exc_info.value.code == 403
+        assert hit_counts["/forbidden"] == 1
+        assert sleeps == []
+    finally:
+        srv.shutdown()
+        srv.server_close()

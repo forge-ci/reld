@@ -46,6 +46,10 @@ DIRECT_R2_MAX_WORKERS = 3
 DIRECT_R2_MAX_PART_RETRIES = 3
 DIRECT_R2_INITIAL_BACKOFF_SECS = 0.25
 DIRECT_R2_MAX_BACKOFF_SECS = 30.0
+DOWNLOAD_PLAIN_MAX_RETRIES = 5
+DOWNLOAD_PLAIN_INITIAL_BACKOFF_SECS = 0.5
+DOWNLOAD_PLAIN_MAX_BACKOFF_SECS = 8.0
+DOWNLOAD_PLAIN_RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -1038,10 +1042,12 @@ def _stream_download(
             time.sleep(0.25 * attempts)
 
 
-def _download_plain(url: str, dest_file: Path) -> DownloadResult:
+def _download_plain_once(url: str, dest_file: Path) -> DownloadResult:
     hasher = hashlib.sha256()
     total = 0
     with urllib.request.urlopen(url, timeout=600.0) as resp, dest_file.open("wb") as f:
+        raw_cl = resp.headers.get("Content-Length")
+        expected_len = int(raw_cl) if raw_cl and raw_cl.isdigit() else None
         while True:
             chunk = resp.read(CHUNK_SIZE)
             if not chunk:
@@ -1049,11 +1055,50 @@ def _download_plain(url: str, dest_file: Path) -> DownloadResult:
             f.write(chunk)
             hasher.update(chunk)
             total += len(chunk)
+        if expected_len is not None and total != expected_len:
+            raise http.client.IncompleteRead(b"", expected_len - total)
     return DownloadResult(
         size_bytes=total,
         sha256=hasher.hexdigest(),
         mode="redirect-r2",
     )
+
+
+def _download_plain(
+    url: str,
+    dest_file: Path,
+    max_retries: int = DOWNLOAD_PLAIN_MAX_RETRIES,
+) -> DownloadResult:
+    for attempt in range(max_retries + 1):
+        try:
+            return _download_plain_once(url, dest_file)
+        except urllib.error.HTTPError as exc:
+            if (
+                exc.code not in DOWNLOAD_PLAIN_RETRYABLE_STATUSES
+                or attempt >= max_retries
+            ):
+                raise
+            reason = f"HTTP {exc.code}"
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+        ) as exc:
+            if attempt >= max_retries:
+                raise
+            reason = f"{type(exc).__name__}: {exc}"
+        delay = min(
+            DOWNLOAD_PLAIN_MAX_BACKOFF_SECS,
+            DOWNLOAD_PLAIN_INITIAL_BACKOFF_SECS * (2**attempt),
+        )
+        print(
+            f"forge-artifact: presigned download attempt {attempt + 1}/{max_retries + 1} "
+            f"failed ({reason}); retrying in {delay:.1f}s",
+            file=sys.stderr,
+        )
+        time.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def _try_local_lan_fetch(
