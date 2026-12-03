@@ -114,3 +114,17 @@ fn argument_errors_honor_the_color_flag() {
     assert!(!output.status.success());
     assert!(!stderr.contains(ESCAPE), "{stderr:?}");
 }
+
+#[test]
+fn native_link_error_exits_with_code_one() {
+    // Match GNU ld, ld.lld, and mold: ordinary link errors exit with status 1,
+    // not -1 (255 on POSIX) (reld#255).
+    let missing_input = run(&[], &[]);
+    assert_eq!(missing_input.status.code(), Some(1));
+
+    let bad_flag = Command::new(reld())
+        .arg("--definitely-not-a-flag")
+        .output()
+        .expect("failed to run reld");
+    assert_eq!(bad_flag.status.code(), Some(1));
+}

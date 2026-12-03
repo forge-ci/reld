@@ -214,5 +214,5 @@ pub fn report_error(error: &Error) {
 
 pub fn report_error_and_exit(error: &Error) -> ! {
     report_error(error);
-    std::process::exit(-1);
+    std::process::exit(1);
 }
