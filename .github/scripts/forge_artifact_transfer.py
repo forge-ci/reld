@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Cross-platform Forge CI streaming artifact transfer helper (forge-ci/forge-ci.com#81).
+"""Cross-platform Forge CI streaming artifact transfer helper (forge-ci/forge-ci.com#81, #90).
 
 Zero third-party dependencies (Python 3 stdlib only) so it runs identically on:
 - Self-hosted Linux x86_64 Dell runners (streams packed `.tar` to local
   `forge-artifact daemon` via `PUT /v1/handoff/{key}` in <1s, or falls back to
-  direct streaming upload to `artifacts.forge-ci.com`)
+  direct-to-R2 / direct streaming upload to `artifacts.forge-ci.com`)
 - GitHub-hosted Linux, macOS, and Windows runners (authenticates via GitHub Actions
-  OIDC exchange at `POST /v1/auth/oidc` with zero static secrets, uploads via direct
-  streaming, or acquires a lease on `artifacts.forge-ci.com` to download from a
-  presigned Cloudflare R2 URL / live cut-through stream, verifying SHA-256 and extracting).
+  OIDC exchange at `POST /v1/auth/oidc` with zero static secrets, uploads large
+  artifacts via Direct-to-R2 presigned multipart or direct streaming, and fetches
+  via presigned Cloudflare R2 URL / live cut-through stream with SHA-256 verification).
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import http.client
 import json
@@ -40,6 +41,11 @@ DEFAULT_COMPRESS = "auto"
 LOCAL_LAN_PROBE_TIMEOUT_SECS = 2.0
 LOCAL_LAN_STREAM_TIMEOUT_SECS = 120.0
 OIDC_TIMEOUT_SECS = 10.0
+DIRECT_R2_MIN_BYTES = 8 * 1024 * 1024
+DIRECT_R2_MAX_WORKERS = 3
+DIRECT_R2_MAX_PART_RETRIES = 3
+DIRECT_R2_INITIAL_BACKOFF_SECS = 0.25
+DIRECT_R2_MAX_BACKOFF_SECS = 30.0
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,28 @@ class DaemonHandoffResult:
 class UploadResult:
     size_bytes: int
     sha256: str
+    mode: str = "direct"
+
+
+@dataclass(frozen=True)
+class DirectR2Part:
+    part_number: int
+    offset: int
+    size: int
+    url: str
+
+
+@dataclass(frozen=True)
+class DirectR2Session:
+    upload_id: str
+    r2_upload_id: str
+    parts: tuple[DirectR2Part, ...]
+
+
+@dataclass(frozen=True)
+class DirectR2CompletedPart:
+    part_number: int
+    etag: str
 
 
 @dataclass(frozen=True)
@@ -344,6 +372,239 @@ def _stream_put_file(
         conn.close()
 
 
+def _parse_direct_r2_part(item: object, file_size: int) -> DirectR2Part:
+    if not isinstance(item, dict):
+        raise RuntimeError("direct-r2/init part entry must be a JSON object")
+    part_number = _optional_int(item.get("part_number"))
+    offset = _optional_int(item.get("offset"))
+    size = _optional_int(item.get("size"))
+    url = _optional_str(item.get("url"))
+    if (
+        part_number is None
+        or part_number < 1
+        or offset is None
+        or offset < 0
+        or size is None
+        or size <= 0
+        or offset + size > file_size
+        or url is None
+    ):
+        raise RuntimeError(f"invalid direct-r2 part descriptor: {item!r}")
+    return DirectR2Part(part_number=part_number, offset=offset, size=size, url=url)
+
+
+def _init_direct_r2_session(
+    base: str,
+    token: str | None,
+    key: str,
+    file_digest: FileDigest,
+    ttl_secs: int | None,
+) -> DirectR2Session | None:
+    payload: dict[str, object] = {
+        "size_bytes": file_digest.size_bytes,
+        "sha256": file_digest.sha256,
+        "content_type": "application/octet-stream",
+    }
+    if ttl_secs is not None:
+        payload["ttl_secs"] = ttl_secs
+    resp = _http_json_request(
+        "POST",
+        f"{base}/v1/direct-r2/init/{key.lstrip('/')}",
+        token=token,
+        payload_json=json.dumps(payload),
+        timeout=30.0,
+    )
+    if resp.status in (404, 405, 501):
+        return None
+    if not (200 <= resp.status < 300):
+        raise RuntimeError(f"direct-r2/init HTTP {resp.status}: {resp.body_text}")
+    parsed: object = json.loads(resp.body_text) if resp.body_text.strip() else {}
+    if not isinstance(parsed, dict):
+        raise RuntimeError(f"invalid direct-r2/init JSON: {resp.body_text}")
+    mode = _optional_str(parsed.get("mode"))
+    if mode != "direct_r2":
+        return None
+    upload_id = _optional_str(parsed.get("upload_id"))
+    r2_upload_id = _optional_str(parsed.get("r2_upload_id"))
+    raw_parts = parsed.get("parts")
+    if (
+        not upload_id
+        or not r2_upload_id
+        or not isinstance(raw_parts, list)
+        or not raw_parts
+    ):
+        raise RuntimeError(f"invalid direct-r2/init response: {resp.body_text}")
+    parts = tuple(
+        _parse_direct_r2_part(item, file_digest.size_bytes) for item in raw_parts
+    )
+    return DirectR2Session(
+        upload_id=upload_id,
+        r2_upload_id=r2_upload_id,
+        parts=parts,
+    )
+
+
+def _put_direct_r2_part_once(
+    tar_path: Path, part: DirectR2Part
+) -> tuple[int, str | None, str]:
+    parsed = urllib.parse.urlparse(part.url)
+    conn = _open_http_conn(parsed, timeout=300.0)
+    path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+    try:
+        # CRITICAL: zero Authorization header on presigned R2 URLs!
+        conn.putrequest("PUT", path)
+        conn.putheader("Content-Length", str(part.size))
+        conn.endheaders()
+        with tar_path.open("rb") as f:
+            f.seek(part.offset)
+            remaining = part.size
+            while remaining > 0:
+                chunk = f.read(min(CHUNK_SIZE, remaining))
+                if not chunk:
+                    raise RuntimeError(
+                        f"short read on direct-r2 part {part.part_number}"
+                    )
+                conn.send(chunk)
+                remaining -= len(chunk)
+        resp = conn.getresponse()
+        body = resp.read().decode("utf-8", "replace")
+        raw_etag = resp.getheader("ETag")
+        etag = (
+            raw_etag.strip() if isinstance(raw_etag, str) and raw_etag.strip() else None
+        )
+        return resp.status, etag, body
+    finally:
+        conn.close()
+
+
+def _attempt_direct_r2_part_put(
+    tar_path: Path, part: DirectR2Part
+) -> tuple[DirectR2CompletedPart | None, str | None]:
+    try:
+        status, etag, body = _put_direct_r2_part_once(tar_path, part)
+    except (OSError, http.client.HTTPException) as exc:
+        return None, f"network error: {exc}"
+    if 200 <= status < 300:
+        if etag:
+            return DirectR2CompletedPart(part_number=part.part_number, etag=etag), None
+        return None, "missing ETag header"
+    if status in (400, 403, 404, 413):
+        raise RuntimeError(f"direct-r2 part {part.part_number} HTTP {status}: {body}")
+    return None, f"HTTP {status}: {body}"
+
+
+def _upload_direct_r2_part(
+    tar_path: Path,
+    part: DirectR2Part,
+    *,
+    max_retries: int | None = None,
+    initial_backoff: float | None = None,
+) -> DirectR2CompletedPart:
+    retries = DIRECT_R2_MAX_PART_RETRIES if max_retries is None else max_retries
+    backoff = (
+        DIRECT_R2_INITIAL_BACKOFF_SECS if initial_backoff is None else initial_backoff
+    )
+    last_err = "unknown error"
+    for attempt in range(retries + 1):
+        done, err = _attempt_direct_r2_part_put(tar_path, part)
+        if done is not None:
+            return done
+        last_err = err or last_err
+        if attempt < retries:
+            time.sleep(backoff)
+            backoff = min(backoff * 2.0, DIRECT_R2_MAX_BACKOFF_SECS)
+    raise RuntimeError(
+        f"direct-r2 part {part.part_number} failed after {retries} retries: {last_err}"
+    )
+
+
+def _upload_direct_r2_parts_concurrent(
+    tar_path: Path,
+    parts: tuple[DirectR2Part, ...],
+    *,
+    max_workers: int | None = None,
+) -> list[DirectR2CompletedPart]:
+    workers = DIRECT_R2_MAX_WORKERS if max_workers is None else max_workers
+    worker_count = max(1, min(workers, len(parts)))
+    completed: list[DirectR2CompletedPart] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
+        futures = [
+            pool.submit(_upload_direct_r2_part, tar_path, part) for part in parts
+        ]
+        try:
+            for fut in concurrent.futures.as_completed(futures):
+                completed.append(fut.result())
+        except Exception:
+            for fut in futures:
+                fut.cancel()
+            raise
+    completed.sort(key=lambda p: p.part_number)
+    return completed
+
+
+def _complete_direct_r2_upload(
+    base: str,
+    token: str | None,
+    key: str,
+    session: DirectR2Session,
+    completed_parts: list[DirectR2CompletedPart],
+    file_digest: FileDigest,
+) -> UploadResult:
+    payload: dict[str, object] = {
+        "upload_id": session.upload_id,
+        "r2_upload_id": session.r2_upload_id,
+        "parts": [
+            {"part_number": p.part_number, "etag": p.etag} for p in completed_parts
+        ],
+        "sha256": file_digest.sha256,
+        "size_bytes": file_digest.size_bytes,
+    }
+    resp = _http_json_request(
+        "POST",
+        f"{base}/v1/direct-r2/complete/{key.lstrip('/')}",
+        token=token,
+        payload_json=json.dumps(payload),
+        timeout=300.0,
+    )
+    if not (200 <= resp.status < 300):
+        raise RuntimeError(f"direct-r2/complete HTTP {resp.status}: {resp.body_text}")
+    parsed_body: object = json.loads(resp.body_text) if resp.body_text.strip() else {}
+    if isinstance(parsed_body, dict):
+        remote_sha = _optional_str(parsed_body.get("sha256"))
+        if remote_sha and remote_sha.lower() != file_digest.sha256.lower():
+            raise RuntimeError(
+                f"upload SHA-256 mismatch: expected {file_digest.sha256}, "
+                f"server reported {remote_sha}"
+            )
+    return UploadResult(
+        size_bytes=file_digest.size_bytes,
+        sha256=file_digest.sha256,
+        mode="direct-r2",
+    )
+
+
+def _try_upload_direct_r2(
+    base: str,
+    token: str | None,
+    key: str,
+    tar_path: Path,
+    ttl_secs: int | None,
+    file_digest: FileDigest,
+    *,
+    min_bytes: int | None = None,
+) -> UploadResult | None:
+    threshold = DIRECT_R2_MIN_BYTES if min_bytes is None else min_bytes
+    if threshold <= 0 or file_digest.size_bytes < threshold:
+        return None
+    session = _init_direct_r2_session(base, token, key, file_digest, ttl_secs)
+    if session is None:
+        return None
+    completed_parts = _upload_direct_r2_parts_concurrent(tar_path, session.parts)
+    return _complete_direct_r2_upload(
+        base, token, key, session, completed_parts, file_digest
+    )
+
+
 def upload_direct_streaming(
     cache_url: str,
     token: str | None,
@@ -351,9 +612,23 @@ def upload_direct_streaming(
     tar_path: Path,
     ttl_secs: int | None,
     digest: FileDigest | None = None,
+    *,
+    direct_r2_min_bytes: int | None = None,
 ) -> UploadResult:
     file_digest = digest if digest is not None else sha256_file(tar_path)
     base = cache_url.rstrip("/")
+    direct_r2_res = _try_upload_direct_r2(
+        base,
+        token,
+        key,
+        tar_path,
+        ttl_secs,
+        file_digest,
+        min_bytes=direct_r2_min_bytes,
+    )
+    if direct_r2_res is not None:
+        return direct_r2_res
+
     headers = {
         "Content-Type": "application/octet-stream",
         "Content-Length": str(file_digest.size_bytes),
@@ -381,7 +656,11 @@ def upload_direct_streaming(
                 f"upload SHA-256 mismatch: expected {file_digest.sha256}, "
                 f"server reported {remote_sha}"
             )
-    return UploadResult(size_bytes=file_digest.size_bytes, sha256=file_digest.sha256)
+    return UploadResult(
+        size_bytes=file_digest.size_bytes,
+        sha256=file_digest.sha256,
+        mode="direct",
+    )
 
 
 def _normalize_native_path(base_dir: Path, raw_path: str) -> str:
@@ -679,7 +958,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         )
         elapsed_ms = int((time.monotonic() - start) * 1000)
         print(
-            f"[forge-artifact] action=handoff mode=direct "
+            f"[forge-artifact] action=handoff mode={upload_res.mode} "
             f"key={args.key} handoff_ms={elapsed_ms} "
             f"bytes={upload_res.size_bytes} sha256_ok=true"
         )
@@ -1081,7 +1360,13 @@ def purge_prefix(
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, dict):
-            deleted = _first_int(parsed, "deleted", "deleted_count")
+            deleted = _first_int(
+                parsed,
+                "deleted",
+                "deleted_r2_objects",
+                "deleted_entries",
+                "deleted_count",
+            )
             bytes_reclaimed = _first_int(
                 parsed, "bytes_reclaimed", "reclaimed_bytes", "freed_bytes"
             )

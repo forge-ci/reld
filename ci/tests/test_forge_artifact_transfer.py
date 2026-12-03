@@ -1290,3 +1290,296 @@ def test_native_fetch_receives_oidc_resolved_token(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@dataclass
+class _DirectR2MockState:
+    lock: threading.Lock
+    base_url: str
+    init_mode: (
+        str  # "direct_r2", "relay_chunked", or HTTP status string like "404"/"501"
+    )
+    part_size: int
+    init_requests: list[tuple[str, str | None, dict[str, object]]]
+    part_puts: list[tuple[int, str | None, bytes]]
+    complete_requests: list[tuple[str, str | None, dict[str, object]]]
+    relay_uploads: list[tuple[str, str | None, bytes]]
+    fail_part_once: set[int]
+
+
+class _DirectR2MockServer(http.server.ThreadingHTTPServer):
+    state: _DirectR2MockState
+
+
+class _DirectR2MockHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _state(self) -> _DirectR2MockState:
+        assert isinstance(self.server, _DirectR2MockServer)
+        return self.server.state
+
+    def _send_json(self, status: int, body: dict[str, object]) -> None:
+        raw = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _handle_init(self, st: _DirectR2MockState, payload: dict[str, object]) -> None:
+        key = self.path.removeprefix("/v1/direct-r2/init/")
+        with st.lock:
+            st.init_requests.append((key, self.headers.get("Authorization"), payload))
+            mode = st.init_mode
+        if mode.isdigit():
+            self._send_json(int(mode), {"error": f"status {mode}"})
+            return
+        if mode == "relay_chunked":
+            self._send_json(
+                200,
+                {"mode": "relay_chunked", "key": key, "reason": "waiter_attached"},
+            )
+            return
+        size_bytes = int(str(payload["size_bytes"]))
+        parts: list[dict[str, object]] = []
+        offset = 0
+        part_num = 1
+        while offset < size_bytes:
+            chunk_len = min(st.part_size, size_bytes - offset)
+            parts.append(
+                {
+                    "part_number": part_num,
+                    "offset": offset,
+                    "size": chunk_len,
+                    "url": f"{st.base_url}/r2-part/{part_num}?X-Amz-Signature=mock",
+                }
+            )
+            offset += chunk_len
+            part_num += 1
+        self._send_json(
+            200,
+            {
+                "mode": "direct_r2",
+                "key": key,
+                "upload_id": "up-direct-1",
+                "r2_upload_id": "r2-mp-1",
+                "part_size": st.part_size,
+                "parts": parts,
+                "expires_at": "2099-01-01T00:00:00Z",
+            },
+        )
+
+    def _handle_complete(
+        self, st: _DirectR2MockState, payload: dict[str, object]
+    ) -> None:
+        key = self.path.removeprefix("/v1/direct-r2/complete/")
+        with st.lock:
+            st.complete_requests.append(
+                (key, self.headers.get("Authorization"), payload)
+            )
+        self._send_json(
+            200,
+            {
+                "key": key,
+                "upload_id": payload["upload_id"],
+                "state": "ready",
+                "size_bytes": payload.get("size_bytes", 0),
+                "sha256": payload.get("sha256", ""),
+                "expires_at": "2099-01-01T00:00:00Z",
+            },
+        )
+
+    def do_POST(self) -> None:
+        st = self._state()
+        length = int(self.headers.get("Content-Length", "0"))
+        payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        if self.path.startswith("/v1/direct-r2/init/"):
+            self._handle_init(st, payload)
+            return
+        if self.path.startswith("/v1/direct-r2/complete/"):
+            self._handle_complete(st, payload)
+            return
+        self._send_json(404, {"error": "not found"})
+
+    def do_PUT(self) -> None:
+        st = self._state()
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length)
+        if self.path.startswith("/r2-part/"):
+            part_str = self.path.removeprefix("/r2-part/").split("?")[0]
+            part_num = int(part_str)
+            with st.lock:
+                st.part_puts.append((part_num, self.headers.get("Authorization"), body))
+                should_fail = part_num in st.fail_part_once
+                if should_fail:
+                    st.fail_part_once.remove(part_num)
+            if should_fail:
+                self._send_json(503, {"error": "transient r2 hiccup"})
+                return
+            etag = f'"{hashlib.md5(body).hexdigest()}"'
+            self.send_response(200)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path.startswith("/v1/upload/"):
+            key = self.path.removeprefix("/v1/upload/")
+            with st.lock:
+                st.relay_uploads.append((key, self.headers.get("Authorization"), body))
+            sha = hashlib.sha256(body).hexdigest()
+            self._send_json(200, {"size_bytes": len(body), "sha256": sha})
+            return
+        self._send_json(404, {"error": "not found"})
+
+
+def _start_direct_r2_server(
+    *, init_mode: str = "direct_r2", part_size: int = 4096
+) -> tuple[_DirectR2MockServer, _DirectR2MockState]:
+    state = _DirectR2MockState(
+        lock=threading.Lock(),
+        base_url="",
+        init_mode=init_mode,
+        part_size=part_size,
+        init_requests=[],
+        part_puts=[],
+        complete_requests=[],
+        relay_uploads=[],
+        fail_part_once=set(),
+    )
+    srv = _DirectR2MockServer(("127.0.0.1", 0), _DirectR2MockHandler)
+    state.base_url = f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.state = state
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, state
+
+
+def test_python_direct_r2_multipart_upload_no_auth_on_presigned_and_telemetry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    srv, state = _start_direct_r2_server(init_mode="direct_r2", part_size=4096)
+    state.fail_part_once.add(2)  # Force retry + backoff on part 2
+    try:
+        monkeypatch.setattr(MOD, "DIRECT_R2_MIN_BYTES", 1024)
+        monkeypatch.setattr(MOD, "DIRECT_R2_INITIAL_BACKOFF_SECS", 0.01)
+
+        dist = tmp_path / "dist"
+        dist.mkdir()
+        (dist / "large.bin").write_bytes(b"direct-r2-multipart-payload!" * 600)
+
+        key = "reld/90/1/hosted-bundle.tar"
+        ho_args = argparse.Namespace(
+            key=key,
+            paths=[str(dist / "large.bin")],
+            base_dir=str(dist),
+            daemon_url=None,
+            cache_url=state.base_url,
+            token="upload-secret",
+            ttl_secs=7200,
+            force_python=True,
+        )
+        assert MOD.cmd_handoff(ho_args) == 0
+
+        # Zero bytes went through Render relay PUT /v1/upload
+        assert state.relay_uploads == []
+        assert len(state.init_requests) == 1
+        init_key, init_auth, init_payload = state.init_requests[0]
+        assert init_key == key
+        assert init_auth == "Bearer upload-secret"
+        assert init_payload["content_type"] == "application/octet-stream"
+        assert init_payload["ttl_secs"] == 7200
+
+        # Presigned PUTs MUST carry ZERO Authorization header; part 2 retried once
+        assert len(state.part_puts) >= 4
+        part_bodies: dict[int, bytes] = {}
+        for part_num, auth_hdr, body in state.part_puts:
+            assert auth_hdr is None, f"presigned PUT leaked auth header: {auth_hdr!r}"
+            part_bodies[part_num] = body
+
+        reassembled = b"".join(part_bodies[n] for n in sorted(part_bodies))
+        assert len(reassembled) == init_payload["size_bytes"]
+        assert hashlib.sha256(reassembled).hexdigest() == init_payload["sha256"]
+
+        # Complete request carries upload_id, r2_upload_id, sorted parts with ETags, sha256
+        assert len(state.complete_requests) == 1
+        comp_key, comp_auth, comp_payload = state.complete_requests[0]
+        assert comp_key == key
+        assert comp_auth == "Bearer upload-secret"
+        assert comp_payload["upload_id"] == "up-direct-1"
+        assert comp_payload["r2_upload_id"] == "r2-mp-1"
+        assert comp_payload["sha256"] == init_payload["sha256"]
+        expected_parts = [
+            {
+                "part_number": n,
+                "etag": f'"{hashlib.md5(part_bodies[n]).hexdigest()}"',
+            }
+            for n in sorted(part_bodies)
+        ]
+        assert comp_payload["parts"] == expected_parts
+
+        out = capsys.readouterr().out.strip()
+        assert re.fullmatch(
+            rf"\[forge-artifact\] action=handoff mode=direct-r2 "
+            rf"key={re.escape(key)} handoff_ms=\d+ bytes={len(reassembled)} "
+            rf"sha256_ok=true",
+            out,
+        ), f"unexpected direct-r2 telemetry: {out!r}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_python_direct_r2_fallbacks_relay_chunked_and_http_unsupported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    srv, state = _start_direct_r2_server(init_mode="relay_chunked", part_size=4096)
+    try:
+        monkeypatch.setattr(MOD, "DIRECT_R2_MIN_BYTES", 1024)
+        tar_path = tmp_path / "payload.tar"
+        payload = b"fallback-payload" * 200
+        tar_path.write_bytes(payload)
+
+        for idx, init_mode in enumerate(("relay_chunked", "404", "405", "501")):
+            state.init_mode = init_mode
+            key = f"reld/90/{idx}/fb.tar"
+            res = MOD.upload_direct_streaming(
+                state.base_url, "up-tok", key, tar_path, ttl_secs=3600
+            )
+            assert res.mode == "direct"
+            assert res.size_bytes == len(payload)
+            assert state.relay_uploads[-1] == (key, "Bearer up-tok", payload)
+            assert state.part_puts == []
+            assert state.complete_requests == []
+
+        # Below DIRECT_R2_MIN_BYTES skips /v1/direct-r2/init completely
+        init_count_before = len(state.init_requests)
+        monkeypatch.setattr(MOD, "DIRECT_R2_MIN_BYTES", len(payload) + 1)
+        res_small = MOD.upload_direct_streaming(
+            state.base_url, "up-tok", "reld/90/small.tar", tar_path, ttl_secs=3600
+        )
+        assert res_small.mode == "direct"
+        assert len(state.init_requests) == init_count_before
+
+        # End-to-end cmd_handoff with relay_chunked emits mode=direct
+        monkeypatch.setattr(MOD, "DIRECT_R2_MIN_BYTES", 1024)
+        state.init_mode = "relay_chunked"
+        ho = argparse.Namespace(
+            key="reld/90/relay/ho.tar",
+            paths=[str(tar_path)],
+            base_dir=str(tmp_path),
+            daemon_url=None,
+            cache_url=state.base_url,
+            token="up-tok",
+            ttl_secs=3600,
+            force_python=True,
+        )
+        assert MOD.cmd_handoff(ho) == 0
+        out = capsys.readouterr().out.strip()
+        assert "action=handoff mode=direct key=reld/90/relay/ho.tar" in out
+    finally:
+        srv.shutdown()
+        srv.server_close()
