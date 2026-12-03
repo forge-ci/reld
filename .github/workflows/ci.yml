@@ -196,6 +196,7 @@ jobs:
       - name: Setup Soldr
         uses: forge-ci/setup-soldr@v0
         with:
+          version: "0.9.65"
           toolchain: "1.98.1"
           linker: platform-default
           cargo-registry-cache: "false"
