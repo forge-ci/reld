@@ -1223,15 +1223,52 @@ def _finalize_fetched_tar(tmp_tar: Path, out_path: Path, extract: bool) -> None:
         shutil.move(str(tmp_tar), str(out_path))
 
 
+DIRECT_R2_READY_MIN_WAIT_SECS = 180.0
+
+
+def _is_direct_r2_inflight_conflict(resp: HttpResponse) -> bool:
+    if resp.status != 409:
+        return False
+    body = resp.body_text.lower()
+    return "directly to r2" in body or "retry once ready" in body
+
+
+def _should_retry_lease(
+    resp: HttpResponse,
+    now: float,
+    not_found_deadline: float,
+    direct_r2_deadline: float,
+) -> bool:
+    if resp.status in (404, 429, 500, 502, 503, 504) and now < not_found_deadline:
+        return True
+    return _is_direct_r2_inflight_conflict(resp) and now < direct_r2_deadline
+
+
 def _acquire_lease(
-    base: str, key: str, token: str | None, wait_secs: int
+    base: str,
+    key: str,
+    token: str | None,
+    wait_secs: int,
+    *,
+    direct_r2_min_wait_secs: float = DIRECT_R2_READY_MIN_WAIT_SECS,
+    poll_interval_secs: float = 0.5,
 ) -> LeaseResponse:
     lease_url = f"{base}/v1/lease/{key.lstrip('/')}"
-    deadline = time.monotonic() + float(wait_secs)
+    start = time.monotonic()
+    not_found_deadline = start + float(wait_secs)
+    direct_r2_deadline = start + max(float(wait_secs), direct_r2_min_wait_secs)
+    last_wait_log = 0.0
     while True:
         resp = _http_json_request("POST", lease_url, token=token, timeout=20.0)
-        if resp.status == 404 and time.monotonic() < deadline:
-            time.sleep(0.5)
+        now = time.monotonic()
+        if _should_retry_lease(resp, now, not_found_deadline, direct_r2_deadline):
+            if _is_direct_r2_inflight_conflict(resp) and now - last_wait_log >= 15.0:
+                print(
+                    f"[forge-artifact] waiting for in-flight direct-to-R2 upload "
+                    f"key={key} elapsed_s={int(now - start)}"
+                )
+                last_wait_log = now
+            time.sleep(poll_interval_secs)
             continue
         if not (200 <= resp.status < 300):
             raise RuntimeError(f"lease failed HTTP {resp.status}: {resp.body_text}")
