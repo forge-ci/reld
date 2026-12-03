@@ -184,7 +184,9 @@ jobs:
     if: ${{ needs.ci-mode.outputs.skip_lint != 'true' }}
     name: Lint
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    # Consolidated 9-target soldr lint + cargo deny + Dylint takes ~40-46m on a
+    # cold 4-vCPU Dell slot (#252); 45m consistently cancels during cleanup.
+    timeout-minutes: 90
     env:
       DYLINT_DIR: dylints/ban_platform_cfg_outside_boundary
       DYLINT_VERSION: 6.2.0
