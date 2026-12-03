@@ -264,7 +264,7 @@ def test_ci_cross_compiles_release_on_linux():
     # Release cross-compile of the Windows target on a Linux runner, via the
     # blessed soldr front door (matches cross-ship.yml's proven shape).
     assert "cross-release:" in text
-    assert "zackees/setup-soldr@main" in text
+    assert "forge-ci/setup-soldr@v0" in text
     assert "cross-targets: ${{ matrix.target }}" in text
     assert "bash ci/static_gate.sh cross-release" in text
     static_gate = (REPO_ROOT / "ci" / "static_gate.sh").read_text()
@@ -347,7 +347,7 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
 
     cross_build = blocks["phase1-cross-build"]
     assert "runs-on: ubuntu-24.04" in cross_build
-    assert "zackees/setup-soldr@main" in cross_build
+    assert "forge-ci/setup-soldr@v0" in cross_build
     # soldr pin policy: setup-soldr's default is the only soldr pin.
     assert "\n          version:" not in cross_build
     assert "soldr cargo nextest archive" in cross_build
@@ -434,14 +434,17 @@ def test_phase1_summary_only_relaxes_missing_log_validation_after_failure():
     assert text.count("--upstream-failed") == 5
 
 
-def test_dylint_job_pins_setup_soldr_and_skips_the_registry_layer():
-    dylint = _job_blocks(WORKFLOW.read_text())["dylint"]
-    assert "zackees/setup-soldr@v0" not in dylint, (
-        "dylint must pin setup-soldr to a SHA, not float on @v0"
-    )
-    assert "zackees/setup-soldr@c6f5541a9a528a5bd3a4dfee911dee3d61cf6db0" in dylint
-    # The legacy-v1 cargo-registry archive drops dylint_internal's template.tar.
-    assert 'cargo-registry-cache: "false"' in dylint
+def test_lint_job_consolidates_soldr_lint_and_skips_the_registry_layer():
+    blocks = _job_blocks(WORKFLOW.read_text())
+    lint = blocks["lint"]
+    assert "forge-ci/setup-soldr@v0" in lint
+    assert "soldr lint --check --locked" in lint
+    assert "needs.ci-mode.outputs.skip_lint != 'true'" in lint
+    assert 'cargo-registry-cache: "false"' in lint
+    for retired in ("hygiene", "dylint", "compile"):
+        assert retired not in blocks, (
+            f"legacy sharded lint job {retired!r} must stay collapsed into lint"
+        )
 
 
 def test_ci_summary_blocks_on_every_unsuccessful_conclusion_except_maintenance_jobs():

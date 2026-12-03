@@ -314,7 +314,7 @@
     "perf-event-open-sys|4.0.0|registry+https://github.com/rust-lang/crates.io-index|7c44fb1c7651a45a3652c4afc6e754e40b3d6e6556f1487e2b230bfc4f33c2a8",
     "perf-event|0.4.8|registry+https://github.com/rust-lang/crates.io-index|b4d6393d9238342159080d79b78cb59c67399a8e7ecfa5d410bd614169e4e823",
     "perfetto-recorder|0.3.3|registry+https://github.com/rust-lang/crates.io-index|ee50f00666bf0c681a805a241afcf131ca3b9da28e79c49d3563be86099e002f",
-    "pin-project-lite|0.2.16|registry+https://github.com/rust-lang/crates.io-index|3b3cff922bd51709b605d9ead9aa71031d81447142d828eb4a6eba76fe619f9b",
+    "pin-project-lite|0.2.19|registry+https://github.com/rust-lang/crates.io-index|f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
     "pkg-config|0.3.32|registry+https://github.com/rust-lang/crates.io-index|7edddbd0b52d732b21ad9a5fab5c704c14cd949e5e9a1ec5929a24fded1b904c",
     "postcard|1.1.3|registry+https://github.com/rust-lang/crates.io-index|6764c3b5dd454e283a30e6dfe78e9b31096d9e32036b5d1eaac7a6119ccb9a24",
     "ppv-lite86|0.2.21|registry+https://github.com/rust-lang/crates.io-index|85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9",
