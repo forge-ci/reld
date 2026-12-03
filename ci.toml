@@ -1,10 +1,10 @@
-# ci.toml — reld's CI contract. Checked and planned by ci-lint (zackees/ci.yml).
+# ci.toml — reld's CI contract. Checked and planned by ci-lint (forge-ci/ci.yml).
 # This file generates no YAML: it bounds what the workflows may do, declares the
 # cache families they actually save, and proves the whole steady footprint fits
 # under the 10 GB per-repository Actions cache cap.
 schema  = 3
 profile = "rust-bin-app"            # a shipped Rust binary (a linker), not a PyPI distribution
-linter  = "zackees/ci.yml@eebef02a4828467adde0ab97df15c7672683c45c"
+linter  = "forge-ci/ci.yml@f8fc3b6771d6fb9ca5444d86e7a88ef04a3057b7"
 
 # ── Platforms ──────────────────────────────────────────────────────────────────
 # Taken from the `runs-on`/`target` pairs the workflows actually use. reld compiles
@@ -144,7 +144,7 @@ cache  = "machine"
 # ── Allowlists ─────────────────────────────────────────────────────────────────
 [allow]
 workflows         = { "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["pull_request", "push:main"], "linker-modes.yml" = ["pull_request", "push:main"], "release.yml" = ["push:tags"] }
-actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "zackees/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login"]
+actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login"]
 # Azure Artifact Signing (Authenticode) for the Windows release archives: azure/login is OIDC
 # (no client secret); these are org-level coordinates, not credentials (release.yml build-cross).
 secrets           = ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_SIGNING_PROFILE", "AZURE_SIGN_PUBLISHER"]

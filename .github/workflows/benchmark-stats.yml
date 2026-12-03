@@ -75,7 +75,7 @@ jobs:
 
       - name: Setup Soldr (prepare cross toolchain)
         id: setup
-        uses: zackees/setup-soldr@main
+        uses: forge-ci/setup-soldr@v0
         with:
           cross-targets: ${{ matrix.target }}
           linker: fast

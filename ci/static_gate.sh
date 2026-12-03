@@ -3,13 +3,18 @@ set -euo pipefail
 
 dylint_dir=dylints/ban_platform_cfg_outside_boundary
 
-case "${1:?expected dependencies, hygiene, dylint, compile, or cross-release}" in
+case "${1:?expected dependencies, hygiene, py-static, dylint, compile, or cross-release}" in
   dependencies)
     python3 ci/check_dependencies.py
     ;;
   hygiene)
-    soldr lint --check --locked
+    env -u RUSTUP_TOOLCHAIN soldr lint --check --locked
     soldr cargo deny check licenses
+    ;;
+  py-static)
+    uvx --from ruff==0.12.10 ruff check ci
+    uvx --from ruff==0.12.10 ruff format --check ci
+    uvx --from basedpyright==1.40.2 --with pillow --with pytest basedpyright
     ;;
   dylint)
     (

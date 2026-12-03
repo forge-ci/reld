@@ -171,6 +171,19 @@ zstd = { version = "0.13.0", default-features = false }
 [profile.dev]
 debug = false
 
+# forge-ci/ci.yml#585 canonical third-party dependency profile (RUST-035).
+# `package."*"` matches every non-workspace dependency so sister repos share
+# identical rustc cache keys across zccache and soldrix bases.
+[profile.dev.package."*"]
+debug = false
+opt-level = 0
+codegen-units = 256
+
+[profile.test.package."*"]
+debug = false
+opt-level = 0
+codegen-units = 256
+
 [profile.release]
 
 [profile.release-debug]
@@ -325,13 +338,27 @@ derive_partial_eq_without_eq = "warn"
 [profile.dev.package."foldhash"]
 opt-level = 2
 
+[workspace.metadata.soldr]
+# Authoritative target list matching `ci.toml` [platforms] (`CT-006`, `RUST-034`).
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "x86_64-pc-windows-msvc",
+  "x86_64-pc-windows-gnu",
+  "aarch64-pc-windows-msvc",
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+]
+
 [workspace.metadata.soldr.lint]
-steps = ["fmt", "clippy"]
+steps = ["fmt", "clippy", "dylint"]
 # Replace these extras with the built-in Python lint suite after forge-ci/soldr#4486.
 extra = [
-  ["uvx", "ruff==0.12.10", "check", "ci"],
-  ["uvx", "ruff==0.12.10", "format", "--check", "ci"],
-  ["uvx", "--with", "pillow", "--with", "pytest", "basedpyright==1.40.2"],
+  ["uvx", "--from", "ruff==0.12.10", "ruff", "check", "ci"],
+  ["uvx", "--from", "ruff==0.12.10", "ruff", "format", "--check", "ci"],
+  ["uvx", "--from", "basedpyright==1.40.2", "--with", "pillow", "--with", "pytest", "basedpyright"],
 ]
 
 [workspace.metadata.dylint]
