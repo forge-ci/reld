@@ -3,7 +3,30 @@
 
 import os
 import sys
+from pathlib import Path
 
 PROOFT = "git+https://github.com/forge-ci/prooft@406c7f99b22fab11b8aee2b063eea33741e15fb5"
 CI_LINT = "git+https://github.com/zackees/ci.yml@eebef02a4828467adde0ab97df15c7672683c45c"
-os.execvp("uvx", ["uvx", "--with", CI_LINT, "--from", PROOFT, "prooft", "--push", *sys.argv[1:]])
+BYPASS_FLAGS = frozenset({"-h", "--help", "--dry-run"})
+
+
+def _soldr_is_paired() -> bool:
+    soldr_home = os.environ.get("SOLDR_HOME", "").strip()
+    root = Path(soldr_home) if soldr_home else Path.home() / ".soldr"
+    return (root / "forge-ci-registration").is_file() or (
+        root / "forge-ci" / "credential.json"
+    ).is_file()
+
+
+raw_argv = sys.argv[1:]
+bypass = (
+    "--local" in raw_argv
+    or os.environ.get("SOLDR_PUSH_LOCAL") == "1"
+    or os.environ.get("SOLDR_REMOTE_GATE") == "1"
+    or any(arg in BYPASS_FLAGS for arg in raw_argv)
+)
+forwarded = [arg for arg in raw_argv if arg != "--local"]
+if not bypass and _soldr_is_paired():
+    os.environ.setdefault("SOLDR_REMOTE_BUILD", "1")
+    os.environ.pop("SOLDR_PORCELAIN", None)
+os.execvp("uvx", ["uvx", "--with", CI_LINT, "--from", PROOFT, "prooft", "--push", *forwarded])
