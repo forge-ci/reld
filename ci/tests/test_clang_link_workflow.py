@@ -10,7 +10,8 @@ def test_clang_replay_is_a_separate_manual_linux_workflow() -> None:
     assert "pull_request:" not in text
     assert "schedule:" not in text
     assert "benchmark-stats.yml" in text
-    assert "runs-on: ubuntu-24.04" in text
+    assert "|| 'ubuntu-24.04'" in text
+    assert "FORGE_QUICK_LABELS" in text
     assert "windows" not in text.lower()
     assert "macos" not in text.lower()
 
