@@ -45,7 +45,7 @@ env:
   # Apple ld from the Xcode selected in phase1-native-run (macos-15 image).
   APPLE_XCODE_APP: /Applications/Xcode_16.4.app
   APPLE_LD_VERSION: "1167.5"
-  LIBTINFO5_VERSION: "6.3-2ubuntu0.3"
+  LIBTINFO5_VERSION: "6.3-2ubuntu0.4"
   # One pinned cargo-nextest for both the archive producer (phase1-cross-build)
   # and the replaying runner (phase1-native-run), so they agree on the archive
   # format. Kept equal to setup-soldr 0.9.18's pinned cargo-nextest; both jobs
@@ -211,7 +211,7 @@ jobs:
         with:
           version: "0.12.3"
       - name: Install cargo-deny
-        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # cargo-deny
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (cargo-deny)
         with:
           tool: cargo-deny@0.22.2
       - run: bash ci/static_gate.sh dependencies
@@ -338,7 +338,7 @@ jobs:
           "${RUNNER_TEMP}/nightly-smoke"
 
       - name: Install host test tooling
-        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # taplo-cli
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (taplo-cli)
         with:
           tool: taplo-cli@0.10.0
 
@@ -774,7 +774,7 @@ jobs:
           prebuild-deps: none
 
       - name: Install host test tooling
-        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # taplo-cli
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (taplo-cli)
         with:
           tool: taplo-cli@0.10.0
 
