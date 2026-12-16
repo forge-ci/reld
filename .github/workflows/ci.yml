@@ -45,7 +45,7 @@ env:
   # Apple ld from the Xcode selected in phase1-native-run (macos-15 image).
   APPLE_XCODE_APP: /Applications/Xcode_16.4.app
   APPLE_LD_VERSION: "1167.5"
-  LIBTINFO5_VERSION: "6.3-2ubuntu0.3"
+  LIBTINFO5_VERSION: "6.3-2ubuntu0.4"
   # One pinned cargo-nextest for both the archive producer (phase1-cross-build)
   # and the replaying runner (phase1-native-run), so they agree on the archive
   # format. Kept equal to setup-soldr 0.9.18's pinned cargo-nextest; both jobs
@@ -211,11 +211,15 @@ jobs:
         with:
           version: "0.12.3"
       - name: Install cargo-deny
-        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # cargo-deny
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (cargo-deny)
         with:
           tool: cargo-deny@0.22.2
       - run: bash ci/static_gate.sh dependencies
-      - run: env -u RUSTUP_TOOLCHAIN soldr lint --check --locked
+      - env:
+          # Isolate uvx from any corrupted shared Dell host UV_CACHE_DIR
+          # (/opt/forge-cache/uv), which causes silent exit-1 (forge-ci/soldr#4994).
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: env -u RUSTUP_TOOLCHAIN soldr lint --check --locked
       - run: soldr cargo deny check licenses
       - name: Check Dylint crate formatting and --no-default-features boundary
         run: |
@@ -338,7 +342,7 @@ jobs:
           "${RUNNER_TEMP}/nightly-smoke"
 
       - name: Install host test tooling
-        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # taplo-cli
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (taplo-cli)
         with:
           tool: taplo-cli@0.10.0
 
@@ -542,6 +546,11 @@ jobs:
       - name: Windows GNU native tests
         if: matrix.kind == 'windows-gnu'
         shell: msys2 {0}
+        env:
+          # Work around soldr's extracted-tree copy_tree/copy_into_dest hitting
+          # Windows MAX_PATH (os error 3) when staging the mingw-w64-gcc syslib;
+          # disabling the extract cache falls back to direct tar unpack_in (\\?\).
+          SOLDR_EXTRACT_CACHE_DIR: off
         run: |
           set -euxo pipefail
           $CARGO_COMMAND build --workspace --all-targets --target "${{ matrix.target }}"
@@ -774,7 +783,7 @@ jobs:
           prebuild-deps: none
 
       - name: Install host test tooling
-        uses: taiki-e/install-action@8261f1f64137bdbc4bc1035170d52408e108cbd4 # taplo-cli
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (taplo-cli)
         with:
           tool: taplo-cli@0.10.0
 

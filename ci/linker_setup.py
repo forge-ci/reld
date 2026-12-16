@@ -52,7 +52,7 @@ _ARCH_ASSETS: dict[str, dict[str, str]] = {
             "https://security.ubuntu.com/ubuntu/pool/universe/n/ncurses/"
             "libtinfo5_{v}_amd64.deb"
         ),
-        "libtinfo5_sha256": "4df4288404108f1a156d014e8764a064e977e34e6d44931ab60451694c03c90d",
+        "libtinfo5_sha256": "ced0914b02b9ea9b1a221c1d273eb454dbb2630a9a2976043044a99be5495a28",
     },
     "aarch64": {
         "mold_url": (
@@ -69,7 +69,7 @@ _ARCH_ASSETS: dict[str, dict[str, str]] = {
             "https://ports.ubuntu.com/ubuntu-ports/pool/universe/n/ncurses/"
             "libtinfo5_{v}_arm64.deb"
         ),
-        "libtinfo5_sha256": "a87dad04d7291e8648947d600cead7d5cf054191854b940142c5ece8b260172c",
+        "libtinfo5_sha256": "d8c61ae4e9264ba85bae13a35742287a82a77676f32dc23a8d0cb978d8f162ba",
     },
 }
 
