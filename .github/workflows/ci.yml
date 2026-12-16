@@ -215,7 +215,11 @@ jobs:
         with:
           tool: cargo-deny@0.22.2
       - run: bash ci/static_gate.sh dependencies
-      - run: env -u RUSTUP_TOOLCHAIN soldr lint --check --locked
+      - env:
+          # Isolate uvx from any corrupted shared Dell host UV_CACHE_DIR
+          # (/opt/forge-cache/uv), which causes silent exit-1 (forge-ci/soldr#4994).
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: env -u RUSTUP_TOOLCHAIN soldr lint --check --locked
       - run: soldr cargo deny check licenses
       - name: Check Dylint crate formatting and --no-default-features boundary
         run: |
