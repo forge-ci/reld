@@ -542,6 +542,11 @@ jobs:
       - name: Windows GNU native tests
         if: matrix.kind == 'windows-gnu'
         shell: msys2 {0}
+        env:
+          # Work around soldr's extracted-tree copy_tree/copy_into_dest hitting
+          # Windows MAX_PATH (os error 3) when staging the mingw-w64-gcc syslib;
+          # disabling the extract cache falls back to direct tar unpack_in (\\?\).
+          SOLDR_EXTRACT_CACHE_DIR: off
         run: |
           set -euxo pipefail
           $CARGO_COMMAND build --workspace --all-targets --target "${{ matrix.target }}"
