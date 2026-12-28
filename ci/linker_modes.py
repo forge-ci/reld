@@ -17,10 +17,40 @@ import sys
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
 
+from ci._env import EnvKey, child_env, snapshot
+from ci._env import get as env_get
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MODE_NAMES = ("fast", "thin-lto", "full-lto")
+
+
+class PlatformKind(Enum):
+    LINUX = "linux"
+    WINDOWS = "windows"
+    MACOS = "macos"
+
+
+class LinkModeKind(Enum):
+    FAST = "fast"
+    THIN_LTO = "thin-lto"
+    FULL_LTO = "full-lto"
+
+
+class RouteKind(Enum):
+    NATIVE = "native"
+    BRIDGE = "bridge"
+
+
+class EngineKind(Enum):
+    RELD = "reld"
+    LLD = "lld"
+    LLD_LINK = "lld-link"
+    LD64_LLD = "ld64.lld"
+
+
+MODE_NAMES = tuple(kind.value for kind in LinkModeKind)
 LLVM_BITCODE_MAGICS = (b"BC\xc0\xde", b"\xde\xc0\x17\x0b")
 ROUTE_PATTERN = re.compile(
     r"reld: engine=(?P<engine>\S+) "
@@ -34,24 +64,45 @@ class PipelineError(RuntimeError):
 
 @dataclass(frozen=True)
 class Mode:
-    name: str
+    kind: LinkModeKind
     clang_flags: tuple[str, ...]
     expects_bitcode: bool
+
+    @property
+    def name(self) -> str:
+        return self.kind.value
 
 
 @dataclass(frozen=True)
 class Host:
-    name: str
+    kind: PlatformKind
     linker_binary: str
     executable_suffix: str
     object_suffix: str
 
+    @property
+    def name(self) -> str:
+        return self.kind.value
+
+    def expected_route(self, mode: Mode) -> tuple[EngineKind, RouteKind]:
+        if self.kind is PlatformKind.LINUX:
+            if mode.kind is LinkModeKind.FAST:
+                return EngineKind.RELD, RouteKind.NATIVE
+            return EngineKind.LLD, RouteKind.BRIDGE
+        if self.kind is PlatformKind.WINDOWS:
+            return EngineKind.LLD_LINK, RouteKind.BRIDGE
+        return EngineKind.LD64_LLD, RouteKind.BRIDGE
+
     def expected_engine(self, mode: Mode) -> tuple[str, str]:
-        if self.name == "linux":
-            return ("reld", "native") if mode.name == "fast" else ("lld", "bridge")
-        if self.name == "windows":
-            return "lld-link", "bridge"
-        return "ld64.lld", "bridge"
+        engine, route = self.expected_route(mode)
+        return engine.value, route.value
+
+
+@dataclass(frozen=True)
+class RouteDecision:
+    engine: EngineKind
+    route_kind: RouteKind
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -64,31 +115,39 @@ class ModeResult:
     executable: str
 
 
-MODES = {
-    "fast": Mode("fast", (), False),
-    "thin-lto": Mode("thin-lto", ("-flto=thin",), True),
-    "full-lto": Mode("full-lto", ("-flto=full",), True),
+@dataclass(frozen=True)
+class ModesReport:
+    schema: int
+    results: tuple[ModeResult, ...]
+
+
+MODES: dict[str, Mode] = {
+    LinkModeKind.FAST.value: Mode(LinkModeKind.FAST, (), False),
+    LinkModeKind.THIN_LTO.value: Mode(LinkModeKind.THIN_LTO, ("-flto=thin",), True),
+    LinkModeKind.FULL_LTO.value: Mode(LinkModeKind.FULL_LTO, ("-flto=full",), True),
 }
 
-HOSTS = {
-    "linux": Host("linux", "reld", "", ".o"),
-    "windows": Host("windows", "reld-link.exe", ".exe", ".obj"),
-    "macos": Host("macos", "reld", "", ".o"),
+HOSTS: dict[str, Host] = {
+    PlatformKind.LINUX.value: Host(PlatformKind.LINUX, "reld", "", ".o"),
+    PlatformKind.WINDOWS.value: Host(
+        PlatformKind.WINDOWS, "reld-link.exe", ".exe", ".obj"
+    ),
+    PlatformKind.MACOS.value: Host(PlatformKind.MACOS, "reld", "", ".o"),
 }
 
 
 def detect_platform(value: str = "auto") -> Host:
     if value != "auto":
         try:
-            return HOSTS[value]
-        except KeyError as error:
+            return HOSTS[PlatformKind(value).value]
+        except ValueError as error:
             raise PipelineError(f"unsupported platform {value!r}") from error
     if sys.platform.startswith("linux"):
-        return HOSTS["linux"]
+        return HOSTS[PlatformKind.LINUX.value]
     if sys.platform == "win32":
-        return HOSTS["windows"]
+        return HOSTS[PlatformKind.WINDOWS.value]
     if sys.platform == "darwin":
-        return HOSTS["macos"]
+        return HOSTS[PlatformKind.MACOS.value]
     raise PipelineError(f"unsupported host platform {sys.platform!r}")
 
 
@@ -116,10 +175,11 @@ def run_checked(
 ) -> subprocess.CompletedProcess[str]:
     command = [os.fspath(arg) for arg in argv]
     print(f"+ {command_text(command)}", flush=True)
+    run_env = None if env is None else child_env(env)
     result = subprocess.run(
         command,
         cwd=cwd,
-        env=None if env is None else dict(env),
+        env=run_env,
         text=True,
         capture_output=True,
         errors="replace",
@@ -182,7 +242,7 @@ def build_linker(
             "--message-format=json-render-diagnostics",
         ],
         cwd=repo_root,
-        env=env,
+        env=child_env(env),
     )
     linker = executable_from_cargo_output(built.stdout, binary_name)
     if linker is None:
@@ -198,7 +258,7 @@ def compile_command(
     output: Path,
     mode: Mode,
 ) -> list[str]:
-    return [compiler, "-c", source, "-o", output, "-O2", *mode.clang_flags]
+    return [compiler, "-c", str(source), "-o", str(output), "-O2", *mode.clang_flags]
 
 
 def link_command(
@@ -209,12 +269,12 @@ def link_command(
     mode: Mode,
     host: Host,
 ) -> list[str]:
-    linker_selector = "reld-link" if host.name == "windows" else str(linker)
+    linker_selector = "reld-link" if host.kind is PlatformKind.WINDOWS else str(linker)
     return [
         compiler,
-        *objects,
+        *(str(obj) for obj in objects),
         "-o",
-        output,
+        str(output),
         f"-fuse-ld={linker_selector}",
         *mode.clang_flags,
     ]
@@ -280,12 +340,12 @@ def exercise_mode(
 ) -> ModeResult:
     mode_dir = root / mode.name
     mode_dir.mkdir(parents=True)
-    command_env = dict(env)
-    command_env["RELD_LOG_ENGINE"] = "1"
-    if host.name == "windows":
-        command_env["PATH"] = os.pathsep.join(
-            [str(linker.parent), command_env.get("PATH", "")]
+    overrides: dict[EnvKey, str] = {EnvKey.RELD_LOG_ENGINE: "1"}
+    if host.kind is PlatformKind.WINDOWS:
+        overrides[EnvKey.PATH] = os.pathsep.join(
+            [str(linker.parent), env.get(EnvKey.PATH.value, "")]
         )
+    command_env = child_env(env, values=overrides)
     sources = write_fixture(mode_dir)
     objects: list[Path] = []
     for source in sources:
@@ -322,11 +382,8 @@ def exercise_mode(
 
 def write_report(path: Path, results: Sequence[ModeResult]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "schema": 1,
-        "results": [asdict(result) for result in results],
-    }
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    report = ModesReport(schema=1, results=tuple(results))
+    path.write_text(json.dumps(asdict(report), indent=2) + "\n", encoding="utf-8")
 
 
 def publish_summary(results: Sequence[ModeResult]) -> None:
@@ -342,7 +399,7 @@ def publish_summary(results: Sequence[ModeResult]) -> None:
     )
     summary = "\n".join(rows) + "\n"
     print(summary)
-    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
         with Path(summary_path).open("a", encoding="utf-8") as handle:
             handle.write(summary)
 
@@ -351,9 +408,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("auto", *HOSTS), default="auto")
     parser.add_argument("--mode", action="append", choices=MODE_NAMES, default=[])
-    parser.add_argument("--compiler", default=os.environ.get("CLANG", "clang"))
+    parser.add_argument("--compiler", default=env_get(EnvKey.CLANG, "clang"))
     parser.add_argument(
-        "--cargo-command", default=os.environ.get("CARGO_COMMAND", "cargo")
+        "--cargo-command", default=env_get(EnvKey.CARGO_COMMAND, "cargo")
     )
     parser.add_argument(
         "--reld", type=Path, help="use a prebuilt linker and skip cargo build"
@@ -363,7 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     host = detect_platform(args.platform)
     modes = select_modes(args.mode)
-    env = dict(os.environ)
+    env = snapshot()
     linker = (
         args.reld.resolve()
         if args.reld

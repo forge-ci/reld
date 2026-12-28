@@ -39,6 +39,8 @@
 //! `reject_darwin_cc_argv` and `flag_table::DARWIN_CC_DRIVER_FLAGS`.
 
 use crate::bail;
+use crate::env::CommandEnvExt as _;
+use crate::env::EnvKey;
 use crate::error::Context;
 use crate::error::Result;
 use crate::platforms::path::EXE_SUFFIX;
@@ -277,7 +279,7 @@ pub const RELD_LOG_ENGINE_ENV: &str = "RELD_LOG_ENGINE";
 pub const RELD_INVOCATION_LOG_ENV: &str = "RELD_INVOCATION_LOG";
 
 fn route_logging_enabled() -> bool {
-    std::env::var_os(RELD_LOG_ENGINE_ENV).is_some()
+    crate::env::is_present(EnvKey::ReldLogEngine)
 }
 
 /// The selected engine and the reason it was selected for one link request.
@@ -828,7 +830,7 @@ fn encode_invocation_record(
 /// artifact and selected engine. Failure to append is an error: silently losing the audit record
 /// would let an acceptance test pass without proving that reld handled the link.
 pub fn log_successful_invocation(argv: &[OsString], route: Route) -> Result<()> {
-    let Some(path) = std::env::var_os(RELD_INVOCATION_LOG_ENV) else {
+    let Some(path) = crate::env::get_os(EnvKey::ReldInvocationLog) else {
         return Ok(());
     };
     let path = PathBuf::from(path);
@@ -1386,21 +1388,19 @@ fn select_route_with_env(
 /// Selects the engine for one raw linker invocation.
 pub fn select_route(argv: &[OsString], target: LinkTarget) -> Result<Route> {
     let native_control_env = [
-        crate::args::VALIDATE_ENV,
-        crate::args::WRITE_LAYOUT_ENV,
-        crate::args::WRITE_TRACE_ENV,
+        EnvKey::ReldValidateOutput,
+        EnvKey::ReldWriteLayout,
+        EnvKey::ReldWriteTrace,
     ]
-    .iter()
-    .any(|name| std::env::var_os(name).is_some());
-    let allow_unsupported_native = std::env::var(crate::args::RELD_UNSUPPORTED_ENV)
-        .ok()
-        .as_deref()
-        == Some("ignore");
+    .into_iter()
+    .any(crate::env::is_present);
+    let allow_unsupported_native =
+        crate::env::get_string(EnvKey::ReldUnsupported).as_deref() == Some("ignore");
 
     select_route_with_policy(
         argv,
         target,
-        std::env::var(RELD_ENGINE_ENV).ok().as_deref(),
+        crate::env::get_string(EnvKey::ReldEngine).as_deref(),
         allow_unsupported_native,
         native_control_env,
     )
@@ -1415,7 +1415,7 @@ pub fn select_route(argv: &[OsString], target: LinkTarget) -> Result<Route> {
 /// 4. Otherwise, a hard error naming `RELD_BRIDGE_LINKER` and what to install.
 fn discover_linker(engine: &Engine) -> Result<PathBuf> {
     debug_assert!(!engine.native);
-    if let Ok(value) = std::env::var(RELD_BRIDGE_LINKER_ENV) {
+    if let Some(value) = crate::env::get_string(EnvKey::ReldBridgeLinker) {
         let path = PathBuf::from(value);
         if !path.exists() {
             bail!(
@@ -1546,7 +1546,7 @@ fn toolchain_dylib_search_env(
 
 /// Searches `PATH` for an executable with the given file name.
 fn find_on_path(file_name: &str) -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH")?;
+    let path_var = crate::env::get_os(EnvKey::Path)?;
     std::env::split_paths(&path_var).find_map(|dir| {
         let candidate = dir.join(file_name);
         candidate.is_file().then_some(candidate)
@@ -1752,8 +1752,9 @@ fn forwarded_args_for_engine<I: IntoIterator<Item = OsString>>(
 /// Without this, every routed link (LTO, `-z text`, `+crt-static`, …) on NixOS loses the
 /// store RUNPATH — the exact rust-lang/rust#162781 failure reld exists to fix.
 fn nix_rpath_flags(argv: &[OsString]) -> Vec<OsString> {
-    let dont_set = std::env::var("NIX_DONT_SET_RPATH").is_ok_and(|v| v == "1");
-    let nix_store = std::env::var("NIX_STORE").unwrap_or_else(|_| "/nix/store".to_owned());
+    let dont_set = crate::env::get_string(EnvKey::NixDontSetRpath).as_deref() == Some("1");
+    let nix_store =
+        crate::env::get_string(EnvKey::NixStore).unwrap_or_else(|| "/nix/store".to_owned());
     nix_rpath_flags_with(argv, &nix_store, dont_set)
 }
 
@@ -1931,7 +1932,7 @@ pub fn run_bridge<I: IntoIterator<Item = OsString>>(argv: I, route: Route) -> Re
         if exit_code != 0 {
             std::process::exit(exit_code);
         }
-        let env_linker = std::env::var_os(RELD_BRIDGE_LINKER_ENV).map(PathBuf::from);
+        let env_linker = crate::env::get_os(EnvKey::ReldBridgeLinker).map(PathBuf::from);
         deploy_runtime_dlls_after_link(&forwarded, engine.format, env_linker.as_deref());
         return Ok(());
     }
@@ -1953,10 +1954,10 @@ pub fn run_bridge<I: IntoIterator<Item = OsString>>(argv: I, route: Route) -> Re
 
     let mut command = std::process::Command::new(&linker);
     command.args(child_args);
-    if let Some((variable, value)) =
-        toolchain_dylib_search_env(&linker, std::env::var_os(TOOLCHAIN_DYLIB_SEARCH.0))
+    if let Some(key) = EnvKey::from_name(TOOLCHAIN_DYLIB_SEARCH.0)
+        && let Some((_, value)) = toolchain_dylib_search_env(&linker, crate::env::get_os(key))
     {
-        command.env(variable, value);
+        command.env_key(key, value);
     }
 
     command.stdin(std::process::Stdio::inherit());
@@ -2059,7 +2060,7 @@ fn deploy_runtime_dlls_after_link(
             eprintln!("reld: runtime DLL up to date {}", name(path));
         }
     }
-    if log || std::env::var_os(RELD_LIB_DEPLOY_VERBOSE_ENV).is_some() {
+    if log || crate::env::is_present(EnvKey::ReldLibDeployVerbose) {
         for warning in &report.warnings {
             eprintln!("reld: warning: {warning}");
         }
@@ -2087,7 +2088,7 @@ fn try_llvm_ld_in_process(
     } else {
         return None;
     };
-    if std::env::var_os(RELD_BRIDGE_LINKER_ENV).is_some() {
+    if crate::env::is_present(EnvKey::ReldBridgeLinker) {
         return None;
     }
     match crate::llvm_ld::invoke(driver, forwarded) {
@@ -2166,25 +2167,7 @@ mod tests {
         );
     }
 
-    struct EnvVarGuard {
-        key: &'static str,
-    }
-
-    impl EnvVarGuard {
-        fn set(key: &'static str, value: &str) -> Self {
-            // SAFETY: Tests are serialized via ENV_LOCK, so no other thread observes this
-            // process's environment concurrently.
-            unsafe { std::env::set_var(key, value) };
-            Self { key }
-        }
-    }
-
-    impl Drop for EnvVarGuard {
-        fn drop(&mut self) {
-            // SAFETY: See above.
-            unsafe { std::env::remove_var(self.key) };
-        }
-    }
+    use crate::env::EnvVarGuard;
 
     fn unique_temp_path(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
@@ -2283,7 +2266,7 @@ mod tests {
     fn env_override_returns_set_path() {
         let _lock = ENV_LOCK.lock().unwrap();
         let fake_linker = TempFile::create("env-override-linker");
-        let _guard = EnvVarGuard::set(RELD_BRIDGE_LINKER_ENV, fake_linker.path().to_str().unwrap());
+        let _guard = EnvVarGuard::set(EnvKey::ReldBridgeLinker, fake_linker.path());
 
         let discovered = discover_linker(Engine::default_for(BridgeTarget::Coff)).unwrap();
         assert_eq!(discovered, fake_linker.path());
@@ -2299,7 +2282,7 @@ mod tests {
     fn env_override_with_nonexistent_path_errors() {
         let _lock = ENV_LOCK.lock().unwrap();
         let missing = unique_temp_path("does-not-exist");
-        let _guard = EnvVarGuard::set(RELD_BRIDGE_LINKER_ENV, missing.to_str().unwrap());
+        let _guard = EnvVarGuard::set(EnvKey::ReldBridgeLinker, &missing);
 
         let err = discover_linker(Engine::default_for(BridgeTarget::Coff)).unwrap_err();
         let message = err.to_string();
@@ -2317,7 +2300,7 @@ mod tests {
     fn successful_invocation_log_records_exact_output_and_route() {
         let _lock = ENV_LOCK.lock().unwrap();
         let log = TempFile::create("successful-invocation.jsonl");
-        let _guard = EnvVarGuard::set(RELD_INVOCATION_LOG_ENV, log.path().to_str().unwrap());
+        let _guard = EnvVarGuard::set(EnvKey::ReldInvocationLog, log.path());
         let argv = vec![
             OsString::from("reld-link"),
             OsString::from("input.obj"),

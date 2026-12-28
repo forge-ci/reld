@@ -19,5 +19,6 @@ testpaths = ["ci/tests"]
 extend-select = ["I"]
 
 [tool.basedpyright]
-include = ["ci"]
+include = ["ci", ".github/scripts"]
+exclude = ["**/__pycache__", ".venv", "target", "external_test_suites"]
 typeCheckingMode = "basic"

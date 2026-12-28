@@ -1589,7 +1589,10 @@ pub(crate) trait Args: std::fmt::Debug + Send + Sync + 'static {
 
         let message = format!("{opt} is not yet supported");
 
-        match env::var(RELD_UNSUPPORTED_ENV).unwrap_or_default().as_str() {
+        match env::get_non_empty(env::EnvKey::ReldUnsupported)
+            .unwrap_or_default()
+            .as_str()
+        {
             "warn" | "" => self.warning(message),
             "ignore" => {}
             "error" => bail!("{message}"),

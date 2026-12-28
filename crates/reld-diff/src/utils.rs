@@ -85,27 +85,78 @@ fn gnu_objdump_available(arch: ArchKind) -> bool {
     }
 }
 
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CrossArchFilter {
+    All,
+    Selected(Vec<ArchKind>),
+}
+
+#[cfg(test)]
+impl CrossArchFilter {
+    fn parse(raw: &str) -> Self {
+        if raw.trim().eq_ignore_ascii_case("all") {
+            return Self::All;
+        }
+        let selected = raw
+            .split(',')
+            .filter_map(|token| match token.trim() {
+                "aarch64" => Some(ArchKind::Aarch64),
+                "riscv64" => Some(ArchKind::RiscV64),
+                "x86_64" => Some(ArchKind::X86_64),
+                "loongarch64" => Some(ArchKind::LoongArch64),
+                "ppc64" | "powerpc64le" => Some(ArchKind::Ppc64),
+                _ => None,
+            })
+            .collect();
+        Self::Selected(selected)
+    }
+
+    fn includes(&self, arch: ArchKind) -> bool {
+        match self {
+            Self::All => true,
+            Self::Selected(arches) => arches.contains(&arch),
+        }
+    }
+}
+
+#[cfg(test)]
+fn host_arch() -> Option<ArchKind> {
+    if cfg!(target_arch = "aarch64") {
+        Some(ArchKind::Aarch64)
+    } else if cfg!(target_arch = "riscv64") {
+        Some(ArchKind::RiscV64)
+    } else if cfg!(target_arch = "x86_64") {
+        Some(ArchKind::X86_64)
+    } else if cfg!(target_arch = "loongarch64") {
+        Some(ArchKind::LoongArch64)
+    } else if cfg!(target_arch = "powerpc64") {
+        Some(ArchKind::Ppc64)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+fn arch_test_enabled(arch: ArchKind) -> bool {
+    host_arch() == Some(arch)
+        || std::env::var("RELD_TEST_CROSS")
+            .is_ok_and(|raw| CrossArchFilter::parse(&raw).includes(arch))
+}
+
 #[test]
 fn test_align_up() {
     // Some distributions don't enable the features in objdump required for disassembly of aarch64,
     // so we only check that we can disassemble if we're running on aarch64 or if test
     // cross-compilation is enabled.
-    if (cfg!(target_arch = "aarch64")
-        || std::env::var("RELD_TEST_CROSS")
-            .is_ok_and(|v| v == "all" || v.split(',').any(|a| a == "aarch64")))
-        && gnu_objdump_available(ArchKind::Aarch64)
-    {
+    if arch_test_enabled(ArchKind::Aarch64) && gnu_objdump_available(ArchKind::Aarch64) {
         assert_eq!(
             decode_insn_with_objdump(&[0xe3, 0x93, 0x44, 0xa9], 0x1000, ArchKind::Aarch64).unwrap(),
             "ldp\tx3, x4, [sp, #72]"
         );
     }
 
-    if (cfg!(target_arch = "riscv64")
-        || std::env::var("RELD_TEST_CROSS")
-            .is_ok_and(|v| v == "all" || v.split(',').any(|a| a == "riscv64")))
-        && gnu_objdump_available(ArchKind::RiscV64)
-    {
+    if arch_test_enabled(ArchKind::RiscV64) && gnu_objdump_available(ArchKind::RiscV64) {
         assert_eq!(
             decode_insn_with_objdump(&[0x00, 0x20, 0xb0, 0x23], 0x1000, ArchKind::RiscV64).unwrap(),
             "fld\tfa2,64(a5)"

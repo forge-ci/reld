@@ -7,6 +7,9 @@ import platform
 import shutil
 from pathlib import Path
 
+from ci._env import EnvKey, env_flag
+from ci._env import get as env_get
+
 REMOVABLE_RUNNER_PATHS = (
     Path("/usr/local/lib/android"),
     Path("/usr/local/.ghcup"),
@@ -22,8 +25,8 @@ def is_root() -> bool:
 def reclaim(paths: tuple[Path, ...] = REMOVABLE_RUNNER_PATHS) -> None:
     if (
         platform.system() != "Linux"
-        or os.environ.get("GITHUB_ACTIONS") != "true"
-        or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+        or not env_flag(EnvKey.GITHUB_ACTIONS)
+        or env_get(EnvKey.RUNNER_ENVIRONMENT) != "github-hosted"
     ):
         raise RuntimeError(
             "runner disk cleanup is restricted to GitHub-hosted ephemeral Linux runners"

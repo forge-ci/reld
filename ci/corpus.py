@@ -55,6 +55,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
 from urllib.request import urlopen
 
+from ci._env import EnvKey, child_env, env_flag, snapshot
+from ci._env import get as env_get
 from ci.benchmark_assets import sha256_file
 from ci.selfhost import section_range
 
@@ -502,7 +504,7 @@ def run_command(
         result = subprocess.run(
             list(argv),
             cwd=cwd,
-            env=env,
+            env=child_env(env),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -577,7 +579,7 @@ def attempt(
     source_root = extract(archive, workdir, project.archive_root)
     # CARGO_TARGET_DIR must sit under the source root: artifacts are resolved relative to it.
     env = attempt_env(
-        project, linker, cc=cc, cxx=cxx, base_env=os.environ, root=source_root
+        project, linker, cc=cc, cxx=cxx, base_env=snapshot(), root=source_root
     )
 
     output_parts: list[str] = []
@@ -704,10 +706,10 @@ def _first_line_of_version(argv: Sequence[str]) -> str:
 
 
 def runner_info(cc: str) -> dict[str, str]:
-    image_os = os.environ.get("ImageOS", "")
-    image_version = os.environ.get("ImageVersion", "")
+    image_os = env_get(EnvKey.IMAGE_OS, "")
+    image_version = env_get(EnvKey.IMAGE_VERSION, "")
     return {
-        "name": os.environ.get("RUNNER_NAME") or platform.node(),
+        "name": env_get(EnvKey.RUNNER_NAME) or platform.node(),
         "os": platform.system(),
         "arch": platform.machine(),
         "image": f"{image_os} {image_version}".strip(),
@@ -717,7 +719,7 @@ def runner_info(cc: str) -> dict[str, str]:
 
 
 def reld_identity(reld: Path) -> tuple[str, str]:
-    commit = os.environ.get("GITHUB_SHA")
+    commit = env_get(EnvKey.GITHUB_SHA)
     if not commit:
         repo_root = Path(__file__).parents[1]
         try:
@@ -838,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
 
     downloads = args.workdir / "downloads"
     results: list[ProjectResult] = []
-    on_ci = os.environ.get("GITHUB_ACTIONS") == "true"
+    on_ci = env_flag(EnvKey.GITHUB_ACTIONS)
     for project in projects:
         result = run_project(
             project, reld, args.workdir, downloads, cc=args.cc, cxx=args.cxx
@@ -868,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = render_summary(report)
     print(summary)
 
-    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    step_summary = env_get(EnvKey.GITHUB_STEP_SUMMARY)
     if step_summary:
         with open(step_summary, "a", encoding="utf-8") as handle:
             handle.write(summary)

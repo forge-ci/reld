@@ -11,11 +11,11 @@ import time
 from argparse import Namespace
 from itertools import pairwise
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from ci import linux_linker_competition as competition
+from ci.clang_link_replay import LinkRecipe
 
 
 def _sha(data: bytes) -> str:
@@ -614,10 +614,12 @@ def test_host_provenance_parses_bounded_host_evidence_and_equivalent_operation_t
         workdir=workdir,
         cgroup_root=cgroup,
         output_path=workdir / "link-output",
-        recipe=SimpleNamespace(
+        recipe=LinkRecipe(
             arguments=("--no-fork", "-o", "{OUTPUT}", "@{CORPUS}/link.rsp"),
             cwd=".",
             environment={"LANG": "C", "LC_ALL": "C", "PATH": "/usr/bin:/bin"},
+            stdout=b"",
+            stderr=b"",
         ),
         contenders=contenders,
         read_text=lambda path: fixtures[str(path)],

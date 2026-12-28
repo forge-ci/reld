@@ -21,11 +21,13 @@ import tarfile
 import threading
 import time
 import urllib.request
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Protocol, TypedDict
 
+from ci._env import EnvKey, EnvSnapshot, child_env, snapshot
 from ci.benchmark_assets import sha256_file
 from ci.clang_link_replay import (
     CORPUS_TOKEN,
@@ -39,29 +41,60 @@ from ci.clang_link_replay import (
 )
 
 LOCK_SCHEMA_VERSION = 1
-EXTERNAL_CONTENDERS = ("bfd", "lld", "mold", "wild")
-CONTENDER_ORDER = (*EXTERNAL_CONTENDERS, "baseline", "candidate")
-CONTENDER_LABELS = {
-    "bfd": "GNU bfd",
-    "lld": "LLD",
-    "mold": "mold",
-    "wild": "Wild",
-    "baseline": "reld baseline",
-    "candidate": "reld candidate",
-}
-RUNNER_ENV_ALLOWLIST = (
-    "BASELINE_SHA",
-    "CI",
-    "GITHUB_ACTIONS",
-    "GITHUB_RUN_ATTEMPT",
-    "GITHUB_RUN_ID",
-    "GITHUB_SHA",
-    "ImageOS",
-    "ImageVersion",
-    "RUNNER_ARCH",
-    "RUNNER_ENVIRONMENT",
-    "RUNNER_OS",
+
+
+class ContenderId(Enum):
+    BFD = "bfd"
+    LLD = "lld"
+    MOLD = "mold"
+    WILD = "wild"
+    BASELINE = "baseline"
+    CANDIDATE = "candidate"
+
+
+class MetricName(Enum):
+    WALL_SECONDS = "wall_seconds"
+    PEAK_RSS_KIB = "peak_rss_kib"
+
+
+class RunPhase(Enum):
+    WARMUP = "warmup"
+    SAMPLE = "sample"
+
+
+EXTERNAL_CONTENDERS = (
+    ContenderId.BFD.value,
+    ContenderId.LLD.value,
+    ContenderId.MOLD.value,
+    ContenderId.WILD.value,
 )
+CONTENDER_ORDER = (
+    *EXTERNAL_CONTENDERS,
+    ContenderId.BASELINE.value,
+    ContenderId.CANDIDATE.value,
+)
+CONTENDER_LABELS = {
+    ContenderId.BFD.value: "GNU bfd",
+    ContenderId.LLD.value: "LLD",
+    ContenderId.MOLD.value: "mold",
+    ContenderId.WILD.value: "Wild",
+    ContenderId.BASELINE.value: "reld baseline",
+    ContenderId.CANDIDATE.value: "reld candidate",
+}
+RUNNER_ENV_KEYS = (
+    EnvKey.BASELINE_SHA,
+    EnvKey.CI,
+    EnvKey.GITHUB_ACTIONS,
+    EnvKey.GITHUB_RUN_ATTEMPT,
+    EnvKey.GITHUB_RUN_ID,
+    EnvKey.GITHUB_SHA,
+    EnvKey.IMAGE_OS,
+    EnvKey.IMAGE_VERSION,
+    EnvKey.RUNNER_ARCH,
+    EnvKey.RUNNER_ENVIRONMENT,
+    EnvKey.RUNNER_OS,
+)
+RUNNER_ENV_ALLOWLIST = tuple(key.value for key in RUNNER_ENV_KEYS)
 RECIPE_ENV_ALLOWLIST = frozenset(
     {"LANG", "LC_ALL", "LC_MESSAGES", "LC_NUMERIC", "PATH", "SOURCE_DATE_EPOCH", "TZ"}
 )
@@ -123,6 +156,197 @@ class CompetitionError(RuntimeError):
     """A lock, correctness gate, cgroup collector, or statistics contract failed."""
 
 
+@dataclass(frozen=True)
+class ComparatorRecipe:
+    remove_arguments: tuple[str, ...]
+    extra_arguments: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ComparatorEntry:
+    url: str
+    archive_sha256: str
+    binary_path: str
+    binary_sha256: str
+    version_argv: tuple[str, ...]
+    version_stdout: str
+    version_stderr: str
+    recipe: ComparatorRecipe
+
+
+@dataclass(frozen=True)
+class ComparatorLock:
+    schema_version: int
+    comparators: Mapping[str, ComparatorEntry]
+
+
+@dataclass(frozen=True)
+class MedianSummary:
+    median: float
+    median_absolute_deviation: float
+    min: float
+    max: float
+    bootstrap_95_ci: list[float]
+
+
+@dataclass(frozen=True)
+class PairedMetricDelta:
+    improvement_fraction: float
+    bootstrap_95_ci: list[float]
+
+
+@dataclass(frozen=True)
+class SampleMetricBackend:
+    wall_seconds: str
+    peak_rss_kib: str
+
+
+@dataclass(frozen=True)
+class CompetitionSample:
+    contender: str
+    round: int
+    position: int
+    order: list[str]
+    wall_seconds: float
+    peak_rss_kib: float
+    cgroup_memory_peak_bytes: int
+    cgroup_cpu_usec: int
+    metric_backend: SampleMetricBackend
+    output_sha256: str
+
+
+@dataclass(frozen=True)
+class RssSelfTestResult:
+    allocation_bytes_per_process: int
+    peak_rss_kib: int
+    lower_bound_kib: int
+    upper_bound_kib: int
+
+
+@dataclass(frozen=True)
+class MountInfo:
+    mount_point: str
+    filesystem: str
+    source: str
+    mount_options: str
+    super_options: str
+
+
+@dataclass(frozen=True)
+class ContenderIdentity:
+    sha256: str
+    artifacts: list[str]
+
+
+class RecipeLike(Protocol):
+    @property
+    def arguments(self) -> Sequence[str]: ...
+
+    @property
+    def cwd(self) -> str: ...
+
+    @property
+    def environment(self) -> Mapping[str, str]: ...
+
+
+class ContenderIdentityJson(TypedDict):
+    sha256: str
+    artifacts: list[str]
+
+
+class IdentityGateJson(TypedDict):
+    reld_identity: ContenderIdentityJson
+    comparators: dict[str, ContenderIdentityJson]
+
+
+class DesignMetadataJson(TypedDict):
+    name: str
+    contenders: int
+    blocks: int
+
+
+class WarmupEntryJson(TypedDict):
+    round: int
+    order: list[str]
+
+
+class RoundEntryJson(TypedDict):
+    round: int
+    block: int
+    order: list[str]
+
+
+class RoundPlanJson(TypedDict):
+    seed: int
+    design: DesignMetadataJson
+    warmups: list[WarmupEntryJson]
+    rounds: list[RoundEntryJson]
+
+
+class PairedMetricDeltaJson(TypedDict):
+    improvement_fraction: float
+    bootstrap_95_ci: list[float]
+
+
+class HostUnameJson(TypedDict):
+    sysname: str
+    release: str
+    version: str
+    machine: str
+
+
+class HostInfoJson(TypedDict):
+    uname: HostUnameJson
+    cpu_model: str | None
+    cpu_count: int | None
+    sched_affinity: list[int]
+    cpuset_effective: str | None
+    memtotal_kib: int | None
+    loadavg: str
+    pressure: dict[str, dict[str, dict[str, float | int]]]
+
+
+class CommandRecordJson(TypedDict):
+    argv: list[str]
+    cwd: str
+    environment: dict[str, str]
+
+
+class CgroupInfoJson(TypedDict):
+    path: str
+    controllers: list[str]
+    subtree_control: list[str]
+
+
+class HostProvenanceJson(TypedDict):
+    runner_image_env: dict[str, str]
+    runtime: dict[str, str]
+    host: HostInfoJson
+    filesystems: dict[str, dict[str, str] | None]
+    cgroup: CgroupInfoJson
+    commands: dict[str, CommandRecordJson]
+
+
+@dataclass(frozen=True)
+class RoundEntry:
+    round: int
+    block: int
+    order: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class WarmupEntry:
+    round: int
+    order: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DesignMetadata:
+    name: str
+    contenders: int
+    blocks: int
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -147,16 +371,23 @@ def _require_string(value: object, field: str, *, empty: bool = False) -> str:
     return value
 
 
-def validate_comparator_lock(lock: object) -> dict[str, Any]:
-    if not isinstance(lock, dict) or lock.get("schema_version") != LOCK_SCHEMA_VERSION:
+def parse_comparator_lock(lock: object) -> ComparatorLock:
+    if (
+        not isinstance(lock, Mapping)
+        or lock.get("schema_version") != LOCK_SCHEMA_VERSION
+    ):
         raise CompetitionError(f"schema_version must be {LOCK_SCHEMA_VERSION}")
     comparators = lock.get("comparators")
-    if not isinstance(comparators, dict) or tuple(comparators) != EXTERNAL_CONTENDERS:
+    if (
+        not isinstance(comparators, Mapping)
+        or tuple(comparators) != EXTERNAL_CONTENDERS
+    ):
         raise CompetitionError(
             "comparators must contain exactly bfd, lld, mold, wild in fixed order"
         )
+    parsed_entries: dict[str, ComparatorEntry] = {}
     for label, entry in comparators.items():
-        if not isinstance(entry, dict):
+        if not isinstance(entry, Mapping):
             raise CompetitionError(f"comparators.{label} must be an object")
         url = _require_string(entry.get("url"), f"comparators.{label}.url")
         if (
@@ -167,7 +398,7 @@ def validate_comparator_lock(lock: object) -> dict[str, Any]:
             raise CompetitionError(
                 f"comparators.{label}.url must be an immutable release URL"
             )
-        _require_sha256(
+        archive_sha256 = _require_sha256(
             entry.get("archive_sha256"), f"comparators.{label}.archive_sha256"
         )
         binary_path = _require_string(
@@ -177,7 +408,7 @@ def validate_comparator_lock(lock: object) -> dict[str, Any]:
             raise CompetitionError(
                 f"comparators.{label}.binary_path must be relative and safe"
             )
-        _require_sha256(
+        binary_sha256 = _require_sha256(
             entry.get("binary_sha256"), f"comparators.{label}.binary_sha256"
         )
         argv = entry.get("version_argv")
@@ -189,29 +420,51 @@ def validate_comparator_lock(lock: object) -> dict[str, Any]:
             raise CompetitionError(
                 f"comparators.{label}.version_argv must be a non-empty string array"
             )
-        _require_string(
+        version_stdout = _require_string(
             entry.get("version_stdout"),
             f"comparators.{label}.version_stdout",
             empty=True,
         )
-        _require_string(
+        version_stderr = _require_string(
             entry.get("version_stderr"),
             f"comparators.{label}.version_stderr",
             empty=True,
         )
         recipe = entry.get("recipe")
         if (
-            not isinstance(recipe, dict)
+            not isinstance(recipe, Mapping)
             or recipe.get("remove_arguments") != ["--no-fork"]
             or recipe.get("extra_arguments") != []
         ):
             raise CompetitionError(
                 f"comparators.{label}.recipe must be the exact default-fork recipe"
             )
+        parsed_entries[str(label)] = ComparatorEntry(
+            url=url,
+            archive_sha256=archive_sha256,
+            binary_path=binary_path,
+            binary_sha256=binary_sha256,
+            version_argv=tuple(argv),
+            version_stdout=version_stdout,
+            version_stderr=version_stderr,
+            recipe=ComparatorRecipe(
+                remove_arguments=("--no-fork",),
+                extra_arguments=(),
+            ),
+        )
+    return ComparatorLock(
+        schema_version=LOCK_SCHEMA_VERSION,
+        comparators=parsed_entries,
+    )
+
+
+def validate_comparator_lock(lock: object) -> dict[str, object]:
+    parse_comparator_lock(lock)
+    assert isinstance(lock, dict)
     return lock
 
 
-def load_comparator_lock(path: Path) -> dict[str, Any]:
+def load_comparator_lock(path: Path) -> dict[str, object]:
     try:
         return validate_comparator_lock(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError) as error:
@@ -247,19 +500,22 @@ def _safe_extract(archive_path: Path, destination: Path) -> None:
 
 
 def provision_comparators(
-    lock: dict[str, Any], output_dir: Path, *, fetch: Callable[[str], bytes] = _download
+    lock: Mapping[str, object],
+    output_dir: Path,
+    *,
+    fetch: Callable[[str], bytes] = _download,
 ) -> dict[str, Path]:
     """Fetch each pinned archive, verify every byte, and expose a fixed label path."""
-    lock = validate_comparator_lock(lock)
+    parsed = parse_comparator_lock(lock)
     output_dir.mkdir(parents=True, exist_ok=True)
     result: dict[str, Path] = {}
     for label in EXTERNAL_CONTENDERS:
-        entry = lock["comparators"][label]
-        data = fetch(entry["url"])
+        entry = parsed.comparators[label]
+        data = fetch(entry.url)
         actual = _sha256_bytes(data)
-        if actual != entry["archive_sha256"]:
+        if actual != entry.archive_sha256:
             raise CompetitionError(
-                f"{label} archive SHA-256 mismatch: expected {entry['archive_sha256']}, got {actual}"
+                f"{label} archive SHA-256 mismatch: expected {entry.archive_sha256}, got {actual}"
             )
         archive = output_dir / f".{label}.{os.getpid()}.archive"
         staging = output_dir / f".{label}.{os.getpid()}.extract"
@@ -272,12 +528,12 @@ def provision_comparators(
                 shutil.rmtree(staging)
             staging.mkdir()
             _safe_extract(archive, staging)
-            source = (staging / entry["binary_path"]).resolve()
+            source = (staging / entry.binary_path).resolve()
             if not source.is_file() or not source.is_relative_to(staging.resolve()):
                 raise CompetitionError(
-                    f"{label} archive lacks checked binary {entry['binary_path']}"
+                    f"{label} archive lacks checked binary {entry.binary_path}"
                 )
-            if sha256_file(source) != entry["binary_sha256"]:
+            if sha256_file(source) != entry.binary_sha256:
                 raise CompetitionError(f"{label} binary SHA-256 mismatch")
             if destination.is_symlink() or destination.is_file():
                 destination.unlink()
@@ -285,16 +541,14 @@ def provision_comparators(
                 shutil.rmtree(destination)
             os.replace(staging, destination)
             installed = True
-            binary = destination / entry["binary_path"]
+            binary = destination / entry.binary_path
             completed = subprocess.run(
-                [binary, *entry["version_argv"]], capture_output=True, check=False
+                [binary, *entry.version_argv], capture_output=True, check=False
             )
             if (
                 completed.returncode
-                or completed.stdout.decode("utf-8", "replace")
-                != entry["version_stdout"]
-                or completed.stderr.decode("utf-8", "replace")
-                != entry["version_stderr"]
+                or completed.stdout.decode("utf-8", "replace") != entry.version_stdout
+                or completed.stderr.decode("utf-8", "replace") != entry.version_stderr
             ):
                 raise CompetitionError(f"{label} exact version output mismatch")
             result[label] = binary
@@ -330,7 +584,7 @@ def identity_gate(
     native_oracle: Callable[[Path], bool],
     artifact_dir: Path,
     output_path: Path,
-) -> dict[str, Any]:
+) -> IdentityGateJson:
     """Prove baseline/candidate equivalence and external self-determinism before timing."""
     if tuple(contenders) != CONTENDER_ORDER:
         raise CompetitionError(
@@ -338,7 +592,11 @@ def identity_gate(
         )
     artifact_dir.mkdir(parents=True, exist_ok=True)
     artifacts: dict[str, list[Path]] = {}
-    for label in ("baseline", "candidate", *EXTERNAL_CONTENDERS):
+    for label in (
+        ContenderId.BASELINE.value,
+        ContenderId.CANDIDATE.value,
+        *EXTERNAL_CONTENDERS,
+    ):
         paths: list[Path] = []
         for run in (1, 2):
             output_path.unlink(missing_ok=True)
@@ -359,8 +617,8 @@ def identity_gate(
         label: [sha256_file(path) for path in paths]
         for label, paths in artifacts.items()
     }
-    reference = artifacts["baseline"][0]
-    for label in ("baseline", "candidate"):
+    reference = artifacts[ContenderId.BASELINE.value][0]
+    for label in (ContenderId.BASELINE.value, ContenderId.CANDIDATE.value):
         for path in artifacts[label]:
             difference = first_differing_offset(reference, path)
             if difference is not None:
@@ -376,28 +634,36 @@ def identity_gate(
                 raise CompetitionError(
                     f"reld raw artifact mismatch at first differing offset {difference}"
                 )
-    external: dict[str, Any] = {}
+    external: dict[str, ContenderIdentityJson] = {}
     for label in EXTERNAL_CONTENDERS:
         if hashes[label][0] != hashes[label][1]:
             raise CompetitionError(f"{label} failed two-run self-determinism")
+        ext_identity = ContenderIdentity(
+            sha256=hashes[label][0],
+            artifacts=[str(path) for path in artifacts[label]],
+        )
         external[label] = {
-            "sha256": hashes[label][0],
-            "artifacts": [str(path) for path in artifacts[label]],
+            "sha256": ext_identity.sha256,
+            "artifacts": ext_identity.artifacts,
         }
+    reld_identity = ContenderIdentity(
+        sha256=hashes[ContenderId.BASELINE.value][0],
+        artifacts=[
+            str(path)
+            for label in (ContenderId.BASELINE.value, ContenderId.CANDIDATE.value)
+            for path in artifacts[label]
+        ],
+    )
     return {
         "reld_identity": {
-            "sha256": hashes["baseline"][0],
-            "artifacts": [
-                str(path)
-                for label in ("baseline", "candidate")
-                for path in artifacts[label]
-            ],
+            "sha256": reld_identity.sha256,
+            "artifacts": reld_identity.artifacts,
         },
         "comparators": external,
     }
 
 
-def round_plan(*, samples: int, warmups: int, seed: int) -> dict[str, Any]:
+def round_plan(*, samples: int, warmups: int, seed: int) -> RoundPlanJson:
     if warmups < MIN_WARMUPS:
         raise CompetitionError(f"at least two warmups are required (got {warmups})")
     if samples < MIN_SAMPLES or samples % len(CONTENDER_ORDER):
@@ -407,7 +673,7 @@ def round_plan(*, samples: int, warmups: int, seed: int) -> dict[str, Any]:
     rng = random.Random(seed)
     warmup_labels = list(CONTENDER_ORDER)
     rng.shuffle(warmup_labels)
-    rounds: list[dict[str, Any]] = []
+    rounds: list[RoundEntry] = []
     for block in range(samples // len(CONTENDER_ORDER)):
         labels = list(CONTENDER_ORDER)
         rng.shuffle(labels)
@@ -415,28 +681,42 @@ def round_plan(*, samples: int, warmups: int, seed: int) -> dict[str, Any]:
         rng.shuffle(rows)
         for row in rows:
             rounds.append(
-                {
-                    "round": len(rounds),
-                    "block": block,
-                    "order": [labels[index] for index in row],
-                }
+                RoundEntry(
+                    round=len(rounds),
+                    block=block,
+                    order=tuple(labels[index] for index in row),
+                )
             )
+    design = DesignMetadata(
+        name="seeded-even-n-williams",
+        contenders=len(CONTENDER_ORDER),
+        blocks=samples // len(CONTENDER_ORDER),
+    )
+    warmup_entries = [
+        WarmupEntry(
+            round=index,
+            order=tuple(
+                warmup_labels[index % len(warmup_labels) :]
+                + warmup_labels[: index % len(warmup_labels)]
+            ),
+        )
+        for index in range(warmups)
+    ]
     return {
         "seed": seed,
         "design": {
-            "name": "seeded-even-n-williams",
-            "contenders": len(CONTENDER_ORDER),
-            "blocks": samples // len(CONTENDER_ORDER),
+            "name": design.name,
+            "contenders": design.contenders,
+            "blocks": design.blocks,
         },
         "warmups": [
-            {
-                "round": index,
-                "order": warmup_labels[index % len(warmup_labels) :]
-                + warmup_labels[: index % len(warmup_labels)],
-            }
-            for index in range(warmups)
+            {"round": entry.round, "order": list(entry.order)}
+            for entry in warmup_entries
         ],
-        "rounds": rounds,
+        "rounds": [
+            {"round": entry.round, "block": entry.block, "order": list(entry.order)}
+            for entry in rounds
+        ],
     }
 
 
@@ -454,19 +734,20 @@ def _bootstrap_median_ci(values: list[float], *, seed: int) -> list[float]:
     ]
 
 
-def _median_summary(values: list[float], *, seed: int) -> dict[str, Any]:
+def _median_summary(values: list[float], *, seed: int) -> dict[str, object]:
     if not values:
         raise CompetitionError("cannot summarize empty measurements")
     median = statistics.median(values)
-    return {
-        "median": median,
-        "median_absolute_deviation": statistics.median(
+    summary = MedianSummary(
+        median=median,
+        median_absolute_deviation=statistics.median(
             abs(value - median) for value in values
         ),
-        "min": min(values),
-        "max": max(values),
-        "bootstrap_95_ci": _bootstrap_median_ci(values, seed=seed),
-    }
+        min=min(values),
+        max=max(values),
+        bootstrap_95_ci=_bootstrap_median_ci(values, seed=seed),
+    )
+    return asdict(summary)
 
 
 def _stable_seed(*parts: str) -> int:
@@ -502,11 +783,31 @@ def _bootstrap_improvement(
     ]
 
 
+def _sample_metric_float(sample: Mapping[str, object], metric: MetricName) -> float:
+    raw = sample.get(metric.value)
+    if not isinstance(raw, (int, float)) or isinstance(raw, bool):
+        raise CompetitionError(f"sample {metric.value} must be numeric")
+    return float(raw)
+
+
 def paired_comparison(
-    baseline: list[dict[str, Any]], candidate: list[dict[str, Any]], *, seed: int
-) -> dict[str, Any]:
-    base = {sample.get("round"): sample for sample in baseline}
-    cand = {sample.get("round"): sample for sample in candidate}
+    baseline: Sequence[Mapping[str, object]],
+    candidate: Sequence[Mapping[str, object]],
+    *,
+    seed: int,
+) -> dict[str, PairedMetricDeltaJson]:
+    base: dict[int, Mapping[str, object]] = {}
+    cand: dict[int, Mapping[str, object]] = {}
+    for sample in baseline:
+        round_id = sample.get("round")
+        if not isinstance(round_id, int) or isinstance(round_id, bool):
+            raise CompetitionError("paired comparisons require integer round ids")
+        base[round_id] = sample
+    for sample in candidate:
+        round_id = sample.get("round")
+        if not isinstance(round_id, int) or isinstance(round_id, bool):
+            raise CompetitionError("paired comparisons require integer round ids")
+        cand[round_id] = sample
     if (
         set(base) != set(cand)
         or len(base) != len(baseline)
@@ -515,21 +816,29 @@ def paired_comparison(
         raise CompetitionError(
             "paired comparisons require the same round ids exactly once"
         )
-    result: dict[str, Any] = {}
-    for metric in ("wall_seconds", "peak_rss_kib"):
-        baseline_values = [float(base[round_id][metric]) for round_id in sorted(base)]
-        candidate_values = [float(cand[round_id][metric]) for round_id in sorted(base)]
-        result[metric] = {
-            "improvement_fraction": 1
+    result: dict[str, PairedMetricDeltaJson] = {}
+    for metric in (MetricName.WALL_SECONDS, MetricName.PEAK_RSS_KIB):
+        baseline_values = [
+            _sample_metric_float(base[round_id], metric) for round_id in sorted(base)
+        ]
+        candidate_values = [
+            _sample_metric_float(cand[round_id], metric) for round_id in sorted(base)
+        ]
+        delta = PairedMetricDelta(
+            improvement_fraction=1
             - statistics.median(candidate_values) / statistics.median(baseline_values),
-            "bootstrap_95_ci": _bootstrap_improvement(
+            bootstrap_95_ci=_bootstrap_improvement(
                 baseline_values, candidate_values, seed=seed
             ),
+        )
+        result[metric.value] = {
+            "improvement_fraction": delta.improvement_fraction,
+            "bootstrap_95_ci": delta.bootstrap_95_ci,
         }
     return result
 
 
-def validate_sample(sample: object) -> dict[str, Any]:
+def validate_sample(sample: object) -> dict[str, object]:
     if not isinstance(sample, dict):
         raise CompetitionError("sample must be an object")
     if sample.get("contender") not in CONTENDER_ORDER:
@@ -554,8 +863,8 @@ def validate_sample(sample: object) -> dict[str, Any]:
     ):
         raise CompetitionError("sample position must select its contender from order")
     for field in (
-        "wall_seconds",
-        "peak_rss_kib",
+        MetricName.WALL_SECONDS.value,
+        MetricName.PEAK_RSS_KIB.value,
         "cgroup_memory_peak_bytes",
         "cgroup_cpu_usec",
     ):
@@ -564,8 +873,8 @@ def validate_sample(sample: object) -> dict[str, Any]:
     backend = sample.get("metric_backend")
     if (
         not isinstance(backend, dict)
-        or backend.get("wall_seconds") != WALL_CLOCK_BACKEND
-        or backend.get("peak_rss_kib") != RSS_BACKEND
+        or backend.get(MetricName.WALL_SECONDS.value) != WALL_CLOCK_BACKEND
+        or backend.get(MetricName.PEAK_RSS_KIB.value) != RSS_BACKEND
     ):
         raise CompetitionError("sample must use validated whole-tree RSS backend")
     _require_sha256(sample.get("output_sha256"), "sample output_sha256")
@@ -638,7 +947,7 @@ class CgroupLauncher:
             process = subprocess.Popen(
                 cgroup_launcher_command(cgroup, ready_write, go_read, command),
                 cwd=cwd,
-                env=environment,
+                env=child_env(environment),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 pass_fds=(ready_write, go_read),
@@ -861,7 +1170,7 @@ def validate_rss_measurement(cgroup_root: Path, workdir: Path) -> dict[str, int]
             str(pid_file),
         ]
         launcher = CgroupLauncher.start(
-            trial.path, command, cwd=workdir, environment=dict(os.environ)
+            trial.path, command, cwd=workdir, environment=snapshot()
         )
         launcher.release()
         deadline = time.monotonic() + LAUNCHER_READY_TIMEOUT_SECONDS
@@ -895,12 +1204,14 @@ def validate_rss_measurement(cgroup_root: Path, workdir: Path) -> dict[str, int]
             observed_pids=observed_pids,
             peak_rss_kib=peak_rss_kib,
         )
-        return {
-            "allocation_bytes_per_process": RSS_SELF_TEST_ALLOCATION_BYTES,
-            "peak_rss_kib": peak_rss_kib,
-            "lower_bound_kib": RSS_SELF_TEST_LOWER_KIB,
-            "upper_bound_kib": RSS_SELF_TEST_UPPER_KIB,
-        }
+        return asdict(
+            RssSelfTestResult(
+                allocation_bytes_per_process=RSS_SELF_TEST_ALLOCATION_BYTES,
+                peak_rss_kib=peak_rss_kib,
+                lower_bound_kib=RSS_SELF_TEST_LOWER_KIB,
+                upper_bound_kib=RSS_SELF_TEST_UPPER_KIB,
+            )
+        )
     finally:
         if launcher is not None and launcher.process.poll() is None:
             launcher.terminate()
@@ -914,16 +1225,16 @@ def _expand(value: str, corpus: Path, output: Path) -> str:
 
 def _native_oracle(
     output: Path,
-    lock: dict[str, Any],
+    lock: Mapping[str, object],
     corpus: Path,
     cwd: Path,
-    environment: dict[str, str],
+    environment: Mapping[str, str],
 ) -> bool:
     oracle = native_oracle(lock)
     completed = subprocess.run(
         [_expand(arg, corpus, output) for arg in oracle.arguments],
         cwd=cwd,
-        env=environment,
+        env=child_env(environment),
         capture_output=True,
         check=False,
     )
@@ -935,7 +1246,7 @@ def _native_oracle(
 
 
 def _direct_command(
-    lock: dict[str, Any], linker: Path, corpus: Path, output: Path
+    lock: Mapping[str, object], linker: Path, corpus: Path, output: Path
 ) -> tuple[list[str], Path, dict[str, str]]:
     recipe = link_recipe(lock)
     # The corpus's no-fork switch is a diagnostic-control flag. Competition measures default
@@ -943,23 +1254,47 @@ def _direct_command(
     return _direct_command_from_recipe(recipe, linker, corpus, output)
 
 
-def workload_from_corpus_lock(lock: dict[str, Any]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class WorkloadArchive:
+    url: str | None
+    sha256: str
+    bytes: int
+
+
+@dataclass(frozen=True)
+class WorkloadSummary:
+    id: str
+    source_tag: str
+    source_repository: str
+    source_peeled_commit: str
+    platform: str
+    archive: WorkloadArchive
+
+
+def workload_from_corpus_lock(lock: Mapping[str, object]) -> dict[str, object]:
     """Expose checked corpus provenance directly instead of making a renderer infer it."""
     source = lock["source"]
     archive = lock["archive"]
-    tag = source["tag"]
-    return {
-        "id": f"{tag}-clang-final-link",
-        "source_tag": tag,
-        "source_repository": source["repository"],
-        "source_peeled_commit": source["peeled_commit"],
-        "platform": lock["platform"],
-        "archive": {
-            "url": archive["url"],
-            "sha256": archive["sha256"],
-            "bytes": archive["bytes"],
-        },
-    }
+    if not isinstance(source, Mapping) or not isinstance(archive, Mapping):
+        raise CompetitionError("corpus lock must contain source and archive objects")
+    tag = str(source["tag"])
+    raw_url = archive.get("url")
+    raw_bytes = archive["bytes"]
+    if not isinstance(raw_bytes, int) or isinstance(raw_bytes, bool):
+        raise CompetitionError("corpus lock archive.bytes must be an integer")
+    summary = WorkloadSummary(
+        id=f"{tag}-clang-final-link",
+        source_tag=tag,
+        source_repository=str(source["repository"]),
+        source_peeled_commit=str(source["peeled_commit"]),
+        platform=str(lock["platform"]),
+        archive=WorkloadArchive(
+            url=str(raw_url) if isinstance(raw_url, str) else None,
+            sha256=str(archive["sha256"]),
+            bytes=raw_bytes,
+        ),
+    )
+    return asdict(summary)
 
 
 def _cpu_model(cpuinfo: str) -> str | None:
@@ -998,7 +1333,7 @@ def _pressure_snapshot(pressure: str) -> dict[str, dict[str, float | int]]:
 
 def _mount_for_path(mountinfo: str, path: Path) -> dict[str, str] | None:
     resolved = str(path.resolve())
-    matches: list[dict[str, str]] = []
+    matches: list[MountInfo] = []
     for line in mountinfo.splitlines():
         fields = line.split()
         if "-" not in fields:
@@ -1011,17 +1346,18 @@ def _mount_for_path(mountinfo: str, path: Path) -> dict[str, str] | None:
             mount_point.rstrip("/") + "/"
         ):
             matches.append(
-                {
-                    "mount_point": mount_point,
-                    "filesystem": fields[dash + 1],
-                    "source": fields[dash + 2],
-                    "mount_options": fields[5],
-                    "super_options": fields[dash + 3],
-                }
+                MountInfo(
+                    mount_point=mount_point,
+                    filesystem=fields[dash + 1],
+                    source=fields[dash + 2],
+                    mount_options=fields[5],
+                    super_options=fields[dash + 3],
+                )
             )
-    return (
-        max(matches, key=lambda match: len(match["mount_point"])) if matches else None
-    )
+    if not matches:
+        return None
+    best = max(matches, key=lambda match: len(match.mount_point))
+    return asdict(best)
 
 
 def _allowlisted_recipe_environment(environment: dict[str, str]) -> dict[str, str]:
@@ -1046,10 +1382,10 @@ def capture_host_provenance(
     workdir: Path,
     cgroup_root: Path,
     output_path: Path,
-    recipe: Any,
+    recipe: RecipeLike,
     contenders: dict[str, Path],
     read_text: Callable[[Path], str] = lambda path: path.read_text(encoding="utf-8"),
-) -> dict[str, Any]:
+) -> HostProvenanceJson:
     """Capture bounded, non-secret runtime evidence immediately before measurement work."""
     uname = os.uname()
     try:
@@ -1057,7 +1393,7 @@ def capture_host_provenance(
     except (AttributeError, OSError):
         affinity = []
     mountinfo = read_text(Path("/proc/self/mountinfo"))
-    commands = {}
+    commands: dict[str, CommandRecordJson] = {}
     for label in CONTENDER_ORDER:
         argv, cwd, environment = _direct_command_from_recipe(
             recipe, contenders[label], corpus, output_path
@@ -1067,10 +1403,9 @@ def capture_host_provenance(
             "cwd": str(cwd),
             "environment": _allowlisted_recipe_environment(environment),
         }
+    env_snap = EnvSnapshot.capture()
     return {
-        "runner_image_env": {
-            key: os.environ[key] for key in RUNNER_ENV_ALLOWLIST if key in os.environ
-        },
+        "runner_image_env": env_snap.pick(RUNNER_ENV_KEYS),
         "runtime": {
             "python_version": sys.version,
             "python_implementation": sys.implementation.name,
@@ -1112,7 +1447,7 @@ def capture_host_provenance(
 
 
 def _direct_command_from_recipe(
-    recipe: Any, linker: Path, corpus: Path, output: Path
+    recipe: RecipeLike, linker: Path, corpus: Path, output: Path
 ) -> tuple[list[str], Path, dict[str, str]]:
     arguments = [
         _expand(arg, corpus, output) for arg in recipe.arguments if arg != "--no-fork"
@@ -1120,10 +1455,10 @@ def _direct_command_from_recipe(
     return [str(linker), *arguments], corpus / recipe.cwd, dict(recipe.environment)
 
 
-def artifact_comparison_policy() -> dict[str, Any]:
+def artifact_comparison_policy() -> dict[str, object]:
     """Declare the only artifact-equivalence reference without conflating performance peers."""
     return {
-        "artifact_reference": "baseline",
+        "artifact_reference": ContenderId.BASELINE.value,
         "baseline": {
             "artifact_reference": True,
             "role": "exact pre-change reld artifact reference",
@@ -1144,24 +1479,23 @@ def artifact_comparison_policy() -> dict[str, Any]:
 def build_report(
     *,
     contenders: dict[str, Path],
-    raw_samples: list[dict[str, Any]],
-    identity: dict[str, Any],
-    plan: dict[str, Any],
-    provenance: dict[str, Any],
-    workload: dict[str, Any],
-) -> dict[str, Any]:
+    raw_samples: Sequence[Mapping[str, object]],
+    identity: Mapping[str, object],
+    plan: Mapping[str, object],
+    provenance: Mapping[str, object],
+    workload: Mapping[str, object],
+) -> dict[str, object]:
     """Build the renderer-facing schema from validated, correctness-gated trial evidence."""
     if tuple(contenders) != CONTENDER_ORDER:
         raise CompetitionError("contenders must use fixed competition order")
-    for sample in raw_samples:
-        validate_sample(sample)
+    validated_samples = [validate_sample(sample) for sample in raw_samples]
     samples_by_contender = {
-        label: [sample for sample in raw_samples if sample["contender"] == label]
+        label: [sample for sample in validated_samples if sample["contender"] == label]
         for label in CONTENDER_ORDER
     }
     if any(not samples for samples in samples_by_contender.values()):
         raise CompetitionError("every contender needs measured raw samples")
-    contender_entries: dict[str, dict[str, Any]] = {}
+    contender_entries: dict[str, dict[str, object]] = {}
     for label in CONTENDER_ORDER:
         samples = samples_by_contender[label]
         contender_entries[label] = {
@@ -1169,25 +1503,25 @@ def build_report(
             "path": str(contenders[label]),
             "sha256": sha256_file(contenders[label]),
             "summaries": {
-                metric: _median_summary(
-                    [float(sample[metric]) for sample in samples],
-                    seed=_stable_seed("summary", label, metric),
+                metric.value: _median_summary(
+                    [_sample_metric_float(sample, metric) for sample in samples],
+                    seed=_stable_seed("summary", label, metric.value),
                 )
-                for metric in ("wall_seconds", "peak_rss_kib")
+                for metric in (MetricName.WALL_SECONDS, MetricName.PEAK_RSS_KIB)
             },
         }
-    candidate_samples = samples_by_contender["candidate"]
+    candidate_samples = samples_by_contender[ContenderId.CANDIDATE.value]
     comparisons = [
         {
             "reference": label,
-            "candidate": "candidate",
+            "candidate": ContenderId.CANDIDATE.value,
             "metrics": paired_comparison(
                 samples_by_contender[label],
                 candidate_samples,
-                seed=_stable_seed("comparison", label, "candidate"),
+                seed=_stable_seed("comparison", label, ContenderId.CANDIDATE.value),
             ),
         }
-        for label in (*EXTERNAL_CONTENDERS, "baseline")
+        for label in (*EXTERNAL_CONTENDERS, ContenderId.BASELINE.value)
     ]
     policy = artifact_comparison_policy()
     return {
@@ -1195,18 +1529,18 @@ def build_report(
         "contender_order": list(CONTENDER_ORDER),
         "contenders": contender_entries,
         "comparisons": comparisons,
-        "raw_samples": raw_samples,
-        "workload": workload,
+        "raw_samples": validated_samples,
+        "workload": dict(workload),
         "artifact_comparison_policy": policy,
-        "identity": identity,
+        "identity": dict(identity),
         "provenance": {**provenance, "artifact_comparison_policy": policy},
         "metric_scope": {
-            "wall_seconds": "direct linker transaction, default fork mode",
-            "peak_rss_kib": "maximum summed VmRSS of target/descendant PIDs after observed launcher exec in a unique cgroup-v2 trial; validated by parent+child allocation preflight",
+            MetricName.WALL_SECONDS.value: "direct linker transaction, default fork mode",
+            MetricName.PEAK_RSS_KIB.value: "maximum summed VmRSS of target/descendant PIDs after observed launcher exec in a unique cgroup-v2 trial; validated by parent+child allocation preflight",
             "cgroup_memory_peak_bytes": "diagnostic; not labelled RSS",
             "cgroup_cpu_usec": "whole-tree cgroup-v2 CPU diagnostic",
         },
-        "plan": plan,
+        "plan": dict(plan),
     }
 
 
@@ -1224,7 +1558,7 @@ def _atomic_write(path: Path, content: str) -> None:
         raise
 
 
-def write_evidence(report: dict[str, Any], report_path: Path) -> None:
+def write_evidence(report: Mapping[str, object], report_path: Path) -> None:
     """Write renderer report and uploaded evidence sidecars without partial JSON files."""
     raw_samples = report.get("raw_samples")
     provenance = report.get("provenance")
@@ -1244,7 +1578,7 @@ def write_evidence(report: dict[str, Any], report_path: Path) -> None:
     _atomic_write(report_path, json.dumps(report, indent=2, sort_keys=True) + "\n")
 
 
-def run_replay(args: argparse.Namespace) -> dict[str, Any]:
+def run_replay(args: argparse.Namespace) -> dict[str, object]:
     if sys.platform != "linux":
         raise CompetitionError("Linux competitive replay is Linux-only")
     if (
@@ -1266,8 +1600,8 @@ def run_replay(args: argparse.Namespace) -> dict[str, Any]:
     external = provision_comparators(comparator_lock, args.comparators_dir.resolve())
     contenders = {
         **external,
-        "baseline": args.baseline.resolve(),
-        "candidate": args.candidate.resolve(),
+        ContenderId.BASELINE.value: args.baseline.resolve(),
+        ContenderId.CANDIDATE.value: args.candidate.resolve(),
     }
     if tuple(contenders) != CONTENDER_ORDER or any(
         not value.is_file() for value in contenders.values()
@@ -1291,7 +1625,7 @@ def run_replay(args: argparse.Namespace) -> dict[str, Any]:
             corpus_lock, contenders[label], corpus, output
         )
         completed = subprocess.run(
-            command, cwd=cwd, env=env, capture_output=True, check=False
+            command, cwd=cwd, env=child_env(env), capture_output=True, check=False
         )
         if (
             completed.returncode != 0
@@ -1310,20 +1644,32 @@ def run_replay(args: argparse.Namespace) -> dict[str, Any]:
         output_path=operation_output,
     )
     plan = round_plan(samples=args.samples, warmups=args.warmups, seed=103)
-    expected_hashes = {
-        label: identity["reld_identity"]["sha256"]
-        if label in {"baseline", "candidate"}
-        else identity["comparators"][label]["sha256"]
-        for label in CONTENDER_ORDER
-    }
-    samples: list[dict[str, Any]] = []
-    for phase, rows in (("warmup", plan["warmups"]), ("sample", plan["rounds"])):
+    reld_id = identity["reld_identity"]
+    comp_ids = identity["comparators"]
+    assert isinstance(reld_id, dict) and isinstance(comp_ids, dict)
+    expected_hashes: dict[str, str] = {}
+    for label in CONTENDER_ORDER:
+        if label in {ContenderId.BASELINE.value, ContenderId.CANDIDATE.value}:
+            expected_hashes[label] = str(reld_id["sha256"])
+        else:
+            expected_hashes[label] = str(comp_ids[label]["sha256"])
+    samples: list[dict[str, object]] = []
+    warmups_rows = plan["warmups"]
+    sample_rows = plan["rounds"]
+    assert isinstance(warmups_rows, list) and isinstance(sample_rows, list)
+    for phase, rows in (
+        (RunPhase.WARMUP, warmups_rows),
+        (RunPhase.SAMPLE, sample_rows),
+    ):
         for row in rows:
-            for position, label in enumerate(row["order"]):
+            assert isinstance(row, dict)
+            row_round = int(row["round"])
+            row_order = [str(item) for item in row["order"]]
+            for position, label in enumerate(row_order):
                 output = operation_output
                 output.unlink(missing_ok=True)
                 trial = TrialCgroup.create(
-                    args.cgroup_root.resolve(), f"{phase}-{row['round']}-{label}"
+                    args.cgroup_root.resolve(), f"{phase.value}-{row_round}-{label}"
                 )
                 try:
                     command, command_cwd, command_env = _direct_command(
@@ -1347,22 +1693,24 @@ def run_replay(args: argparse.Namespace) -> dict[str, Any]:
                         raise CompetitionError(
                             f"{label} timed output failed identity/native oracle"
                         )
-                    if phase == "sample":
-                        sample = {
-                            "contender": label,
-                            "round": row["round"],
-                            "position": position,
-                            "order": row["order"],
-                            "wall_seconds": wall,
-                            "peak_rss_kib": rss,
-                            "cgroup_memory_peak_bytes": memory_peak,
-                            "cgroup_cpu_usec": cpu,
-                            "metric_backend": {
-                                "wall_seconds": WALL_CLOCK_BACKEND,
-                                "peak_rss_kib": RSS_BACKEND,
-                            },
-                            "output_sha256": actual_hash,
-                        }
+                    if phase is RunPhase.SAMPLE:
+                        sample = asdict(
+                            CompetitionSample(
+                                contender=label,
+                                round=row_round,
+                                position=position,
+                                order=row_order,
+                                wall_seconds=wall,
+                                peak_rss_kib=rss,
+                                cgroup_memory_peak_bytes=memory_peak,
+                                cgroup_cpu_usec=cpu,
+                                metric_backend=SampleMetricBackend(
+                                    wall_seconds=WALL_CLOCK_BACKEND,
+                                    peak_rss_kib=RSS_BACKEND,
+                                ),
+                                output_sha256=actual_hash,
+                            )
+                        )
                         validate_sample(sample)
                         samples.append(sample)
                 finally:

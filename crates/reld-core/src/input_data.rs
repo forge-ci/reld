@@ -1419,10 +1419,11 @@ fn set_host_fallback_env_for_test(
     crate::host_lib_search::test_support::EnvVarGuard,
     crate::host_lib_search::test_support::EnvVarGuard,
 ) {
+    use crate::env::EnvKey;
     use crate::host_lib_search::test_support::EnvVarGuard;
-    let library_path = EnvVarGuard::set("LIBRARY_PATH", &dir.display().to_string());
-    let nix_ldflags = EnvVarGuard::set("NIX_LDFLAGS", "");
-    let cc = EnvVarGuard::set("CC", "reld-host-lib-search-test-nonexistent-compiler");
+    let library_path = EnvVarGuard::set(EnvKey::LibraryPath, dir);
+    let nix_ldflags = EnvVarGuard::set(EnvKey::NixLdflags, "");
+    let cc = EnvVarGuard::set(EnvKey::Cc, "reld-host-lib-search-test-nonexistent-compiler");
     crate::host_lib_search::reset_cache_for_test();
     (library_path, nix_ldflags, cc)
 }

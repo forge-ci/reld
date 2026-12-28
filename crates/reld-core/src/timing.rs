@@ -278,7 +278,7 @@ impl Display for Reading {
 }
 
 fn perfetto_output_file() -> Option<PathBuf> {
-    env::var(PERFETTO_ENV_VAR).ok().map(PathBuf::from)
+    env::get_non_empty(env::EnvKey::ReldPerfettoOut).map(PathBuf::from)
 }
 
 pub(crate) fn finalise_perfetto_trace() -> Result {

@@ -15,6 +15,7 @@
 //! busy, [`invoke`] returns [`Outcome::Unavailable`] and the bridge spawns `lld-link` as it always
 //! has. That subprocess path stays the fallback and the escape hatch (`RELD_LLVM_LD=off`).
 
+use crate::env::EnvKey;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
@@ -94,16 +95,13 @@ unsafe extern "C" fn write_stderr(_: *mut std::ffi::c_void, bytes: *const u8, le
 
 /// Where the library would be loaded from, or why the in-process path is off.
 ///
-/// `RELD_LLVM_LD` wins: `off`/`0`/`false` disables it, and any other value is the library's path.
-/// Otherwise the library is looked for next to the running reld, which is where the release
-/// archive puts it.
+/// `RELD_LLVM_LD` wins: boolean false (`off`/`0`/`false`/`no`) disables it, and any other value is
+/// the library's path. Otherwise the library is looked for next to the running reld, which is where
+/// the release archive puts it.
 pub(crate) fn locate(env_value: Option<OsString>, exe: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(value) = env_value {
         let text = value.to_string_lossy();
-        if matches!(
-            text.trim().to_ascii_lowercase().as_str(),
-            "off" | "0" | "false"
-        ) {
+        if crate::env::parse_env_flag(&text) == Some(false) {
             return Err(format!("disabled by {RELD_LLVM_LD_ENV}={text}"));
         }
         if !text.trim().is_empty() {
@@ -137,7 +135,7 @@ pub(crate) fn invoke(driver: Driver, args: &[OsString]) -> Outcome {
     invoke_with(
         driver,
         args,
-        std::env::var_os(RELD_LLVM_LD_ENV),
+        crate::env::get_os(EnvKey::ReldLlvmLd),
         std::env::current_exe().ok().as_deref(),
     )
 }

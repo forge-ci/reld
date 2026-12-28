@@ -39,6 +39,7 @@ pub mod elf;
 pub mod macho;
 pub(crate) mod response_file;
 
+use crate::env::EnvKey;
 use crate::error::Warning;
 use crate::platform;
 use crate::platform::Args as _;
@@ -168,9 +169,7 @@ impl Args {
         let target = crate::bridge::resolve_link_target(
             explicit,
             rest,
-            std::env::var(crate::bridge::RELD_ENGINE_ENV)
-                .ok()
-                .as_deref(),
+            crate::env::get_string(EnvKey::ReldEngine).as_deref(),
             host,
         );
 
@@ -396,13 +395,13 @@ impl Default for CommonArgs {
             fatal_warnings: false,
             no_warnings: false,
             warning_count: AtomicUsize::new(0),
-            validate_output: env::var(VALIDATE_ENV).is_ok_and(|v| v == "1"),
-            verify_allocation_consistency: env::var(WRITE_VERIFY_ALLOCATIONS_ENV)
-                .is_ok_and(|v| v == "1"),
-            write_layout: env::var(WRITE_LAYOUT_ENV).is_ok_and(|v| v == "1"),
-            write_trace: env::var(WRITE_TRACE_ENV).is_ok_and(|v| v == "1"),
-            print_allocations: env::var("RELD_PRINT_ALLOCATIONS")
-                .ok()
+            validate_output: env::get_non_empty(EnvKey::ReldValidateOutput).as_deref() == Some("1"),
+            verify_allocation_consistency: env::get_non_empty(EnvKey::ReldVerifyAllocations)
+                .as_deref()
+                == Some("1"),
+            write_layout: env::get_non_empty(EnvKey::ReldWriteLayout).as_deref() == Some("1"),
+            write_trace: env::get_non_empty(EnvKey::ReldWriteTrace).as_deref() == Some("1"),
+            print_allocations: env::get_non_empty(EnvKey::ReldPrintAllocations)
                 .and_then(|s| s.parse().ok())
                 .map(FileId::from_encoded),
             numeric_experiments: Vec::new(),
@@ -525,8 +524,7 @@ impl CommonArgs {
         // so we open it before the arguments are parsed (can open a file).
         let jobserver_client = unsafe { Client::from_env() };
 
-        let files_per_group = env::var(FILES_PER_GROUP_ENV)
-            .ok()
+        let files_per_group = env::get_non_empty(EnvKey::ReldFilesPerGroup)
             .map(|s| s.parse())
             .transpose()?;
 
@@ -543,7 +541,7 @@ impl CommonArgs {
             ..Default::default()
         };
 
-        if env::var(REFERENCE_LINKER_ENV).is_ok() {
+        if env::get_non_empty(EnvKey::ReldReferenceLinker).is_some() {
             common.write_layout = true;
             common.write_trace = true;
         }
@@ -1586,7 +1584,7 @@ mod tests {
 
     #[test]
     fn args_new_uses_target_probe() {
-        if std::env::var_os("RELD_ENGINE").is_some() {
+        if crate::env::is_present(EnvKey::ReldEngine) {
             return;
         }
 
@@ -1638,7 +1636,7 @@ mod tests {
     fn macho_signal_routes_on_any_host() {
         // reld#192: a Mach-O signal picks BridgeTarget::MachO regardless of the host, so this
         // holds even on a Linux/Windows CI runner, not just on a macOS one.
-        if std::env::var_os("RELD_ENGINE").is_some() {
+        if crate::env::is_present(EnvKey::ReldEngine) {
             return;
         }
 
@@ -1682,7 +1680,7 @@ mod tests {
 
     #[test]
     fn unknown_flavor_still_errors() {
-        if std::env::var_os("RELD_ENGINE").is_some() {
+        if crate::env::is_present(EnvKey::ReldEngine) {
             return;
         }
 

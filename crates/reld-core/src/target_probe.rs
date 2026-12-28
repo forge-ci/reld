@@ -533,19 +533,18 @@ fn last_driver_target_target<S: AsRef<str>>(args: &[S]) -> Option<ProbedTarget> 
 }
 
 /// Maps the first `-`-separated component of an Apple `triple` (e.g. `arm64` in
-/// `arm64-apple-macos11`) through `probe_macho_arch`, additionally treating `aarch64` like
-/// `arm64`. An unrecognised arch component still yields Mach-O with `arch`/`class`/`endian` all
-/// `None`, rather than `None` altogether: the triple already told us the format even when it
-/// doesn't tell us the architecture.
+/// `arm64-apple-macos11`) through `probe_macho_arch`, normalizing `aarch64` aliases. An
+/// unrecognised arch component still yields Mach-O with `arch`/`class`/`endian` all `None`,
+/// rather than `None` altogether: the triple already told us the format even when it doesn't
+/// tell us the architecture.
 fn probe_driver_target_arch(triple: &str) -> FormatTuple {
     let arch_component = triple.split('-').next().unwrap_or(triple);
-    let arch_component = if arch_component == "aarch64" {
-        "arm64"
-    } else {
-        arch_component
+    let normalized = match arch_component {
+        "aarch64" | "arm64" => "arm64",
+        other => other,
     };
 
-    probe_macho_arch(arch_component).unwrap_or((ObjectFormat::MachO, None, None, None))
+    probe_macho_arch(normalized).unwrap_or((ObjectFormat::MachO, None, None, None))
 }
 
 // --- Step 3: format-only argv signals (COFF `/OUT:`/`-out:`, Mach-O `-platform_version`) ----

@@ -18,6 +18,7 @@
 //! Linux/ELF only: this answers a *host* library-resolution question (what does the machine
 //! running reld provide?), not a linker-target one, so it is gated on the host being Linux.
 
+use crate::env::EnvKey;
 use crate::platforms::host::HostOs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -54,8 +55,8 @@ fn compute_fallback_library_dirs() -> Vec<PathBuf> {
     if !matches!(crate::platforms::host::os(), HostOs::Linux) {
         return Vec::new();
     }
-    let nix_ldflags = crate::env::var("NIX_LDFLAGS").ok();
-    let library_path = crate::env::var("LIBRARY_PATH").ok();
+    let nix_ldflags = crate::env::get_non_empty(EnvKey::NixLdflags);
+    let library_path = crate::env::get_non_empty(EnvKey::LibraryPath);
     let compiler_dirs = discover_compiler_search_dirs();
     merge_fallback_dirs(
         nix_ldflags.as_deref(),
@@ -136,7 +137,7 @@ fn discover_compiler_search_dirs() -> Vec<PathBuf> {
 /// wrapped compiler).
 fn host_compiler_candidates() -> Vec<String> {
     let mut candidates = Vec::new();
-    if let Ok(cc) = crate::env::var("CC") {
+    if let Some(cc) = crate::env::get_non_empty(EnvKey::Cc) {
         candidates.push(cc);
     }
     for default in ["cc", "gcc", "clang"] {
@@ -172,38 +173,11 @@ fn parse_search_dirs_output(output: &str) -> Vec<PathBuf> {
 /// `ENV_LOCK` and never race each other's environment-variable mutations.
 #[cfg(test)]
 pub(crate) mod test_support {
+    pub(crate) use crate::env::EnvVarGuard;
     use std::sync::Mutex as StdMutex;
 
     /// Serializes tests (in this crate) that mutate `LIBRARY_PATH`, `NIX_LDFLAGS` or `CC`.
     pub(crate) static ENV_LOCK: StdMutex<()> = StdMutex::new(());
-
-    pub(crate) struct EnvVarGuard {
-        key: &'static str,
-        previous: Option<String>,
-    }
-
-    impl EnvVarGuard {
-        /// Sets `key` to `value`. Callers must hold `ENV_LOCK` for the guard's whole lifetime.
-        pub(crate) fn set(key: &'static str, value: &str) -> Self {
-            let previous = std::env::var(key).ok();
-            // SAFETY: Callers hold `ENV_LOCK` for the guard's whole lifetime, so no other thread
-            // in this process observes the mutation concurrently.
-            unsafe { std::env::set_var(key, value) };
-            Self { key, previous }
-        }
-    }
-
-    impl Drop for EnvVarGuard {
-        fn drop(&mut self) {
-            // SAFETY: See `set`.
-            unsafe {
-                match &self.previous {
-                    Some(value) => std::env::set_var(self.key, value),
-                    None => std::env::remove_var(self.key),
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -288,11 +262,11 @@ mod tests {
         std::fs::create_dir(&lib_dir).unwrap();
         std::fs::write(lib_dir.join("libgcc_s_fallback_test.so"), b"").unwrap();
 
-        let _library_path = EnvVarGuard::set("LIBRARY_PATH", &lib_dir.display().to_string());
-        let _nix_ldflags = EnvVarGuard::set("NIX_LDFLAGS", "");
+        let _library_path = EnvVarGuard::set(EnvKey::LibraryPath, &lib_dir);
+        let _nix_ldflags = EnvVarGuard::set(EnvKey::NixLdflags, "");
         // Force the compiler-query source to fail deterministically regardless of what's on the
         // test host's `PATH`, so this test exercises exactly the `LIBRARY_PATH` source.
-        let _cc = EnvVarGuard::set("CC", "reld-host-lib-search-test-nonexistent-compiler");
+        let _cc = EnvVarGuard::set(EnvKey::Cc, "reld-host-lib-search-test-nonexistent-compiler");
         reset_cache_for_test();
 
         let dirs = fallback_library_dirs();

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 pub(crate) fn maybe_diff() -> Result {
-    if let Ok(reference_linker) = env::var(crate::args::REFERENCE_LINKER_ENV)
+    if let Some(reference_linker) = env::get_non_empty(env::EnvKey::ReldReferenceLinker)
         && let Some(paths) = run_with_linker(&reference_linker)?
     {
         run_diff(&paths)?;

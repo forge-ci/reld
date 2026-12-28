@@ -14,7 +14,6 @@ this runs on Linux (as a Windows cross-link) and on Windows alike:
 from __future__ import annotations
 
 import argparse
-import os
 import platform
 import shutil
 import struct
@@ -22,6 +21,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from ci._env import EnvKey, child_env
 
 SOURCE = "int mainCRTStartup(void) { return 42; }\n"
 # /Brepro: without it lld-link stamps the PE header with the link time, so two
@@ -44,7 +45,7 @@ def pe_machine(image: bytes) -> int:
 
 
 def link(reld_link: Path, obj: Path, out: Path, library: str) -> str:
-    env = dict(os.environ, RELD_LOG_ENGINE="1", RELD_LLVM_LD=library)
+    env = child_env(values={EnvKey.RELD_LOG_ENGINE: "1", EnvKey.RELD_LLVM_LD: library})
     result = subprocess.run(
         [str(reld_link), *LINK_ARGS, f"/out:{out}", str(obj)],
         env=env,

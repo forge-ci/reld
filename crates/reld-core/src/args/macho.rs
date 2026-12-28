@@ -54,6 +54,26 @@ impl SemanticVersion {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MachoPlatform {
+    MacOs,
+}
+
+impl MachoPlatform {
+    fn parse(raw: &str) -> Result<Self> {
+        match raw {
+            "macos" => Ok(Self::MacOs),
+            _ => bail!("'macos' expected for '-platform_version' argument"),
+        }
+    }
+
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::MacOs => "macos",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PlatformVersion {
     pub(crate) platform: String,
@@ -219,12 +239,9 @@ fn setup_argument_parser() -> ArgumentParser<MachOArgs> {
         .help("Set deployment target and the SDK version")
         .execute(
             |args, _modifier_stack, platform, minimum_version, sdk_version| {
-                ensure!(
-                    platform == "macos",
-                    "'macos' expected for '-platform_version' argument"
-                );
+                let platform_kind = MachoPlatform::parse(platform)?;
                 args.platform_version = Some(PlatformVersion {
-                    platform: platform.to_owned(),
+                    platform: platform_kind.as_str().to_owned(),
                     minimum_version: SemanticVersion::try_from(minimum_version)
                         .context("cannot parse minimum_version")?,
                     sdk_version: SemanticVersion::try_from(sdk_version)
