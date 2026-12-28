@@ -7,7 +7,8 @@ pub const ENV_NAME: &str = "RELD_MALFUNCTION";
 
 #[inline(always)]
 pub(crate) fn malfunction_point(name: &str) -> bool {
-    cfg!(debug_assertions) && env::var(ENV_NAME).is_ok_and(|v| v == name)
+    cfg!(debug_assertions)
+        && env::get_non_empty(env::EnvKey::ReldMalfunction).as_deref() == Some(name)
 }
 
 #[macro_export]

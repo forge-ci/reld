@@ -6,6 +6,7 @@ use crate::archive::ArchiveIterator;
 use crate::args::Modifiers;
 use crate::bail;
 use crate::env;
+use crate::env::EnvKey;
 use crate::error::Context as _;
 use crate::error::Result;
 use crate::file_kind::FileKind;
@@ -25,7 +26,6 @@ pub(crate) struct SaveDir(Option<SaveDirState>);
 
 const SAVE_DIR_ENV: &str = "RELD_SAVE_DIR";
 const SAVE_BASE_ENV: &str = "RELD_SAVE_BASE";
-const SKIP_LINKING_ENV: &str = "RELD_SAVE_SKIP_LINKING";
 
 const PRELUDE: &str = include_str!("save-dir-prelude.sh");
 
@@ -77,7 +77,7 @@ impl SaveDir {
 }
 
 fn save_dir_from_env() -> Result<Option<PathBuf>> {
-    if let Ok(d) = env::var(SAVE_DIR_ENV) {
+    if let Some(d) = env::get_non_empty(EnvKey::ReldSaveDir) {
         let dir = PathBuf::from(d);
 
         if dir.exists() {
@@ -101,7 +101,7 @@ fn save_dir_from_env() -> Result<Option<PathBuf>> {
         return Ok(Some(dir));
     }
 
-    if let Ok(d) = env::var(SAVE_BASE_ENV) {
+    if let Some(d) = env::get_non_empty(EnvKey::ReldSaveBase) {
         let base = PathBuf::from(d);
         std::fs::create_dir_all(&base).with_context(|| {
             format!(
@@ -149,7 +149,7 @@ impl SaveDirState {
         self.write_args_file(&run_with_file, parsed_args)
             .with_context(|| format!("Failed to write `{}`", run_with_file.display()))?;
 
-        if env::var(SKIP_LINKING_ENV).is_ok() {
+        if env::get_non_empty(EnvKey::ReldSaveSkipLinking).is_some() {
             std::process::exit(0);
         }
         Ok(())
@@ -579,15 +579,15 @@ fn to_output_relative_path(path: &Path) -> PathBuf {
 /// Saves certain environment variables into the script. We only propagate environment variables
 /// that are known to be used for communication between the compiler and say linker plugins.
 fn write_env(out: &mut BufWriter<&mut std::fs::File>, args: &impl platform::Args) -> Result {
-    for var in &["COLLECT_GCC", "COLLECT_GCC_OPTIONS"] {
-        if let Ok(mut value) = env::var(var) {
+    for key in [EnvKey::CollectGcc, EnvKey::CollectGccOptions] {
+        if let Some(mut value) = env::get_non_empty(key) {
             // COLLECT_GCC_OPTIONS has things like "-o /path/to/output-file" in it. Update these so
             // that we use the run-with scripts output file instead.
             if let Some(out) = args.output().to_str() {
                 value = value.replace(out, "${OUT}");
             }
             out.write_all(b"export ")?;
-            out.write_all(var.as_bytes())?;
+            out.write_all(key.name().as_bytes())?;
             out.write_all(b"=\"")?;
             out.write_all(shell_escape_string(&value).as_bytes())?;
             out.write_all(b"\"\n")?;

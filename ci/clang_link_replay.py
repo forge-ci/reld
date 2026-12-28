@@ -22,11 +22,13 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable
 
+from ci._env import child_env
 from ci.benchmark_assets import extract_archive, sha256_file
 
 LOCK_SCHEMA_VERSION = 1
@@ -40,6 +42,54 @@ CHUNK = 1 << 20
 
 class ReplayError(RuntimeError):
     """The corpus lock, artifact gate, native oracle, or replay failed."""
+
+
+class ReplayStatus(Enum):
+    PASSED = "passed"
+    FAILED = "failed"
+
+
+class ContenderRole(Enum):
+    BASELINE = "baseline"
+    CANDIDATE = "candidate"
+
+
+@dataclass(frozen=True)
+class SourceProvenance:
+    repository: str
+    tag: str
+    tag_object: str
+    peeled_commit: str
+
+
+@dataclass(frozen=True)
+class BuilderProvenance:
+    image: str
+    packages: tuple[str, ...]
+    configure_argv: tuple[str, ...]
+    build_argv: tuple[str, ...]
+    toolchain: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class ArchiveSpec:
+    sha256: str
+    bytes: int
+    url: str | None
+
+
+@dataclass(frozen=True)
+class LockedFile:
+    path: str
+    sha256: str
+    bytes: int
+
+
+@dataclass(frozen=True)
+class ReplayContract:
+    target_seconds: float
+    warmup_runs: int
+    identity_runs_per_side: int
 
 
 @dataclass(frozen=True)
@@ -59,13 +109,57 @@ class LinkRecipe:
     stderr: bytes
 
 
-def _require_dict(value: object, name: str) -> dict[str, Any]:
-    if not isinstance(value, dict):
+@dataclass(frozen=True)
+class IdentityFailure:
+    status: str
+    reason: str
+    reference: str
+    contender: str
+    first_differing_offset: int
+    sha256: dict[str, str]
+
+
+@dataclass(frozen=True)
+class IdentityGateResult:
+    status: str
+    sha256: dict[str, str]
+    artifacts: list[str]
+
+
+@dataclass(frozen=True)
+class BinaryDigest:
+    path: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class RunnerMetadata:
+    platform: str
+    machine: str
+    python: str
+
+
+@dataclass(frozen=True)
+class CorpusLock:
+    schema_version: int
+    platform: str
+    source: SourceProvenance
+    builder: BuilderProvenance
+    archive: ArchiveSpec
+    recipe: LinkRecipe
+    response_files: tuple[str, ...]
+    oracle: NativeOracle
+    replay: ReplayContract
+    files: tuple[LockedFile, ...]
+
+
+def _require_mapping(value: object, name: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
         raise ReplayError(f"{name} must be an object")
     return value
 
 
-def _require_list(value: object, name: str) -> list[Any]:
+def _require_list(value: object, name: str) -> list[object]:
     if not isinstance(value, list):
         raise ReplayError(f"{name} must be an array")
     return value
@@ -113,7 +207,7 @@ def _safe_relative_path(value: object, name: str, *, allow_dot: bool = False) ->
 
 
 def _require_string_map(value: object, name: str) -> dict[str, str]:
-    mapping = _require_dict(value, name)
+    mapping = _require_mapping(value, name)
     result: dict[str, str] = {}
     for key, item in mapping.items():
         if not isinstance(key, str) or not key:
@@ -122,56 +216,80 @@ def _require_string_map(value: object, name: str) -> dict[str, str]:
     return result
 
 
-def validate_lock(lock: dict[str, Any]) -> None:
-    """Validate the complete immutable-corpus contract without touching the network."""
+def parse_lock(lock: Mapping[str, object]) -> CorpusLock:
+    """Validate and parse the immutable-corpus lock into a frozen :class:`CorpusLock`."""
     if lock.get("schema_version") != LOCK_SCHEMA_VERSION:
         raise ReplayError(f"schema_version must be {LOCK_SCHEMA_VERSION}")
     if lock.get("platform") != "x86_64-unknown-linux-gnu":
         raise ReplayError("platform must be exactly 'x86_64-unknown-linux-gnu'")
 
-    source = _require_dict(lock.get("source"), "source")
-    for field in ("repository", "tag"):
-        _require_string(source.get(field), f"source.{field}")
-    _require_git_oid(source.get("tag_object"), "source.tag_object")
-    _require_git_oid(source.get("peeled_commit"), "source.peeled_commit")
+    source_raw = _require_mapping(lock.get("source"), "source")
+    source = SourceProvenance(
+        repository=_require_string(source_raw.get("repository"), "source.repository"),
+        tag=_require_string(source_raw.get("tag"), "source.tag"),
+        tag_object=_require_git_oid(source_raw.get("tag_object"), "source.tag_object"),
+        peeled_commit=_require_git_oid(
+            source_raw.get("peeled_commit"), "source.peeled_commit"
+        ),
+    )
 
-    builder = _require_dict(lock.get("builder"), "builder")
-    image = _require_string(builder.get("image"), "builder.image")
+    builder_raw = _require_mapping(lock.get("builder"), "builder")
+    image = _require_string(builder_raw.get("image"), "builder.image")
     image_digest = image.rsplit("@sha256:", 1)[1] if "@sha256:" in image else ""
     if len(image_digest) != 64 or any(
         character not in "0123456789abcdef" for character in image_digest
     ):
         raise ReplayError("builder.image must pin an image by @sha256 digest")
-    packages = _require_list(builder.get("packages"), "builder.packages")
-    if not packages:
+    packages_raw = _require_list(builder_raw.get("packages"), "builder.packages")
+    if not packages_raw:
         raise ReplayError(
             "builder.packages must record at least one exact package version"
         )
-    for index, package in enumerate(packages):
-        package = _require_string(package, f"builder.packages[{index}]")
+    packages: list[str] = []
+    for index, raw_package in enumerate(packages_raw):
+        package = _require_string(raw_package, f"builder.packages[{index}]")
         if "=" not in package:
             raise ReplayError(
                 f"builder.packages[{index}] must include an exact version with '='"
             )
-    for field in ("configure_argv", "build_argv"):
-        values = _require_list(builder.get(field), f"builder.{field}")
-        if not values:
-            raise ReplayError(f"builder.{field} must not be empty")
-        for index, value in enumerate(values):
-            _require_string(value, f"builder.{field}[{index}]")
-    toolchain = _require_string_map(builder.get("toolchain"), "builder.toolchain")
+        packages.append(package)
+    configure_argv_raw = _require_list(
+        builder_raw.get("configure_argv"), "builder.configure_argv"
+    )
+    if not configure_argv_raw:
+        raise ReplayError("builder.configure_argv must not be empty")
+    configure_argv = tuple(
+        _require_string(value, f"builder.configure_argv[{index}]")
+        for index, value in enumerate(configure_argv_raw)
+    )
+    build_argv_raw = _require_list(builder_raw.get("build_argv"), "builder.build_argv")
+    if not build_argv_raw:
+        raise ReplayError("builder.build_argv must not be empty")
+    build_argv = tuple(
+        _require_string(value, f"builder.build_argv[{index}]")
+        for index, value in enumerate(build_argv_raw)
+    )
+    toolchain = _require_string_map(builder_raw.get("toolchain"), "builder.toolchain")
     if not toolchain:
         raise ReplayError(
             "builder.toolchain must record the exact compiler and linker versions"
         )
+    builder = BuilderProvenance(
+        image=image,
+        packages=tuple(packages),
+        configure_argv=configure_argv,
+        build_argv=build_argv,
+        toolchain=toolchain,
+    )
 
-    archive = _require_dict(lock.get("archive"), "archive")
-    _require_sha256(archive.get("sha256"), "archive.sha256")
-    _require_int(archive.get("bytes"), "archive.bytes", minimum=1)
-    url = archive.get("url")
-    if url is not None:
-        url = _require_string(url, "archive.url")
-        parsed = urllib.parse.urlparse(url)
+    archive_raw = _require_mapping(lock.get("archive"), "archive")
+    archive_sha256 = _require_sha256(archive_raw.get("sha256"), "archive.sha256")
+    archive_bytes = _require_int(archive_raw.get("bytes"), "archive.bytes", minimum=1)
+    url_raw = archive_raw.get("url")
+    archive_url: str | None = None
+    if url_raw is not None:
+        archive_url = _require_string(url_raw, "archive.url")
+        parsed = urllib.parse.urlparse(archive_url)
         if (
             parsed.scheme != "https"
             or parsed.netloc != "github.com"
@@ -180,15 +298,18 @@ def validate_lock(lock: dict[str, Any]) -> None:
             raise ReplayError(
                 "archive.url must be an immutable HTTPS GitHub Release asset URL"
             )
+    archive = ArchiveSpec(sha256=archive_sha256, bytes=archive_bytes, url=archive_url)
 
-    link = _require_dict(lock.get("link"), "link")
-    arguments = _require_list(link.get("arguments"), "link.arguments")
-    if not arguments:
+    link_raw = _require_mapping(lock.get("link"), "link")
+    arguments_raw = _require_list(link_raw.get("arguments"), "link.arguments")
+    if not arguments_raw:
         raise ReplayError(
             "link.arguments must contain the exact captured linker argument vector"
         )
-    for index, argument in enumerate(arguments):
+    arguments = tuple(
         _require_string(argument, f"link.arguments[{index}]", allow_empty=True)
+        for index, argument in enumerate(arguments_raw)
+    )
     if "--no-fork" not in arguments:
         raise ReplayError(
             "link.arguments must include '--no-fork' for link-process-only timing"
@@ -201,25 +322,43 @@ def validate_lock(lock: dict[str, Any]) -> None:
             raise ReplayError(
                 f"link.arguments contains an unsupported template token: {argument!r}"
             )
-    _safe_relative_path(link.get("cwd"), "link.cwd", allow_dot=True)
-    _require_string_map(link.get("environment"), "link.environment")
-    _require_string(link.get("stdout_utf8"), "link.stdout_utf8", allow_empty=True)
-    _require_string(link.get("stderr_utf8"), "link.stderr_utf8", allow_empty=True)
+    link_cwd = _safe_relative_path(link_raw.get("cwd"), "link.cwd", allow_dot=True)
+    link_env = _require_string_map(link_raw.get("environment"), "link.environment")
+    link_stdout = _require_string(
+        link_raw.get("stdout_utf8"), "link.stdout_utf8", allow_empty=True
+    )
+    link_stderr = _require_string(
+        link_raw.get("stderr_utf8"), "link.stderr_utf8", allow_empty=True
+    )
+    recipe = LinkRecipe(
+        arguments=arguments,
+        cwd=link_cwd,
+        environment=link_env,
+        stdout=link_stdout.encode("utf-8"),
+        stderr=link_stderr.encode("utf-8"),
+    )
 
-    response_files = _require_list(link.get("response_files"), "link.response_files")
-    response_paths = {
+    response_files_raw = _require_list(
+        link_raw.get("response_files"), "link.response_files"
+    )
+    response_files = tuple(
         _safe_relative_path(path, f"link.response_files[{index}]")
-        for index, path in enumerate(response_files)
-    }
+        for index, path in enumerate(response_files_raw)
+    )
+    response_paths = set(response_files)
     if len(response_paths) != len(response_files):
         raise ReplayError("link.response_files contains a duplicate path")
 
-    oracle = _require_dict(lock.get("oracle"), "oracle")
-    oracle_arguments = _require_list(oracle.get("arguments"), "oracle.arguments")
-    if not oracle_arguments:
+    oracle_raw = _require_mapping(lock.get("oracle"), "oracle")
+    oracle_arguments_raw = _require_list(
+        oracle_raw.get("arguments"), "oracle.arguments"
+    )
+    if not oracle_arguments_raw:
         raise ReplayError("oracle.arguments must not be empty")
-    for index, argument in enumerate(oracle_arguments):
+    oracle_arguments = tuple(
         _require_string(argument, f"oracle.arguments[{index}]", allow_empty=True)
+        for index, argument in enumerate(oracle_arguments_raw)
+    )
     if sum(argument.count(OUTPUT_TOKEN) for argument in oracle_arguments) != 1:
         raise ReplayError(
             f"oracle.arguments must contain {OUTPUT_TOKEN!r} exactly once"
@@ -230,51 +369,87 @@ def validate_lock(lock: dict[str, Any]) -> None:
             raise ReplayError(
                 f"oracle.arguments contains an unsupported template token: {argument!r}"
             )
-    _require_int(oracle.get("exit_code"), "oracle.exit_code")
-    _require_string(oracle.get("stdout_utf8"), "oracle.stdout_utf8", allow_empty=True)
-    _require_string(oracle.get("stderr_utf8"), "oracle.stderr_utf8", allow_empty=True)
+    oracle = NativeOracle(
+        arguments=oracle_arguments,
+        exit_code=_require_int(oracle_raw.get("exit_code"), "oracle.exit_code"),
+        stdout=_require_string(
+            oracle_raw.get("stdout_utf8"), "oracle.stdout_utf8", allow_empty=True
+        ).encode("utf-8"),
+        stderr=_require_string(
+            oracle_raw.get("stderr_utf8"), "oracle.stderr_utf8", allow_empty=True
+        ).encode("utf-8"),
+    )
 
-    replay = _require_dict(lock.get("replay"), "replay")
-    if replay.get("target_seconds") != TARGET_SECONDS:
+    replay_raw = _require_mapping(lock.get("replay"), "replay")
+    if replay_raw.get("target_seconds") != TARGET_SECONDS:
         raise ReplayError(f"replay.target_seconds must be exactly {TARGET_SECONDS}")
-    if replay.get("warmup_runs") != WARMUP_RUNS:
+    if replay_raw.get("warmup_runs") != WARMUP_RUNS:
         raise ReplayError(f"replay.warmup_runs must be exactly {WARMUP_RUNS}")
-    if replay.get("identity_runs_per_side") != IDENTITY_RUNS_PER_SIDE:
+    if replay_raw.get("identity_runs_per_side") != IDENTITY_RUNS_PER_SIDE:
         raise ReplayError(
             f"replay.identity_runs_per_side must be exactly {IDENTITY_RUNS_PER_SIDE}"
         )
+    replay_contract = ReplayContract(
+        target_seconds=TARGET_SECONDS,
+        warmup_runs=WARMUP_RUNS,
+        identity_runs_per_side=IDENTITY_RUNS_PER_SIDE,
+    )
 
-    files = _require_list(lock.get("files"), "files")
-    if not files:
+    files_raw = _require_list(lock.get("files"), "files")
+    if not files_raw:
         raise ReplayError("files must contain the complete input closure")
     file_paths: set[str] = set()
-    for index, raw_file in enumerate(files):
-        item = _require_dict(raw_file, f"files[{index}]")
+    locked_files: list[LockedFile] = []
+    for index, raw_file in enumerate(files_raw):
+        item = _require_mapping(raw_file, f"files[{index}]")
         path = _safe_relative_path(item.get("path"), f"files[{index}].path")
         if path in file_paths:
             raise ReplayError(f"files contains duplicate path {path!r}")
         file_paths.add(path)
-        _require_sha256(item.get("sha256"), f"files[{index}].sha256")
-        _require_int(item.get("bytes"), f"files[{index}].bytes")
+        locked_files.append(
+            LockedFile(
+                path=path,
+                sha256=_require_sha256(item.get("sha256"), f"files[{index}].sha256"),
+                bytes=_require_int(item.get("bytes"), f"files[{index}].bytes"),
+            )
+        )
     missing_responses = sorted(response_paths - file_paths)
     if missing_responses:
         raise ReplayError(
             f"response files are absent from the input closure: {missing_responses}"
         )
+    return CorpusLock(
+        schema_version=LOCK_SCHEMA_VERSION,
+        platform="x86_64-unknown-linux-gnu",
+        source=source,
+        builder=builder,
+        archive=archive,
+        recipe=recipe,
+        response_files=response_files,
+        oracle=oracle,
+        replay=replay_contract,
+        files=tuple(locked_files),
+    )
 
 
-def load_lock(path: Path) -> dict[str, Any]:
+def validate_lock(lock: Mapping[str, object]) -> None:
+    """Validate the complete immutable-corpus contract without touching the network."""
+    parse_lock(lock)
+
+
+def load_lock(path: Path) -> dict[str, object]:
     if not path.is_file():
         raise ReplayError(
             f"corpus lock does not exist: {path}; pass --lock for a real captured corpus"
         )
     try:
-        lock = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ReplayError(f"unable to read corpus lock {path}: {error}") from error
-    lock = _require_dict(lock, "lock")
-    validate_lock(lock)
-    return lock
+    if not isinstance(raw, dict):
+        raise ReplayError("lock must be an object")
+    validate_lock(raw)
+    return raw
 
 
 def _download_archive(url: str, destination: Path) -> None:
@@ -294,16 +469,17 @@ def _download_archive(url: str, destination: Path) -> None:
 
 
 def acquire_archive(
-    lock: dict[str, Any], *, archive_override: Path | None, destination: Path
+    lock: Mapping[str, object], *, archive_override: Path | None, destination: Path
 ) -> Path:
     """Resolve a local override or immutable release URL, then verify size and SHA-256."""
-    archive = _require_dict(lock["archive"], "archive")
+    parsed = parse_lock(lock)
+    archive = parsed.archive
     if archive_override is not None:
         source = archive_override.resolve()
         if not source.is_file():
             raise ReplayError(f"corpus archive does not exist: {source}")
     else:
-        url = archive.get("url")
+        url = archive.url
         if not url:
             raise ReplayError(
                 "corpus archive is not published in this lock; pass --archive with the locally "
@@ -314,22 +490,23 @@ def acquire_archive(
         source = destination
 
     actual_bytes = source.stat().st_size
-    if actual_bytes != archive["bytes"]:
+    if actual_bytes != archive.bytes:
         raise ReplayError(
-            f"archive byte-size mismatch for {source}: expected {archive['bytes']}, got {actual_bytes}"
+            f"archive byte-size mismatch for {source}: expected {archive.bytes}, got {actual_bytes}"
         )
     actual_sha256 = sha256_file(source)
-    if actual_sha256 != archive["sha256"]:
+    if actual_sha256 != archive.sha256:
         raise ReplayError(
-            f"archive SHA-256 mismatch for {source}: expected {archive['sha256']}, "
+            f"archive SHA-256 mismatch for {source}: expected {archive.sha256}, "
             f"got {actual_sha256}"
         )
     return source
 
 
-def verify_input_closure(lock: dict[str, Any], corpus_root: Path) -> None:
+def verify_input_closure(lock: Mapping[str, object], corpus_root: Path) -> None:
     """Require every archived regular file, and no unrecorded file, to match the lock."""
-    expected = {item["path"]: item for item in lock["files"]}
+    parsed = parse_lock(lock)
+    expected = {item.path: item for item in parsed.files}
     actual: dict[str, Path] = {}
     for path in corpus_root.rglob("*"):
         if path.is_symlink():
@@ -346,19 +523,21 @@ def verify_input_closure(lock: dict[str, Any], corpus_root: Path) -> None:
     for relative, item in expected.items():
         path = actual[relative]
         actual_bytes = path.stat().st_size
-        if actual_bytes != item["bytes"]:
+        if actual_bytes != item.bytes:
             raise ReplayError(
-                f"input byte-size mismatch for {relative}: expected {item['bytes']}, got {actual_bytes}"
+                f"input byte-size mismatch for {relative}: expected {item.bytes}, got {actual_bytes}"
             )
         actual_sha256 = sha256_file(path)
-        if actual_sha256 != item["sha256"]:
+        if actual_sha256 != item.sha256:
             raise ReplayError(
-                f"input SHA-256 mismatch for {relative}: expected {item['sha256']}, "
+                f"input SHA-256 mismatch for {relative}: expected {item.sha256}, "
                 f"got {actual_sha256}"
             )
 
 
-def extract_and_verify(lock: dict[str, Any], archive: Path, corpus_root: Path) -> None:
+def extract_and_verify(
+    lock: Mapping[str, object], archive: Path, corpus_root: Path
+) -> None:
     if corpus_root.exists() and any(corpus_root.iterdir()):
         raise ReplayError(
             f"refusing to extract over non-empty corpus directory: {corpus_root}"
@@ -379,25 +558,12 @@ def _expand(argument: str, *, corpus_root: Path, output: Path) -> str:
     )
 
 
-def link_recipe(lock: dict[str, Any]) -> LinkRecipe:
-    link = lock["link"]
-    return LinkRecipe(
-        arguments=tuple(link["arguments"]),
-        cwd=link["cwd"],
-        environment=dict(link["environment"]),
-        stdout=link["stdout_utf8"].encode("utf-8"),
-        stderr=link["stderr_utf8"].encode("utf-8"),
-    )
+def link_recipe(lock: Mapping[str, object]) -> LinkRecipe:
+    return parse_lock(lock).recipe
 
 
-def native_oracle(lock: dict[str, Any]) -> NativeOracle:
-    oracle = lock["oracle"]
-    return NativeOracle(
-        arguments=tuple(oracle["arguments"]),
-        exit_code=oracle["exit_code"],
-        stdout=oracle["stdout_utf8"].encode("utf-8"),
-        stderr=oracle["stderr_utf8"].encode("utf-8"),
-    )
+def native_oracle(lock: Mapping[str, object]) -> NativeOracle:
+    return parse_lock(lock).oracle
 
 
 def _run_native_oracle(
@@ -406,7 +572,7 @@ def _run_native_oracle(
     oracle: NativeOracle,
     corpus_root: Path,
     cwd: Path,
-    environment: dict[str, str],
+    environment: Mapping[str, str],
 ) -> None:
     command = [
         _expand(argument, corpus_root=corpus_root, output=output)
@@ -414,7 +580,11 @@ def _run_native_oracle(
     ]
     try:
         completed = subprocess.run(
-            command, cwd=cwd, env=environment, capture_output=True, check=False
+            command,
+            cwd=cwd,
+            env=child_env(environment),
+            capture_output=True,
+            check=False,
         )
     except OSError as error:
         raise ReplayError(
@@ -454,7 +624,7 @@ def _link_and_validate(
         completed = subprocess.run(
             command,
             cwd=cwd,
-            env=recipe.environment,
+            env=child_env(recipe.environment),
             capture_output=True,
             check=False,
         )
@@ -500,7 +670,7 @@ def first_differing_offset(left: Path, right: Path) -> int | None:
             offset += len(left_chunk)
 
 
-def _write_json(path: Path, value: dict[str, Any]) -> None:
+def _write_json(path: Path, value: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -511,16 +681,20 @@ def _identity_gate(
     baseline: Path,
     candidate: Path,
     *,
-    lock: dict[str, Any],
+    lock: Mapping[str, object],
     corpus_root: Path,
     output: Path,
     artifact_dir: Path,
-) -> dict[str, Any]:
-    recipe = link_recipe(lock)
-    oracle = native_oracle(lock)
+) -> dict[str, object]:
+    parsed = parse_lock(lock)
+    recipe = parsed.recipe
+    oracle = parsed.oracle
     artifacts: list[Path] = []
     artifact_dir.mkdir(parents=True, exist_ok=True)
-    for label, linker in (("baseline", baseline), ("candidate", candidate)):
+    for role, linker in (
+        (ContenderRole.BASELINE, baseline),
+        (ContenderRole.CANDIDATE, candidate),
+    ):
         for run in range(1, IDENTITY_RUNS_PER_SIDE + 1):
             _link_and_validate(
                 linker,
@@ -529,7 +703,7 @@ def _identity_gate(
                 oracle=oracle,
                 corpus_root=corpus_root,
             )
-            retained = artifact_dir / f"{label}-{run}"
+            retained = artifact_dir / f"{role.value}-{run}"
             shutil.copyfile(output, retained)
             artifacts.append(retained)
 
@@ -538,28 +712,29 @@ def _identity_gate(
     for contender in artifacts[1:]:
         difference = first_differing_offset(reference, contender)
         if difference is not None:
-            failure = {
-                "status": "failed",
-                "reason": "raw artifact mismatch",
-                "reference": str(reference),
-                "contender": str(contender),
-                "first_differing_offset": difference,
-                "sha256": hashes,
-            }
-            _write_json(artifact_dir / "identity-failure.json", failure)
+            failure = IdentityFailure(
+                status=ReplayStatus.FAILED.value,
+                reason="raw artifact mismatch",
+                reference=str(reference),
+                contender=str(contender),
+                first_differing_offset=difference,
+                sha256=hashes,
+            )
+            _write_json(artifact_dir / "identity-failure.json", asdict(failure))
             raise ReplayError(
                 f"raw artifact mismatch at offset {difference}: {reference} vs {contender}; "
                 f"all four artifacts and {artifact_dir / 'identity-failure.json'} were retained"
             )
-    return {
-        "status": "passed",
-        "sha256": hashes,
-        "artifacts": [str(path) for path in artifacts],
-    }
+    result = IdentityGateResult(
+        status=ReplayStatus.PASSED.value,
+        sha256=hashes,
+        artifacts=[str(path) for path in artifacts],
+    )
+    return asdict(result)
 
 
 def run_replay(
-    lock: dict[str, Any],
+    lock: Mapping[str, object],
     *,
     baseline: Path,
     candidate: Path,
@@ -567,14 +742,17 @@ def run_replay(
     workdir: Path,
     report_path: Path,
     max_replays: int = 10_000,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Gate two baseline/two candidate outputs, then time ~30 seconds of candidate links."""
-    validate_lock(lock)
+    parsed = parse_lock(lock)
     if sys.platform != "linux":
         raise ReplayError("the immutable Clang corpus replay is Linux-only")
-    for label, linker in (("baseline", baseline), ("candidate", candidate)):
+    for role, linker in (
+        (ContenderRole.BASELINE, baseline),
+        (ContenderRole.CANDIDATE, candidate),
+    ):
         if not linker.is_file():
-            raise ReplayError(f"{label} linker does not exist: {linker}")
+            raise ReplayError(f"{role.value} linker does not exist: {linker}")
     if max_replays < 1:
         raise ReplayError("max_replays must be positive")
     verify_input_closure(lock, corpus_root)
@@ -591,8 +769,8 @@ def run_replay(
         artifact_dir=workdir / "identity-artifacts",
     )
 
-    recipe = link_recipe(lock)
-    oracle = native_oracle(lock)
+    recipe = parsed.recipe
+    oracle = parsed.oracle
     calibration_seconds = _link_and_validate(
         candidate,
         output,
@@ -619,9 +797,9 @@ def run_replay(
                 corpus_root=corpus_root,
             )
         )
-    report: dict[str, Any] = {
+    report: dict[str, object] = {
         "schema_version": 1,
-        "status": "passed",
+        "status": ReplayStatus.PASSED.value,
         "timing_scope": "final linker subprocess only",
         "target_seconds": TARGET_SECONDS,
         "warmup_runs": WARMUP_RUNS,
@@ -630,19 +808,25 @@ def run_replay(
         "sample_seconds": samples,
         "timed_total_seconds": sum(samples),
         "identity": identity,
-        "baseline": {"path": str(baseline), "sha256": sha256_file(baseline)},
-        "candidate": {"path": str(candidate), "sha256": sha256_file(candidate)},
-        "corpus_archive_sha256": lock["archive"]["sha256"],
+        "baseline": asdict(
+            BinaryDigest(path=str(baseline), sha256=sha256_file(baseline))
+        ),
+        "candidate": asdict(
+            BinaryDigest(path=str(candidate), sha256=sha256_file(candidate))
+        ),
+        "corpus_archive_sha256": parsed.archive.sha256,
         "source": lock["source"],
         "builder": lock["builder"],
         "link_arguments": list(recipe.arguments),
         "link_environment": recipe.environment,
         "native_oracle_after_every_link": True,
-        "runner": {
-            "platform": platform.platform(),
-            "machine": platform.machine(),
-            "python": sys.version,
-        },
+        "runner": asdict(
+            RunnerMetadata(
+                platform=platform.platform(),
+                machine=platform.machine(),
+                python=sys.version,
+            )
+        ),
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
     _write_json(report_path, report)
@@ -650,19 +834,20 @@ def run_replay(
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
-    lock = load_lock(args.lock)
+    lock = parse_lock(load_lock(args.lock))
     print(
         f"valid Clang corpus lock: {args.lock} "
-        f"({len(lock['files'])} files, archive {lock['archive']['sha256']})"
+        f"({len(lock.files)} files, archive {lock.archive.sha256})"
     )
     return 0
 
 
 def _cmd_replay(args: argparse.Namespace) -> int:
     lock = load_lock(args.lock)
+    parsed = parse_lock(lock)
     workdir = args.workdir.resolve()
     corpus_root = workdir / "corpus"
-    archive_url = lock["archive"].get("url")
+    archive_url = parsed.archive.url
     archive_name = (
         Path(urllib.parse.urlparse(archive_url).path).name
         if archive_url

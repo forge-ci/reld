@@ -20,10 +20,12 @@ to render a table without a real CI run.
 from __future__ import annotations
 
 import argparse
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
+
+from ci._env import EnvKey
+from ci._env import get as env_get
 
 UNKNOWN = "unknown"
 
@@ -128,7 +130,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     table = format_table(metrics)
     print(table)
-    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
         with Path(summary_path).open("a", encoding="utf-8") as handle:
             handle.write(table)
     return 0

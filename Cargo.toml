@@ -380,7 +380,7 @@ targets = [
 steps = ["fmt", "clippy", "dylint", "python"]
 
 [workspace.metadata.soldr.lint.python]
-paths = ["ci"]
+paths = ["ci", ".github/scripts"]
 ruff = { check = true, black = true, isort = true, version = "0.12.10" }
 basedpyright = { mode = "all", version = "1.40.2", with = ["pillow", "pytest"] }
 

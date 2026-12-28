@@ -13,11 +13,13 @@ obs-rust/obs-studio `CI Gate` and forge-ci/soldr `CI summary` gates.
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+from ci._env import EnvKey
+from ci._env import require as env_require
 
 GATE = "CI summary"
 BLOCKING = frozenset(
@@ -48,7 +50,7 @@ def api(url: str) -> tuple[dict, str]:
         request = Request(
             url,
             headers={
-                "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                "Authorization": f"Bearer {env_require(EnvKey.GH_TOKEN)}",
                 "Accept": "application/vnd.github+json",
             },
         )
@@ -76,9 +78,9 @@ def api(url: str) -> tuple[dict, str]:
 
 
 def main() -> int:
-    repo = os.environ["GITHUB_REPOSITORY"]
-    run_id = os.environ["GITHUB_RUN_ID"]
-    run_attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    repo = env_require(EnvKey.GITHUB_REPOSITORY)
+    run_id = env_require(EnvKey.GITHUB_RUN_ID)
+    run_attempt = env_require(EnvKey.GITHUB_RUN_ATTEMPT)
     url = (
         f"https://api.github.com/repos/{repo}/actions/runs/{run_id}"
         f"/attempts/{run_attempt}/jobs?per_page=100"

@@ -23,6 +23,158 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
+/// Typed host operating system for benchmark and testkit reporting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostOs {
+    Linux,
+    MacOs,
+    Windows,
+    FreeBsd,
+    Other(&'static str),
+}
+
+impl HostOs {
+    #[must_use]
+    pub fn current() -> Self {
+        Self::from_const(std::env::consts::OS)
+    }
+
+    #[must_use]
+    pub fn from_const(raw: &'static str) -> Self {
+        match raw {
+            "linux" => Self::Linux,
+            "macos" => Self::MacOs,
+            "windows" => Self::Windows,
+            "freebsd" => Self::FreeBsd,
+            other => Self::Other(other),
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Linux => "linux",
+            Self::MacOs => "macos",
+            Self::Windows => "windows",
+            Self::FreeBsd => "freebsd",
+            Self::Other(other) => other,
+        }
+    }
+}
+
+/// Typed host CPU architecture for benchmark and testkit reporting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostArch {
+    X86_64,
+    Aarch64,
+    RiscV64,
+    LoongArch64,
+    PowerPc64,
+    Other(&'static str),
+}
+
+impl HostArch {
+    #[must_use]
+    pub fn current() -> Self {
+        Self::from_const(std::env::consts::ARCH)
+    }
+
+    #[must_use]
+    pub fn from_const(raw: &'static str) -> Self {
+        match raw {
+            "x86_64" => Self::X86_64,
+            "aarch64" => Self::Aarch64,
+            "riscv64" => Self::RiscV64,
+            "loongarch64" => Self::LoongArch64,
+            "powerpc64" => Self::PowerPc64,
+            other => Self::Other(other),
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x86_64",
+            Self::Aarch64 => "aarch64",
+            Self::RiscV64 => "riscv64",
+            Self::LoongArch64 => "loongarch64",
+            Self::PowerPc64 => "powerpc64",
+            Self::Other(other) => other,
+        }
+    }
+}
+
+/// Typed host `(arch, os)` descriptor used for benchmark headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostTarget {
+    pub arch: HostArch,
+    pub os: HostOs,
+}
+
+impl HostTarget {
+    #[must_use]
+    pub fn current() -> Self {
+        Self {
+            arch: HostArch::current(),
+            os: HostOs::current(),
+        }
+    }
+
+    #[must_use]
+    pub fn label(self) -> String {
+        format!("{}-{}", self.arch.as_str(), self.os.as_str())
+    }
+}
+
+/// Parsed target triple classified into its object-format family without ad-hoc substring checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetTriple {
+    raw: String,
+    compiler_target: CompilerTarget,
+}
+
+impl TargetTriple {
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        let normalized = raw.trim().to_ascii_lowercase();
+        let compiler_target = classify_triple_components(normalized.split('-'));
+        Self {
+            raw: raw.trim().to_owned(),
+            compiler_target,
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.raw
+    }
+
+    #[must_use]
+    pub const fn compiler_target(&self) -> CompilerTarget {
+        self.compiler_target
+    }
+}
+
+fn classify_triple_components<'a>(components: impl IntoIterator<Item = &'a str>) -> CompilerTarget {
+    let mut found = CompilerTarget::Other;
+    for component in components {
+        if component == "windows"
+            || component.starts_with("mingw")
+            || component.starts_with("cygwin")
+        {
+            return CompilerTarget::Windows;
+        }
+        if component == "apple" || component.starts_with("darwin") || component.starts_with("macos")
+        {
+            return CompilerTarget::Apple;
+        }
+        if component == "linux" {
+            found = CompilerTarget::Linux;
+        }
+    }
+    found
+}
+
 /// Object-format family of the binaries a C compiler produces. Detected from the compiler rather
 /// than the host so cross-compiling drivers get the conventions of the target they emit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,23 +191,9 @@ pub enum CompilerTarget {
 
 impl CompilerTarget {
     /// Classify a target triple such as `x86_64-pc-windows-msvc` or `arm64-apple-darwin23.0.0`.
+    #[must_use]
     pub fn from_triple(triple: &str) -> Self {
-        let triple = triple.to_ascii_lowercase();
-        if ["windows", "mingw", "cygwin"]
-            .iter()
-            .any(|marker| triple.contains(marker))
-        {
-            Self::Windows
-        } else if ["apple", "darwin", "macos"]
-            .iter()
-            .any(|marker| triple.contains(marker))
-        {
-            Self::Apple
-        } else if triple.contains("linux") {
-            Self::Linux
-        } else {
-            Self::Other
-        }
+        TargetTriple::parse(triple).compiler_target()
     }
 
     /// Ask `cc` for its default target via `-dumpmachine`.

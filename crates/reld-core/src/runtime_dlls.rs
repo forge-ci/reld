@@ -376,7 +376,7 @@ fn is_set(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> bool {
 /// environment. See [`deploy_runtime_dlls_with_env`].
 #[must_use]
 pub fn deploy_runtime_dlls(output: &Path, linker: Option<&Path>) -> DeployReport {
-    deploy_runtime_dlls_with_env(output, linker, &|name| std::env::var_os(name))
+    deploy_runtime_dlls_with_env(output, linker, &crate::env::get_os_registered)
 }
 
 /// Like [`deploy_runtime_dlls`] but with an injectable environment lookup (for tests).

@@ -11,7 +11,7 @@ use std::path::Path;
 /// different checkout path than they were built on, so prefer the runtime value that cargo and
 /// nextest both set, and fall back to the compile-time path.
 fn manifest_dir() -> std::path::PathBuf {
-    std::env::var_os("CARGO_MANIFEST_DIR")
+    env::get_os(env::EnvKey::CargoManifestDir)
         .map(std::path::PathBuf::from)
         .filter(|dir| dir.is_dir())
         .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")))
@@ -22,7 +22,7 @@ fn check_sources_format() -> Result {
     use std::process::Command;
     use std::process::Stdio;
 
-    if env::var("RELD_TEST_IGNORE_FORMAT").is_ok() {
+    if env::get_non_empty(env::EnvKey::ReldTestIgnoreFormat).is_some() {
         return Ok(());
     }
 
@@ -108,7 +108,7 @@ fn check_toml_format() -> Result {
     use std::process::Command;
     use std::process::Stdio;
 
-    if env::var("RELD_TEST_IGNORE_FORMAT").is_ok() {
+    if env::get_non_empty(env::EnvKey::ReldTestIgnoreFormat).is_some() {
         return Ok(());
     }
 

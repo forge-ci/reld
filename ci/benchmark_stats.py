@@ -26,11 +26,142 @@ import platform
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 from urllib.request import urlopen
+
+from ci._env import EnvKey
+from ci._env import get as env_get
+
+
+class BenchmarkOs(Enum):
+    LINUX = "Linux"
+    WINDOWS = "Windows"
+    DARWIN = "Darwin"
+
+
+class SeriesMode(Enum):
+    NATIVE = "native"
+    BRIDGE = "bridge"
+    REFERENCE = "reference"
+
+
+class CellStatus(Enum):
+    MEASURED = "measured"
+    PENDING = "pending"
+    NA = "na"
+
+
+class TableKind(Enum):
+    NONE = ""
+    LINKS = "links"
+    STARTUP = "startup"
+
+
+@dataclass(frozen=True)
+class BenchmarkInfo:
+    id: str
+    workload: str
+    configurations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RunnerInfo:
+    os: str
+    arch: str
+    platform: str
+    cpu_count: int | None
+
+
+@dataclass(frozen=True)
+class ToolVersions:
+    clang: str | None
+    mold: str | None
+    wild: str | None
+    ld_lld: str | None
+
+    def to_json(self) -> dict[str, str | None]:
+        return {
+            "clang": self.clang,
+            "mold": self.mold,
+            "wild": self.wild,
+            "ld.lld": self.ld_lld,
+        }
+
+
+class BenchmarkMetadataJson(TypedDict):
+    generated_at: str
+    repository: str
+    git_sha: str
+    git_ref: str
+    run_url: str | None
+    target: str
+    benchmark: dict[str, object]
+    runner: dict[str, object]
+    versions: dict[str, str | None]
+    raw_image_base_url: str
+    raw_image_url: str
+    pages_url: str | None
+
+
+@dataclass(frozen=True)
+class BenchmarkMetadata:
+    generated_at: str
+    repository: str
+    git_sha: str
+    git_ref: str
+    run_url: str | None
+    target: str
+    benchmark: BenchmarkInfo
+    runner: RunnerInfo
+    versions: ToolVersions
+    raw_image_base_url: str
+    raw_image_url: str
+    pages_url: str | None
+
+    def to_json(self) -> BenchmarkMetadataJson:
+        return {
+            "generated_at": self.generated_at,
+            "repository": self.repository,
+            "git_sha": self.git_sha,
+            "git_ref": self.git_ref,
+            "run_url": self.run_url,
+            "target": self.target,
+            "benchmark": {
+                "id": self.benchmark.id,
+                "workload": self.benchmark.workload,
+                "configurations": list(self.benchmark.configurations),
+            },
+            "runner": asdict(self.runner),
+            "versions": self.versions.to_json(),
+            "raw_image_base_url": self.raw_image_base_url,
+            "raw_image_url": self.raw_image_url,
+            "pages_url": self.pages_url,
+        }
+
+
+@dataclass(frozen=True)
+class ResultEntry:
+    configuration: str
+    series: str
+    seconds: float | None
+    status: str
+    mode: str
+    engine: str
+
+
+@dataclass(frozen=True)
+class StartupEntry:
+    series: str
+    seconds: float
+    status: str
+    mode: str
+    engine: str
+
 
 SCHEMA_VERSION = 6
 BENCHMARK_ID = "artifact-auditor-native-linux-lto-v2"
@@ -106,8 +237,8 @@ class Row:
 
     def status(self) -> str:
         if self.seconds is not None:
-            return "measured"
-        return "pending" if self.pending else "na"
+            return CellStatus.MEASURED.value
+        return CellStatus.PENDING.value if self.pending else CellStatus.NA.value
 
 
 @dataclass
@@ -142,10 +273,10 @@ class Report:
         cell is a deliberate pending marker, otherwise *na* (failed)."""
         cells = [r for r in self.rows if r.series == series]
         if any(r.seconds is not None for r in cells):
-            return "measured"
+            return CellStatus.MEASURED.value
         if cells and all(r.pending for r in cells):
-            return "pending"
-        return "na"
+            return CellStatus.PENDING.value
+        return CellStatus.NA.value
 
 
 def _clean(cell: str) -> str:
@@ -179,7 +310,7 @@ def _classify(cell: str) -> tuple[float | None, bool]:
 def parse_benchmark_log(text: str) -> Report:
     """Scrape final-link and separate startup tables out of one runner log."""
     report = Report()
-    table_kind = ""
+    table_kind = TableKind.NONE
     header: list[str] = []
 
     # A UTF-8 BOM ahead of the first heading otherwise makes startswith() miss and the whole
@@ -191,7 +322,7 @@ def parse_benchmark_log(text: str) -> Report:
 
         if line.startswith(HEADING_PREFIX):
             report.label = line[len(HEADING_PREFIX) :].strip()
-            table_kind = "links"
+            table_kind = TableKind.LINKS
             header = []
             continue
         if line.startswith(STARTUP_HEADING_PREFIX):
@@ -201,24 +332,24 @@ def parse_benchmark_log(text: str) -> Report:
                     f"startup target {startup_label!r} does not match {report.label!r}"
                 )
             report.label = report.label or startup_label
-            table_kind = "startup"
+            table_kind = TableKind.STARTUP
             header = []
             continue
 
-        if not table_kind:
+        if table_kind is TableKind.NONE:
             continue
 
         if not line.startswith("|"):
             # A blank line inside the table block is tolerated; anything else ends it.
             if line == "" or line.startswith("<!--"):
                 continue
-            table_kind = ""
+            table_kind = TableKind.NONE
             continue
 
         cells = [_clean(c) for c in line.strip("|").split("|")]
         if not header:
             header = cells
-            if table_kind == "links":
+            if table_kind is TableKind.LINKS:
                 report.series = [c for c in cells[1:] if c]
             continue
         if set("".join(cells)) <= set("-: "):
@@ -227,7 +358,7 @@ def parse_benchmark_log(text: str) -> Report:
         scenario = cells[0]
         if not scenario:
             continue
-        if table_kind == "startup":
+        if table_kind is TableKind.STARTUP:
             value = _to_seconds(cells[1]) if len(cells) > 1 else None
             if value is not None:
                 report.startup_seconds[scenario] = value
@@ -243,16 +374,22 @@ def parse_benchmark_log(text: str) -> Report:
     return report
 
 
-def target_os(target: str) -> str | None:
-    """Infer the benchmark OS from its stable target label when available."""
+def target_os_kind(target: str) -> BenchmarkOs | None:
+    """Infer the typed benchmark OS from its stable target label when available."""
     normalized = target.lower()
     if "windows" in normalized or "msvc" in normalized:
-        return "Windows"
+        return BenchmarkOs.WINDOWS
     if "darwin" in normalized or "macos" in normalized:
-        return "Darwin"
+        return BenchmarkOs.DARWIN
     if "linux" in normalized:
-        return "Linux"
+        return BenchmarkOs.LINUX
     return None
+
+
+def target_os(target: str) -> str | None:
+    """Infer the benchmark OS from its stable target label when available."""
+    kind = target_os_kind(target)
+    return None if kind is None else kind.value
 
 
 def series_mode(series: str, runner_os: str, target: str = "") -> str:
@@ -261,8 +398,13 @@ def series_mode(series: str, runner_os: str, target: str = "") -> str:
     elsewhere."""
     if series == "reld":
         effective_os = target_os(target) or runner_os
-        return "native" if effective_os == "Linux" else "bridge"
-    return "reference"
+        mode = (
+            SeriesMode.NATIVE
+            if effective_os == BenchmarkOs.LINUX.value
+            else SeriesMode.BRIDGE
+        )
+        return mode.value
+    return SeriesMode.REFERENCE.value
 
 
 def series_engine(series: str, runner_os: str, target: str = "") -> str:
@@ -274,12 +416,12 @@ def series_engine(series: str, runner_os: str, target: str = "") -> str:
     """
     if series != "reld":
         return series
-    if series_mode(series, runner_os, target) == "native":
+    if series_mode(series, runner_os, target) == SeriesMode.NATIVE.value:
         return "reld"
     effective_os = target_os(target) or runner_os
-    if effective_os == "Windows":
+    if effective_os == BenchmarkOs.WINDOWS.value:
         return "lld-link"
-    if effective_os == "Darwin":
+    if effective_os == BenchmarkOs.DARWIN.value:
         return "ld64.lld"
     return "lld"
 
@@ -302,46 +444,59 @@ def _tool_version(cmd: list[str]) -> str | None:
     return blob.splitlines()[0] if blob else None
 
 
-def collect_metadata(report: Report) -> dict[str, Any]:
-    repo = os.environ.get("GITHUB_REPOSITORY", "zackees/reld")
-    raw_base = os.environ.get(
-        "RELD_BENCHMARK_RAW_BASE_URL",
+def _meta_str(meta: Mapping[str, object], key: str, default: str = "") -> str:
+    value = meta.get(key)
+    return value if isinstance(value, str) else default
+
+
+def _meta_runner_field(meta: Mapping[str, object], key: str, default: str = "") -> str:
+    runner = meta.get("runner")
+    if isinstance(runner, Mapping):
+        value = runner.get(key)
+        if isinstance(value, str):
+            return value
+    return default
+
+
+def collect_metadata(report: Report) -> BenchmarkMetadataJson:
+    repo = env_get(EnvKey.GITHUB_REPOSITORY, "zackees/reld")
+    raw_base = env_get(
+        EnvKey.RELD_BENCHMARK_RAW_BASE_URL,
         f"https://raw.githubusercontent.com/{repo}/benchmark-stats",
     )
-    run_id = os.environ.get("GITHUB_RUN_ID")
-    return {
-        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "repository": repo,
-        "git_sha": os.environ.get("GITHUB_SHA", ""),
-        "git_ref": os.environ.get("GITHUB_REF", ""),
-        "run_url": f"https://github.com/{repo}/actions/runs/{run_id}"
-        if run_id
-        else None,
-        "target": report.label,
-        "benchmark": {
-            "id": BENCHMARK_ID,
-            "workload": "ci/e2e/link-workload",
-            "configurations": list(CANONICAL_SCENARIOS),
-        },
-        "runner": {
-            "os": target_os(report.label) or platform.system(),
-            "arch": platform.machine(),
-            "platform": platform.platform(),
-            "cpu_count": os.cpu_count(),
-        },
-        "versions": {
-            "clang": _tool_version(["clang", "--version"]),
-            "mold": _tool_version(["mold", "--version"]),
-            "wild": _tool_version(["wild", "--version"]),
-            "ld.lld": _tool_version(["ld.lld", "--version"]),
-        },
-        "raw_image_base_url": raw_base,
-        "raw_image_url": f"{raw_base}/{report.label}/{IMAGE_NAME}",
-        "pages_url": os.environ.get("RELD_BENCHMARK_PAGES_URL"),
-    }
+    run_id = env_get(EnvKey.GITHUB_RUN_ID)
+    metadata = BenchmarkMetadata(
+        generated_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        repository=repo,
+        git_sha=env_get(EnvKey.GITHUB_SHA, ""),
+        git_ref=env_get(EnvKey.GITHUB_REF, ""),
+        run_url=f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else None,
+        target=report.label,
+        benchmark=BenchmarkInfo(
+            id=BENCHMARK_ID,
+            workload="ci/e2e/link-workload",
+            configurations=CANONICAL_SCENARIOS,
+        ),
+        runner=RunnerInfo(
+            os=target_os(report.label) or platform.system(),
+            arch=platform.machine(),
+            platform=platform.platform(),
+            cpu_count=os.cpu_count(),
+        ),
+        versions=ToolVersions(
+            clang=_tool_version(["clang", "--version"]),
+            mold=_tool_version(["mold", "--version"]),
+            wild=_tool_version(["wild", "--version"]),
+            ld_lld=_tool_version(["ld.lld", "--version"]),
+        ),
+        raw_image_base_url=raw_base,
+        raw_image_url=f"{raw_base}/{report.label}/{IMAGE_NAME}",
+        pages_url=env_get(EnvKey.RELD_BENCHMARK_PAGES_URL),
+    )
+    return metadata.to_json()
 
 
-def read_metadata(path: Path, report: Report) -> dict[str, Any]:
+def read_metadata(path: Path, report: Report) -> BenchmarkMetadataJson:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("metadata root is not an object")
@@ -349,11 +504,32 @@ def read_metadata(path: Path, report: Report) -> dict[str, Any]:
         raise ValueError(
             f"metadata target {payload.get('target')!r} does not match {report.label!r}"
         )
-    return payload
+    return BenchmarkMetadataJson(
+        generated_at=str(payload.get("generated_at", "")),
+        repository=str(payload.get("repository", "")),
+        git_sha=str(payload.get("git_sha", "")),
+        git_ref=str(payload.get("git_ref", "")),
+        run_url=payload.get("run_url")
+        if isinstance(payload.get("run_url"), str)
+        else None,
+        target=str(payload.get("target", "")),
+        benchmark=payload["benchmark"]
+        if isinstance(payload.get("benchmark"), dict)
+        else {},
+        runner=payload["runner"] if isinstance(payload.get("runner"), dict) else {},
+        versions=payload["versions"]
+        if isinstance(payload.get("versions"), dict)
+        else {},
+        raw_image_base_url=str(payload.get("raw_image_base_url", "")),
+        raw_image_url=str(payload.get("raw_image_url", "")),
+        pages_url=payload.get("pages_url")
+        if isinstance(payload.get("pages_url"), str)
+        else None,
+    )
 
 
 def render_summary(
-    report: Report, meta: dict[str, Any], publish_outcome: str = "rendered"
+    report: Report, meta: Mapping[str, object], publish_outcome: str = "rendered"
 ) -> str:
     """Render the concise, per-target Actions/log report required to diagnose publication.
 
@@ -363,12 +539,12 @@ def render_summary(
     scenarios = report.scenarios()
     headings = " | ".join(scenarios) if scenarios else "(none parsed)"
     lines = [
-        f"### Benchmark report: {meta.get('target') or report.label or 'unknown'}",
+        f"### Benchmark report: {_meta_str(meta, 'target') or report.label or 'unknown'}",
         "",
         "| Field | Value |",
         "|:------|:------|",
-        f"| source SHA | {meta.get('git_sha') or 'local/unset'} |",
-        f"| generated at | {meta.get('generated_at') or 'unknown'} |",
+        f"| source SHA | {_meta_str(meta, 'git_sha') or 'local/unset'} |",
+        f"| generated at | {_meta_str(meta, 'generated_at') or 'unknown'} |",
         f"| publish outcome | {publish_outcome} |",
         "",
         f"Timings by configuration: {headings}",
@@ -376,8 +552,8 @@ def render_summary(
         "| Series | Mode | Engine | Status | Timings (seconds) |",
         "|:-------|:-----|:-------|:-------|:------------------|",
     ]
-    runner_os = meta.get("runner", {}).get("os", "")
-    target = meta.get("target", report.label)
+    runner_os = _meta_runner_field(meta, "os")
+    target = _meta_str(meta, "target") or report.label
     for series in report.series:
         cells: list[str] = []
         rows = [r for r in report.rows if r.series == series]
@@ -509,14 +685,14 @@ def write_readme_block(path: Path) -> None:
 
 
 def validate_startup_and_significance(
-    payload: dict[str, Any], target: str
+    payload: Mapping[str, object], target: str
 ) -> list[str]:
     """Validate startup coverage and recompute the public significance invariant."""
     errors: list[str] = []
     startup = payload.get("startup")
     if not isinstance(startup, list):
         return [f"{target}: startup is missing or not a list"]
-    cells: dict[str, dict[str, Any]] = {}
+    cells: dict[str, Mapping[str, object]] = {}
     for entry in startup:
         if not isinstance(entry, dict):
             errors.append(f"{target}: startup entry is not an object")
@@ -532,8 +708,9 @@ def validate_startup_and_significance(
             continue
         seconds = entry.get("seconds")
         if (
-            entry.get("status") != "measured"
+            entry.get("status") != CellStatus.MEASURED.value
             or not isinstance(seconds, (int, float))
+            or isinstance(seconds, bool)
             or seconds <= 0
         ):
             errors.append(f"{target}: {series} startup is not measured")
@@ -551,11 +728,11 @@ def validate_startup_and_significance(
     if unexpected:
         errors.append(f"{target}: unexpected startup series: {', '.join(unexpected)}")
 
-    numeric_startups = [
-        entry.get("seconds")
-        for entry in cells.values()
-        if isinstance(entry.get("seconds"), (int, float))
-    ]
+    numeric_startups: list[float] = []
+    for entry in cells.values():
+        sec = entry.get("seconds")
+        if isinstance(sec, (int, float)) and not isinstance(sec, bool):
+            numeric_startups.append(float(sec))
     results = payload.get("results")
     if numeric_startups and isinstance(results, list):
         largest = max(numeric_startups)
@@ -572,9 +749,13 @@ def validate_startup_and_significance(
                 None,
             )
             seconds = reference_cell.get("seconds") if reference_cell else None
-            if not isinstance(seconds, (int, float)) or seconds <= 0:
+            if (
+                not isinstance(seconds, (int, float))
+                or isinstance(seconds, bool)
+                or seconds <= 0
+            ):
                 continue
-            fraction = largest / seconds
+            fraction = largest / float(seconds)
             if fraction > MAX_STARTUP_FRACTION:
                 errors.append(
                     f"{target}: {scenario} is startup-dominated ({fraction:.1%}; limit {MAX_STARTUP_FRACTION:.0%})"
@@ -637,7 +818,7 @@ def _parse_timestamp(value: object) -> float:
     )
 
 
-def _fetch_json(url: str) -> dict[str, Any]:
+def _fetch_json(url: str) -> dict[str, object]:
     with urlopen(url, timeout=30) as response:  # nosec B310: explicit workflow/test input
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, dict):
@@ -650,7 +831,7 @@ def verify_remote_freshness(
     max_age_seconds: int,
     *,
     expected_sha: str = "",
-    fetch_json: Any = _fetch_json,
+    fetch_json: Callable[[str], Mapping[str, object]] = _fetch_json,
     now: float | None = None,
 ) -> list[str]:
     """Validate every public ``latest.json`` without depending on the aggregate job.
@@ -693,7 +874,7 @@ def verify_remote_freshness(
             if not isinstance(results, list):
                 errors.append(f"{target}: results is missing or not a list")
                 continue
-            cells: dict[tuple[str, str], dict[str, Any]] = {}
+            cells: dict[tuple[str, str], Mapping[str, object]] = {}
             for result in results:
                 if not isinstance(result, dict):
                     errors.append(f"{target}: result entry is not an object")
@@ -719,7 +900,8 @@ def verify_remote_freshness(
                     if cell is None:
                         errors.append(f"{target}: {series} missing {scenario}")
                     elif (
-                        cell.get("status") != "measured" or cell.get("seconds") is None
+                        cell.get("status") != CellStatus.MEASURED.value
+                        or cell.get("seconds") is None
                     ):
                         errors.append(f"{target}: {series} {scenario} is not measured")
                     else:
@@ -758,7 +940,7 @@ def _font(size: int):
     return ImageFont.load_default()
 
 
-def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
+def render_jpg(report: Report, meta: Mapping[str, object], out_path: Path) -> None:
     from PIL import Image, ImageDraw
 
     scenarios = report.scenarios()
@@ -781,8 +963,11 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
 
     d.rectangle([0, 0, WIDTH * SCALE, header_h * SCALE], fill=PANEL)
     d.text((20 * SCALE, 16 * SCALE), "reld - link benchmark", font=f_title, fill=FG)
-    sha = (meta.get("git_sha") or "")[:12]
-    sub = f"{meta['generated_at']}  |  {meta.get('target', '')}  |  {meta['runner']['platform']}"
+    sha = _meta_str(meta, "git_sha")[:12]
+    target_label = _meta_str(meta, "target")
+    runner_os = _meta_runner_field(meta, "os")
+    runner_platform = _meta_runner_field(meta, "platform")
+    sub = f"{_meta_str(meta, 'generated_at')}  |  {target_label}  |  {runner_platform}"
     if sha:
         sub += f"  |  sha {sha}"
     d.text((20 * SCALE, 46 * SCALE), sub, font=f_meta, fill=MUTED)
@@ -804,7 +989,7 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
             color = SERIES_COLORS.get(s, FALLBACK_COLOR)
             d.text(
                 (34 * SCALE, (y + 5) * SCALE),
-                series_label(s, meta["runner"]["os"], meta.get("target", "")),
+                series_label(s, runner_os, target_label),
                 font=f_meta,
                 fill=MUTED,
             )
@@ -856,7 +1041,7 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
         y += 8
 
     startup_text = "  |  ".join(
-        f"{series_label(series, meta['runner']['os'], meta.get('target', ''))}: {seconds:.4f}s"
+        f"{series_label(series, runner_os, target_label)}: {seconds:.4f}s"
         for series, seconds in report.startup_seconds.items()
     )
     d.text(
@@ -883,9 +1068,12 @@ def render_jpg(report: Report, meta: dict[str, Any], out_path: Path) -> None:
     img.save(out_path, "JPEG", quality=90, optimize=True)
 
 
-def render_html(report: Report, meta: dict[str, Any]) -> str:
-    runner_os = meta.get("runner", {}).get("os", "")
-    target = meta.get("target", "")
+def render_html(report: Report, meta: Mapping[str, object]) -> str:
+    runner_os = _meta_runner_field(meta, "os")
+    runner_platform = _meta_runner_field(meta, "platform")
+    target = _meta_str(meta, "target")
+    generated_at = _meta_str(meta, "generated_at")
+    repository = _meta_str(meta, "repository")
     head = "".join(
         f"<th>{series_label(s, runner_os, target)}</th>" for s in report.series
     )
@@ -914,52 +1102,56 @@ th:first-child,td:first-child{{text-align:left}}img{{max-width:100%}}a{{color:#5
 td.na{{color:#7d8590}}td.pending{{color:#bb8009}}
 </style></head><body>
 <h1>reld &mdash; link benchmark</h1>
-<p>{meta["generated_at"]} &middot; {meta.get("target", "")} &middot; {meta["runner"]["platform"]}</p>
+<p>{generated_at} &middot; {target} &middot; {runner_platform}</p>
 <img src="{IMAGE_NAME}" alt="benchmark chart">
 <table><thead><tr><th>Configuration</th>{head}</tr></thead><tbody>{body}</tbody></table>
 <h2>Fixed linker startup</h2><p>Reported raw and never subtracted from final-link medians.</p>
 <table><thead><tr><th>Series</th><th>Seconds</th></tr></thead><tbody>{startup_body}</tbody></table>
-<p><a href="https://github.com/{meta["repository"]}">{meta["repository"]}</a></p>
+<p><a href="https://github.com/{repository}">{repository}</a></p>
 </body></html>
 """
 
 
-def write_outputs(report: Report, meta: dict[str, Any], out_dir: Path) -> None:
+def write_outputs(report: Report, meta: Mapping[str, object], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Render first. It is the only step that can reject the data, and appending a history
     # line for a run that never produced a chart corrupts the series permanently.
     render_jpg(report, meta, out_dir / IMAGE_NAME)
 
-    runner_os = meta.get("runner", {}).get("os", "")
+    runner_os = _meta_runner_field(meta, "os")
+    target = _meta_str(meta, "target")
+    result_entries = [
+        asdict(
+            ResultEntry(
+                configuration=r.scenario,
+                series=r.series,
+                seconds=r.seconds,
+                status=r.status(),
+                mode=series_mode(r.series, runner_os, target),
+                engine=series_engine(r.series, runner_os, target),
+            )
+        )
+        for r in report.rows
+    ]
+    startup_entries = [
+        asdict(
+            StartupEntry(
+                series=series,
+                seconds=seconds,
+                status=CellStatus.MEASURED.value,
+                mode=series_mode(series, runner_os, target),
+                engine=series_engine(series, runner_os, target),
+            )
+        )
+        for series, seconds in report.startup_seconds.items()
+    ]
     payload = {
         "schema_version": SCHEMA_VERSION,
         "benchmark_id": BENCHMARK_ID,
-        "metadata": meta,
-        "results": [
-            {
-                "configuration": r.scenario,
-                "series": r.series,
-                "seconds": r.seconds,
-                # "measured" | "pending" | "na" — pending (unsupported-by-design, documented) is
-                # kept distinct from na (failed) so consumers never read a deliberate gap as a
-                # regression. See issue #63.
-                "status": r.status(),
-                "mode": series_mode(r.series, runner_os, meta.get("target", "")),
-                "engine": series_engine(r.series, runner_os, meta.get("target", "")),
-            }
-            for r in report.rows
-        ],
-        "startup": [
-            {
-                "series": series,
-                "seconds": seconds,
-                "status": "measured",
-                "mode": series_mode(series, runner_os, meta.get("target", "")),
-                "engine": series_engine(series, runner_os, meta.get("target", "")),
-            }
-            for series, seconds in report.startup_seconds.items()
-        ],
+        "metadata": dict(meta),
+        "results": result_entries,
+        "startup": startup_entries,
     }
     (out_dir / "latest.json").write_text(
         json.dumps(payload, indent=2), encoding="utf-8"
@@ -985,11 +1177,11 @@ def write_outputs(report: Report, meta: dict[str, Any], out_dir: Path) -> None:
             {
                 "schema_version": SCHEMA_VERSION,
                 "benchmark_id": BENCHMARK_ID,
-                "ts": meta["generated_at"],
-                "sha": meta.get("git_sha", ""),
-                "target": meta.get("target", ""),
-                "results": payload["results"],
-                "startup": payload["startup"],
+                "ts": _meta_str(meta, "generated_at"),
+                "sha": _meta_str(meta, "git_sha"),
+                "target": target,
+                "results": result_entries,
+                "startup": startup_entries,
             },
             separators=(",", ":"),
         )
@@ -1021,8 +1213,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--publish-outcome",
-        default=os.environ.get(
-            "RELD_BENCHMARK_PUBLISH_OUTCOME", "rendered; publication pending"
+        default=env_get(
+            EnvKey.RELD_BENCHMARK_PUBLISH_OUTCOME, "rendered; publication pending"
         ),
         help="outcome shown in the log/Actions summary report",
     )
@@ -1053,7 +1245,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="ROOT",
         help="verify generated per-target latest.json files match --expected-sha and freshness",
     )
-    p.add_argument("--expected-sha", default=os.environ.get("GITHUB_SHA", ""))
+    p.add_argument("--expected-sha", default=env_get(EnvKey.GITHUB_SHA, ""))
     p.add_argument("--max-age-seconds", type=int, default=2 * 60 * 60)
     p.add_argument(
         "--check-remote-freshness",
@@ -1062,8 +1254,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--remote-base-url",
-        default=os.environ.get(
-            "RELD_BENCHMARK_RAW_BASE_URL",
+        default=env_get(
+            EnvKey.RELD_BENCHMARK_RAW_BASE_URL,
             "https://raw.githubusercontent.com/zackees/reld/benchmark-stats",
         ),
         help="base URL containing <target>/latest.json (injectable for local tests)",
@@ -1097,7 +1289,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_combined_index:
         path = write_combined_index(
             args.write_combined_index,
-            repository=os.environ.get("GITHUB_REPOSITORY", "zackees/reld"),
+            repository=env_get(EnvKey.GITHUB_REPOSITORY, "zackees/reld"),
         )
         print(f"{path}: wrote combined benchmark index")
         return 0
@@ -1134,7 +1326,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         summary = "\n".join(lines) + "\n"
         print(summary)
-        if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
             with Path(summary_path).open("a", encoding="utf-8") as handle:
                 handle.write(summary)
         return 1 if errors else 0
@@ -1171,7 +1363,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary_only:
         summary = render_summary(report, meta, args.publish_outcome)
         print(summary)
-        if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
             with Path(summary_path).open("a", encoding="utf-8") as handle:
                 handle.write(summary)
         return 0
@@ -1180,7 +1372,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"wrote {args.output_dir}")
     summary = render_summary(report, meta, args.publish_outcome)
     print(summary)
-    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
         with Path(summary_path).open("a", encoding="utf-8") as handle:
             handle.write(summary)
     return 0

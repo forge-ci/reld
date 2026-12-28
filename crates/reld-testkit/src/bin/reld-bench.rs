@@ -461,7 +461,7 @@ fn format_pending_comment(linker: &str, reason: &str) -> String {
 }
 
 fn target_triple() -> String {
-    format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS)
+    reld_testkit::HostTarget::current().label()
 }
 
 fn compile_all(

@@ -431,8 +431,10 @@ impl ElfArgs {
     /// Reads the Nix configuration from the environment and derives RUNPATH entries for store
     /// libraries, mirroring nixpkgs' `ld-wrapper.sh`.
     fn add_nix_rpath_entries(&mut self) {
-        let dont_set = crate::env::var("NIX_DONT_SET_RPATH").is_ok_and(|v| v == "1");
-        let nix_store = crate::env::var("NIX_STORE").unwrap_or_else(|_| "/nix/store".to_owned());
+        let dont_set =
+            crate::env::get_non_empty(crate::env::EnvKey::NixDontSetRpath).as_deref() == Some("1");
+        let nix_store = crate::env::get_non_empty(crate::env::EnvKey::NixStore)
+            .unwrap_or_else(|| "/nix/store".to_owned());
         self.add_nix_rpath_entries_with(&nix_store, dont_set);
     }
 

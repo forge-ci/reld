@@ -146,10 +146,11 @@ struct ColorEnv {
 
 impl ColorEnv {
     fn from_env() -> Self {
+        use crate::env::EnvKey;
         Self {
-            clicolor_force: std::env::var("CLICOLOR_FORCE").ok(),
-            no_color: std::env::var("NO_COLOR").ok(),
-            term: std::env::var("TERM").ok(),
+            clicolor_force: crate::env::get_string(EnvKey::ClicolorForce),
+            no_color: crate::env::get_string(EnvKey::NoColor),
+            term: crate::env::get_string(EnvKey::Term),
         }
     }
 }

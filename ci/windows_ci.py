@@ -10,8 +10,11 @@ import argparse
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
+
+from ci._env import EnvKey, child_env
+from ci._env import get as env_get
 
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 
@@ -33,7 +36,7 @@ class WindowsCiError(RuntimeError):
 
 
 def _cargo(*args: str) -> list[str]:
-    command = os.environ.get("CARGO_COMMAND", "cargo")
+    command = env_get(EnvKey.CARGO_COMMAND, "cargo")
     if command == "soldr cargo":
         return ["soldr", "cargo", *args]
     if not command or any(character.isspace() for character in command):
@@ -47,10 +50,11 @@ def _run(
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> str:
+    run_env = None if env is None else child_env(env)
     completed = subprocess.run(
         list(args),
         cwd=cwd,
-        env=env,
+        env=run_env,
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -75,11 +79,12 @@ def _run_logged(
 ) -> str:
     rendered = subprocess.list2cmdline(list(args))
     chunks = []
+    run_env = None if env is None else child_env(env)
     with log.open("a" if append else "w", encoding="utf-8", newline="") as handle:
         process = subprocess.Popen(
             list(args),
             cwd=cwd,
-            env=env,
+            env=run_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -97,19 +102,19 @@ def _run_logged(
     return "".join(chunks)
 
 
-def _required_env(name: str) -> str:
-    value = os.environ.get(name)
+def _required_env(key: EnvKey) -> str:
+    value = env_get(key)
     if not value:
-        raise WindowsCiError(f"required environment variable {name} is missing")
+        raise WindowsCiError(f"required environment variable {key.value} is missing")
     return value
 
 
 def _workspace() -> Path:
-    return Path(_required_env("GITHUB_WORKSPACE")).resolve()
+    return Path(_required_env(EnvKey.GITHUB_WORKSPACE)).resolve()
 
 
 def _runner_temp() -> Path:
-    return Path(_required_env("RUNNER_TEMP")).resolve()
+    return Path(_required_env(EnvKey.RUNNER_TEMP)).resolve()
 
 
 def _require_file(path: Path, description: str) -> Path:
@@ -120,7 +125,8 @@ def _require_file(path: Path, description: str) -> Path:
 
 def _nextest_archive_args() -> list[str]:
     archive = _require_file(
-        Path(_required_env(PHASE1_ARCHIVE_ENV)).resolve(), "phase-1 nextest archive"
+        Path(_required_env(EnvKey.PHASE1_NEXTEST_ARCHIVE)).resolve(),
+        "phase-1 nextest archive",
     )
     return ["--archive-file", str(archive), "--workspace-remap", str(_workspace())]
 
@@ -142,27 +148,30 @@ def _capture_allow_failure(args: Sequence[str]) -> str:
 def _msvc_linker() -> Path:
     """Resolve MSVC's linker without colliding with Git Bash's GNU ``link.exe``."""
 
-    tools = Path(_required_env("VCToolsInstallDir"))
+    tools = Path(_required_env(EnvKey.VC_TOOLS_INSTALL_DIR))
     return _require_file(
         tools / "bin" / "HostX64" / "x64" / "link.exe", "MSVC link.exe"
     )
 
 
 def _msvc_path_env() -> dict[str, str]:
-    env = os.environ.copy()
     linker = _msvc_linker()
     linker_dir = str(linker.parent)
-    inherited = env.get("PATH")
-    env["PATH"] = os.pathsep.join((linker_dir, inherited)) if inherited else linker_dir
-    env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] = str(linker)
-    return env
+    inherited = env_get(EnvKey.PATH)
+    merged_path = os.pathsep.join((linker_dir, inherited)) if inherited else linker_dir
+    return child_env(
+        values={
+            EnvKey.PATH: merged_path,
+            EnvKey.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: str(linker),
+        }
+    )
 
 
 def verify_msvc_linkers() -> None:
     link_output = _capture_allow_failure([str(_msvc_linker())])
     lld_output = _run(["lld-link", "--version"])
-    expected_msvc = _required_env("MSVC_LINK_VERSION")
-    expected_lld = _required_env("LLD_VERSION")
+    expected_msvc = _required_env(EnvKey.MSVC_LINK_VERSION)
+    expected_lld = _required_env(EnvKey.LLD_VERSION)
     if expected_msvc not in link_output:
         raise WindowsCiError("link.exe version drift")
     if expected_lld not in lld_output:
@@ -190,12 +199,12 @@ def verify_msvc_linkers() -> None:
 
 def install_benchmark_linkers() -> None:
     _run(["choco", "install", "llvm", "--no-progress", "--yes"])
-    program_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+    program_files = Path(env_get(EnvKey.PROGRAM_FILES, r"C:\Program Files"))
     llvm_bin = program_files / "LLVM" / "bin"
     _require_file(llvm_bin / "clang.exe", "clang.exe")
     _require_file(llvm_bin / "lld-link.exe", "lld-link.exe")
     _msvc_linker()  # Fail setup immediately if the pinned Visual Studio toolset is incomplete.
-    github_path = Path(_required_env("GITHUB_PATH"))
+    github_path = Path(_required_env(EnvKey.GITHUB_PATH))
     with github_path.open("a", encoding="utf-8", newline="") as handle:
         handle.write(str(llvm_bin) + "\n")
 
@@ -234,7 +243,7 @@ def native_tests() -> None:
     ]
     log = Path("platform-tests.log")
     for index, command in enumerate(commands):
-        _run_logged(command, log, append=index > 0, env=env)
+        _run_logged(command, log, append=index > 0, env=child_env(env))
 
 
 def sqlite_bridge() -> None:
@@ -242,8 +251,9 @@ def sqlite_bridge() -> None:
     reld = _require_file(
         workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe"
     )
-    env = os.environ.copy()
-    env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] = str(reld)
+    env = child_env(
+        values={EnvKey.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: str(reld)}
+    )
     output = _run(
         _cargo("run", "--quiet", "--bin", "app"),
         cwd=workspace / "ci" / "e2e" / "sqlite-bridge",
@@ -262,8 +272,9 @@ def self_host() -> None:
     reld_link = _require_file(
         workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe"
     )
-    env = os.environ.copy()
-    env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] = str(reld_link)
+    env = child_env(
+        values={EnvKey.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: str(reld_link)}
+    )
     _run(_cargo("build", "-p", "reld", "--bin", "reld"), env=env)
     reld = _require_file(workspace / "target" / "debug" / "reld.exe", "reld.exe")
     output = _run([str(reld), "--version"])

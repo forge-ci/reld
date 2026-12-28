@@ -25,10 +25,11 @@ inspecting the published branch.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
+from ci._env import EnvKey
+from ci._env import get as env_get
 from ci.benchmark_stats import (
     CANONICAL_SCENARIOS,
     EXPECTED_SERIES,
@@ -282,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     summary = render_summary(report, result)
     print(summary)
-    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
         with Path(summary_path).open("a", encoding="utf-8") as handle:
             handle.write(summary)
 

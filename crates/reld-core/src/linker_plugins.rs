@@ -66,10 +66,6 @@ use std::path::PathBuf;
 
 pub(crate) const ENABLED: bool = crate::platforms::linker_plugin::SUPPORTED;
 
-/// Set this environment variable to a directory and we'll write output files produced by the linker
-/// plugin to it. Old outputs will be deleted, but only if the directory looks like one we produced.
-const SAVE_VAR_NAME: &str = "RELD_SAVE_PLUGIN_OUTPUTS";
-
 pub(crate) struct LinkerPlugin<'data> {
     store: Store<'data>,
     herd: &'data Herd,
@@ -238,7 +234,7 @@ impl<'data> LinkerPlugin<'data> {
             Ok(PLUGIN_OUTPUTS.take())
         })?;
 
-        if let Ok(dir_name) = env::var(SAVE_VAR_NAME) {
+        if let Some(dir_name) = env::get_non_empty(env::EnvKey::ReldSavePluginOutputs) {
             plugin_outputs.save_to(Path::new(&dir_name))?;
         }
 

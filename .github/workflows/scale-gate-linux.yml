@@ -38,9 +38,23 @@ jobs:
     outputs:
       pool-unavailable: ${{ steps.signal.outputs.pool-unavailable }}
     steps:
+      - name: Evaluate pool eligibility
+        id: gate
+        env:
+          POOL_LABELS: ${{ vars.FORGE_POOL_LABELS }}
+          POOL_MODE: ${{ vars.FORGE_POOL_MODE }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$POOL_LABELS" ] && [ "$POOL_MODE" != "hosted" ] && [ "$EVENT_NAME" != "pull_request_target" ] && { [ "$EVENT_NAME" != "pull_request" ] || [ "$PR_HEAD_REPO" = "$REPO" ]; }; then
+            printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'eligible=false\n' >> "$GITHUB_OUTPUT"
+          fi
       - name: Check Signal
         id: signal
-        if: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ steps.gate.outputs.eligible == 'true' }}
         env:
           FLEET_ORG: ${{ github.repository_owner }}
           FLEET_LABELS: ${{ vars.FORGE_POOL_LABELS }}

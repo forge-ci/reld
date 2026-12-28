@@ -28,6 +28,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ci._env import EnvKey
+from ci._env import get as env_get
+
 GIB = 1024**3
 MIB = 1024**2
 
@@ -362,8 +365,8 @@ def run_gate(
     metrics = Metrics(
         chunk_count=chunk_count,
         chunk_bytes=chunk_bytes,
-        runner_image=os.environ.get("ImageOS", ""),
-        runner_image_version=os.environ.get("ImageVersion", ""),
+        runner_image=env_get(EnvKey.IMAGE_OS, ""),
+        runner_image_version=env_get(EnvKey.IMAGE_VERSION, ""),
         reld_commit=reld_commit(reld),
         platform=platform.platform(),
     )

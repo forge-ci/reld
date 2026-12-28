@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ci._env import EnvKey
+from ci._env import get as env_get
 from ci.benchmark_runner import ISSUE_74_BASELINE_SHA, REPO_ROOT
 
 
@@ -23,7 +25,7 @@ def build_baseline(
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary_root = Path(
         tempfile.mkdtemp(
-            prefix="reld-issue74-baseline-", dir=os.environ.get("RUNNER_TEMP")
+            prefix="reld-issue74-baseline-", dir=env_get(EnvKey.RUNNER_TEMP)
         )
     )
     worktree = temporary_root / "source"
@@ -71,7 +73,7 @@ def build_baseline(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--cargo", default=os.environ.get("CARGO_COMMAND", "cargo"))
+    parser.add_argument("--cargo", default=env_get(EnvKey.CARGO_COMMAND, "cargo"))
     parser.add_argument("--baseline-sha", default=ISSUE_74_BASELINE_SHA)
     args = parser.parse_args(argv)
     build_baseline(args.output, cargo=args.cargo, baseline_sha=args.baseline_sha)

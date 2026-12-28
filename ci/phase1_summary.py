@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import collections
-import os
 import re
 from pathlib import Path
 from typing import Sequence
+
+from ci._env import EnvKey
+from ci._env import get as env_get
 
 RUST_RESULT = re.compile(
     r"test result: (?:ok|FAILED)\. (?P<passed>\d+) passed; "
@@ -150,7 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     reason_section = _render_skip_reasons(reasons)
     summary = f"### Phase 1: {args.job}{status}\n\n| Tests run | Tests skipped |\n|---:|---:|\n| {run} | {skipped} |\n{missing_note}\n{reason_section}Pinned reference versions:\n\n```text\n{versions}\n```\n"
     print(summary)
-    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    if summary_path := env_get(EnvKey.GITHUB_STEP_SUMMARY):
         with Path(summary_path).open("a", encoding="utf-8") as handle:
             handle.write(summary)
     return 0

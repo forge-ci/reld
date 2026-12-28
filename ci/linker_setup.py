@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import platform
 import shutil
 import subprocess
@@ -32,6 +31,9 @@ import tarfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+from ci._env import EnvKey, snapshot
+from ci._env import get as env_get
 
 CHUNK = 1 << 20
 PLACEHOLDER_PREFIX = "PIN-ME-"
@@ -274,7 +276,7 @@ def _link_clang(cache_dir: Path) -> None:
 
 
 def _append_github_path(bin_dir: Path) -> None:
-    github_path = os.environ.get("GITHUB_PATH")
+    github_path = env_get(EnvKey.GITHUB_PATH)
     if github_path:
         with Path(github_path).open("a", encoding="utf-8") as handle:
             handle.write(f"{bin_dir}\n")
@@ -314,7 +316,7 @@ def main() -> int:
     (cache_dir / "bin").mkdir(parents=True, exist_ok=True)
     (cache_dir / "downloads").mkdir(parents=True, exist_ok=True)
 
-    artifacts = resolve_artifacts(dict(os.environ), normalize_arch(args.arch))
+    artifacts = resolve_artifacts(snapshot(), normalize_arch(args.arch))
     for artifact in artifacts:
         outcome = provision(artifact, cache_dir)
         print(f"{artifact.name}: {outcome}")

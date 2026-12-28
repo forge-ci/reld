@@ -22,7 +22,7 @@ pub(crate) mod elf_ppc64;
 pub(crate) mod elf_riscv64;
 pub(crate) mod elf_writer;
 pub(crate) mod elf_x86_64;
-pub(crate) mod env;
+pub mod env;
 pub mod error;
 pub(crate) mod export_list;
 pub(crate) mod expression_eval;
@@ -154,7 +154,7 @@ pub fn setup_tracing(args: &Args) -> Result<(), AlreadyInitialised> {
     } else {
         tracing_subscriber::registry()
             .with(fmt::layer().with_ansi(std::io::stdout().is_terminal()))
-            .with(EnvFilter::from_env("RELD_LOG"))
+            .with(EnvFilter::from_env(env::EnvKey::ReldLog.name()))
             .try_init()
             .map_err(|_| AlreadyInitialised)
     }
