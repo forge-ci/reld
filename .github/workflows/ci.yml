@@ -188,7 +188,7 @@ jobs:
     timeout-minutes: 90
     env:
       DYLINT_DIR: dylints/ban_platform_cfg_outside_boundary
-      DYLINT_VERSION: 6.2.0
+      DYLINT_VERSION: 6.6.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -197,13 +197,12 @@ jobs:
       - name: Setup Soldr
         uses: forge-ci/setup-soldr@v0
         with:
-          version: "0.9.65"
           toolchain: "1.98.1"
           linker: platform-default
           cargo-registry-cache: "false"
           prebuild-deps: none
           dylint: true
-          dylint-toolchain: nightly-2026-08-15
+          dylint-toolchain: nightly-2026-11-13
           cargo-dylint-version: ${{ env.DYLINT_VERSION }}
           dylint-link-version: ${{ env.DYLINT_VERSION }}
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -232,7 +231,7 @@ jobs:
     timeout-minutes: 45
     env:
       DYLINT_DIR: dylints/ban_platform_cfg_outside_boundary
-      DYLINT_VERSION: 6.2.0
+      DYLINT_VERSION: 6.6.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -243,7 +242,7 @@ jobs:
           cargo-registry-cache: "false"
           prebuild-deps: none
           dylint: true
-          dylint-toolchain: nightly-2026-08-15
+          dylint-toolchain: nightly-2026-11-13
           cargo-dylint-version: ${{ env.DYLINT_VERSION }}
           dylint-link-version: ${{ env.DYLINT_VERSION }}
 
@@ -252,7 +251,7 @@ jobs:
         working-directory: ${{ env.DYLINT_DIR }}
         # rustup run puts the nightly's rustc_driver libs on the loader path
         # for the UI test binary; a plain front-door test exits 127.
-        run: soldr rustup run nightly-2026-08-15 cargo test
+        run: soldr rustup run nightly-2026-11-13 cargo test
 
   phase1-native:
     needs: ci-mode

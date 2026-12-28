@@ -377,13 +377,12 @@ targets = [
 ]
 
 [workspace.metadata.soldr.lint]
-steps = ["fmt", "clippy", "dylint"]
-# Replace these extras with the built-in Python lint suite after forge-ci/soldr#4486.
-extra = [
-  ["uvx", "--from", "ruff==0.12.10", "ruff", "check", "ci"],
-  ["uvx", "--from", "ruff==0.12.10", "ruff", "format", "--check", "ci"],
-  ["uvx", "--from", "basedpyright==1.40.2", "--with", "pillow", "--with", "pytest", "basedpyright"],
-]
+steps = ["fmt", "clippy", "dylint", "python"]
+
+[workspace.metadata.soldr.lint.python]
+paths = ["ci"]
+ruff = { check = true, black = true, isort = true, version = "0.12.10" }
+basedpyright = { mode = "all", version = "1.40.2", with = ["pillow", "pytest"] }
 
 [workspace.metadata.dylint]
 libraries = [{ path = "dylints/ban_platform_cfg_outside_boundary" }]
