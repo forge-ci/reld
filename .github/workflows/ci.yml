@@ -452,7 +452,7 @@ jobs:
           $CARGO_COMMAND test -p reld-layout-schema -p reld-diff -p reld-testkit --all-targets 2>&1 | tee platform-tests.log
           $CARGO_COMMAND test -p reld-core --lib 2>&1 | tee -a platform-tests.log
           $CARGO_COMMAND test -p reld --bins 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test -p reld --test acceptance-policy --test external-runner 2>&1 | tee -a platform-tests.log
+          $CARGO_COMMAND test -p reld --test integration -- acceptance_policy_tests external_runner 2>&1 | tee -a platform-tests.log
 
       # llvm-ld-coff (reld#96): the pinned prebuilt is downloaded once per lock-file change and cached,
       # never compiled here.
@@ -485,8 +485,7 @@ jobs:
         run: |
           set -euxo pipefail
           $CARGO_COMMAND test -p reld --test acceptance -- \
-            malfunction-elf-relocation-target-plus-one \
-            --test-threads=1 2>&1 | tee malfunction-tests.log
+            malfunction-elf-relocation-target-plus-one 2>&1 | tee malfunction-tests.log
 
       # Reld's routed LTO modes are exercised by linker-modes.yml. These native acceptance
       # fixtures retain coverage for the pinned reference linker and its compiler plugin.
@@ -508,7 +507,7 @@ jobs:
               elf/${{ matrix.arch }}/rust-integration/linker-plugin-lto
             do
               $CARGO_COMMAND test -p reld --test acceptance -- \
-                "${test_name}" --exact --test-threads=1 || result=1
+                "${test_name}" --exact || result=1
             done
             exit "${result}"
           } 2>&1 | tee lto-tests.log
@@ -540,7 +539,7 @@ jobs:
           RELD_TEST_CONFIG: ${{ github.workspace }}/test-config-ci.toml
         run: |
           set -euxo pipefail
-          $CARGO_COMMAND test -p reld --test external -- mold 2>&1 | tee external-tests.log
+          RELD_EXTERNAL_TESTS=1 $CARGO_COMMAND test -p reld --test acceptance -- mold 2>&1 | tee external-tests.log
 
       - name: Windows GNU native tests
         if: matrix.kind == 'windows-gnu'
@@ -556,7 +555,7 @@ jobs:
           $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld-layout-schema -p reld-diff -p reld-testkit --all-targets 2>&1 | tee platform-tests.log
           $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld-core --lib 2>&1 | tee -a platform-tests.log
           $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --bins 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --test acceptance-policy 2>&1 | tee -a platform-tests.log
+          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --test integration -- acceptance_policy_tests 2>&1 | tee -a platform-tests.log
           $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --test acceptance -- --list 2>&1 | tee -a platform-tests.log
 
       - name: Record an earlier phase failure for the summary
@@ -921,11 +920,11 @@ jobs:
         if: matrix.kind == 'macos-arm64'
         shell: bash
         env:
-          PHASE1_NATIVE_FILTER: "package(reld-layout-schema) | package(reld-diff) | package(reld-testkit) | (package(reld-core) & kind(lib)) | (package(reld) & (kind(bin) | binary(acceptance-policy)))"
+          PHASE1_NATIVE_FILTER: "package(reld-layout-schema) | package(reld-diff) | package(reld-testkit) | (package(reld-core) & kind(lib)) | (package(reld) & (kind(bin) | (binary(integration) & test(/^acceptance_policy_tests::/))))"
         run: |
           set -euxo pipefail
           soldr cargo nextest run --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
-            --no-fail-fast --color never -E "$PHASE1_NATIVE_FILTER" 2>&1 | tee platform-tests.log
+            --profile ci --no-fail-fast --color never -E "$PHASE1_NATIVE_FILTER" 2>&1 | tee platform-tests.log
           soldr cargo nextest list --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
             --color never -E 'package(reld) & binary(acceptance)' 2>&1 | tee -a platform-tests.log
 

@@ -23,33 +23,9 @@ name = "acceptance"
 path = "tests/acceptance.rs"
 harness = false
 
-# Keep the external-suite entry point separate at the Cargo level so it can be
-# scheduled independently on the Linux runner. The libtest-mimic name filter
-# selects only external trials for this target.
 [[test]]
-name = "external"
-path = "tests/external.rs"
-harness = false
-
-[[test]]
-name = "external-runner"
-path = "tests/external_runner.rs"
-
-[[test]]
-name = "bridge-route"
-path = "tests/bridge_route.rs"
-
-[[test]]
-name = "color-diagnostics"
-path = "tests/color_diagnostics.rs"
-
-[[test]]
-name = "acceptance-policy"
-path = "tests/acceptance_policy_tests.rs"
-
-[[test]]
-name = "nix-rpath"
-path = "tests/nix_rpath.rs"
+name = "integration"
+path = "tests/integration/main.rs"
 
 [dependencies]
 reld-core = { path = "../reld-core", version = "0.2.0", default-features = false }

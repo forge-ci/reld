@@ -1,13 +1,11 @@
-mod acceptance_policy;
-
-use acceptance_policy::AggregateDefaultIgnores;
-use acceptance_policy::AggregateOracleCoverage;
-use acceptance_policy::FixtureOracleValidation;
-use acceptance_policy::OracleFormat;
-use acceptance_policy::TrackedIgnore;
-use acceptance_policy::ignore_patterns_for_arch;
-use acceptance_policy::should_enforce_aggregate_coverage;
-use acceptance_policy::validate_test_config_ignores;
+use crate::acceptance_policy::AggregateDefaultIgnores;
+use crate::acceptance_policy::AggregateOracleCoverage;
+use crate::acceptance_policy::FixtureOracleValidation;
+use crate::acceptance_policy::OracleFormat;
+use crate::acceptance_policy::TrackedIgnore;
+use crate::acceptance_policy::ignore_patterns_for_arch;
+use crate::acceptance_policy::should_enforce_aggregate_coverage;
+use crate::acceptance_policy::validate_test_config_ignores;
 use std::collections::HashSet;
 
 #[test]
