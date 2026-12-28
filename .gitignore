@@ -4,6 +4,7 @@
 *.pdb
 
 # Local scratch
+/.cache/
 /.tmp/
 /dist/
 /.bosn-state/

@@ -12,9 +12,7 @@ case "${1:?expected dependencies, hygiene, py-static, dylint, compile, or cross-
     soldr cargo deny check licenses
     ;;
   py-static)
-    uvx --from ruff==0.12.10 ruff check ci
-    uvx --from ruff==0.12.10 ruff format --check ci
-    uvx --from basedpyright==1.40.2 --with pillow --with pytest basedpyright
+    env -u RUSTUP_TOOLCHAIN soldr lint python --check
     ;;
   dylint)
     (
