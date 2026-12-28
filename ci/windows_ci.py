@@ -17,11 +17,11 @@ WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 
 # nextest filterset reproducing the tests the native legs ran under `cargo test` before reld#130:
 # `-p reld-layout-schema -p reld-diff -p reld-testkit --all-targets`, `-p reld-core --lib`,
-# `-p reld --bins`, and `-p reld --test acceptance-policy`.
+# `-p reld --bins`, and `-p reld --test integration -- acceptance_policy_tests`.
 PHASE1_NATIVE_FILTER = (
     "package(reld-layout-schema) | package(reld-diff) | package(reld-testkit)"
     " | (package(reld-core) & kind(lib))"
-    " | (package(reld) & (kind(bin) | binary(acceptance-policy)))"
+    " | (package(reld) & (kind(bin) | (binary(integration) & test(/^acceptance_policy_tests::/))))"
 )
 # The acceptance corpus is only listed on the native legs (was `--test acceptance -- --list`).
 PHASE1_ACCEPTANCE_LIST_FILTER = "package(reld) & binary(acceptance)"
@@ -214,6 +214,8 @@ def native_tests() -> None:
             "nextest",
             "run",
             *archive_args,
+            "--profile",
+            "ci",
             "--no-fail-fast",
             "--color",
             "never",

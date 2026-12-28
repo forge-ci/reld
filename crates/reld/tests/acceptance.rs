@@ -379,6 +379,9 @@ use strum::VariantNames;
 use wait_timeout::ChildExt;
 
 pub(crate) fn main() -> Result<std::process::ExitCode> {
+    if std::env::var_os("RELD_EXTERNAL_TESTS").is_some_and(|v| !v.is_empty() && v != "0") {
+        return external_main();
+    }
     let mut args = libtest_mimic::Arguments::from_args();
     if should_emit_colour() {
         args.color = Some(libtest_mimic::ColorSetting::Always);
@@ -395,7 +398,6 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
     Ok(conclusion.exit_code())
 }
 
-#[allow(dead_code)]
 pub(crate) fn external_main() -> Result<std::process::ExitCode> {
     let mut args = libtest_mimic::Arguments::from_args();
     if should_emit_colour() {

@@ -1,7 +1,5 @@
-mod external_process;
-
-use external_process::TimedOutput;
-use external_process::output_with_timeout;
+use crate::external_process::TimedOutput;
+use crate::external_process::output_with_timeout;
 use reld_core::platforms::process::KILLS_PROCESS_TREES;
 use std::fs;
 use std::process::Command;
