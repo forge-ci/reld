@@ -9,12 +9,12 @@ lanes:
     run: [bash, ci/static_gate.sh, py-static]
 gates:
   rust/all/lint: {lane: rust}
-  python/all/basedpyright: {lane: py-static}
+  python/all/pyrighter: {lane: py-static}
   python/all/ruff-check: {lane: py-static}
   python/all/ruff-format: {lane: py-static}
 jobs:
   ci.yml:lint:
     - rust/all/lint
-    - python/all/basedpyright
+    - python/all/pyrighter
     - python/all/ruff-check
     - python/all/ruff-format

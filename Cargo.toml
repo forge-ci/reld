@@ -378,11 +378,25 @@ targets = [
 
 [workspace.metadata.soldr.lint]
 steps = ["fmt", "clippy", "dylint", "python"]
+extra = [
+  [
+    "uvx",
+    "--with",
+    "pillow",
+    "--with",
+    "pytest",
+    "--from",
+    "https://github.com/forge-ci/pyrighter/releases/download/v0.3.0/pyrighter-0.3.0-py3-none-any.whl",
+    "pyrighter",
+    "--baselinemode",
+    "lock",
+  ],
+]
 
 [workspace.metadata.soldr.lint.python]
 paths = ["ci", ".github/scripts"]
 ruff = { check = true, black = true, isort = true, version = "0.12.10" }
-basedpyright = { mode = "all", version = "1.40.2", with = ["pillow", "pytest"] }
+basedpyright = { mode = "off" }
 
 [workspace.metadata.dylint]
 libraries = [{ path = "dylints/ban_platform_cfg_outside_boundary" }]

@@ -18,7 +18,7 @@ testpaths = ["ci/tests"]
 [tool.ruff.lint]
 extend-select = ["I"]
 
-[tool.basedpyright]
+[tool.pyrighter]
 include = ["ci", ".github/scripts"]
 exclude = ["**/__pycache__", ".venv", "target", "external_test_suites"]
 typeCheckingMode = "basic"
