@@ -16,10 +16,10 @@
 //! has. That subprocess path stays the fallback and the escape hatch (`RELD_LLVM_LD=off`).
 
 use crate::env::EnvKey;
+use reld_layout_schema::NormalizedPath;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
-use std::path::PathBuf;
 
 /// Selects the library, or disables the in-process path: a path to the shared library, or `off`.
 pub const RELD_LLVM_LD_ENV: &str = "RELD_LLVM_LD";
@@ -53,7 +53,10 @@ impl Driver {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     /// llvm-ld ran the link; this is the linker's exit code.
-    Linked { exit_code: i32, library: PathBuf },
+    Linked {
+        exit_code: i32,
+        library: NormalizedPath,
+    },
     /// llvm-ld could not take the link; the caller should use the subprocess bridge instead.
     Unavailable { reason: String },
 }
@@ -98,20 +101,23 @@ unsafe extern "C" fn write_stderr(_: *mut std::ffi::c_void, bytes: *const u8, le
 /// `RELD_LLVM_LD` wins: boolean false (`off`/`0`/`false`/`no`) disables it, and any other value is
 /// the library's path. Otherwise the library is looked for next to the running reld, which is where
 /// the release archive puts it.
-pub(crate) fn locate(env_value: Option<OsString>, exe: Option<&Path>) -> Result<PathBuf, String> {
+pub(crate) fn locate(
+    env_value: Option<OsString>,
+    exe: Option<&Path>,
+) -> Result<NormalizedPath, String> {
     if let Some(value) = env_value {
         let text = value.to_string_lossy();
         if crate::env::parse_env_flag(&text) == Some(false) {
             return Err(format!("disabled by {RELD_LLVM_LD_ENV}={text}"));
         }
         if !text.trim().is_empty() {
-            return Ok(PathBuf::from(value));
+            return Ok(NormalizedPath::from(value));
         }
     }
     let dir = exe
         .and_then(Path::parent)
         .ok_or_else(|| "cannot locate the running executable".to_owned())?;
-    let candidate = dir.join(libloading::library_filename("llvm_ld"));
+    let candidate = NormalizedPath::new(dir).join(libloading::library_filename("llvm_ld"));
     if candidate.is_file() {
         Ok(candidate)
     } else {
@@ -132,11 +138,12 @@ pub(crate) fn request_argv(driver: Driver, args: &[OsString]) -> Option<Vec<Stri
 
 /// Run one link through llvm-ld in-process, or report why it cannot.
 pub(crate) fn invoke(driver: Driver, args: &[OsString]) -> Outcome {
+    let exe = NormalizedPath::current_exe().ok();
     invoke_with(
         driver,
         args,
         crate::env::get_os(EnvKey::ReldLlvmLd),
-        std::env::current_exe().ok().as_deref(),
+        exe.as_deref(),
     )
 }
 
@@ -157,7 +164,7 @@ fn invoke_with(
     };
     // SAFETY: loading a library runs its initializers. The path is either reld's own shipped
     // llvm_ld, or one the user named explicitly in RELD_LLVM_LD.
-    let lib = match unsafe { libloading::Library::new(&library) } {
+    let lib = match unsafe { libloading::Library::new(library.as_path()) } {
         Ok(lib) => lib,
         Err(error) => {
             return Outcome::Unavailable {
@@ -243,12 +250,12 @@ mod tests {
     #[test]
     fn env_path_is_used_verbatim() {
         let path = locate(Some(OsString::from("/opt/llvm_ld.dll")), None).unwrap();
-        assert_eq!(path, PathBuf::from("/opt/llvm_ld.dll"));
+        assert_eq!(path, NormalizedPath::from("/opt/llvm_ld.dll"));
     }
 
     #[test]
     fn default_looks_next_to_the_executable_and_reports_when_absent() {
-        let dir = std::env::temp_dir().join("reld-llvm-ld-locate-test");
+        let dir = NormalizedPath::temp_dir().join("reld-llvm-ld-locate-test");
         let _ = std::fs::create_dir_all(&dir);
         let exe = dir.join("reld");
         let library = dir.join(libloading::library_filename("llvm_ld"));
@@ -275,7 +282,7 @@ mod tests {
     fn a_file_that_is_not_a_library_falls_back_instead_of_failing() {
         // The bridge must be able to rely on this: anything short of a working llvm-ld is
         // `Unavailable`, never a failed link.
-        let dir = std::env::temp_dir().join("reld-llvm-ld-not-a-library");
+        let dir = NormalizedPath::temp_dir().join("reld-llvm-ld-not-a-library");
         let _ = std::fs::create_dir_all(&dir);
         let bogus = dir.join(libloading::library_filename("llvm_ld"));
         std::fs::write(&bogus, b"not a shared library").unwrap();

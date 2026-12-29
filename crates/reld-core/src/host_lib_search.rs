@@ -20,7 +20,7 @@
 
 use crate::env::EnvKey;
 use crate::platforms::host::HostOs;
-use std::path::PathBuf;
+use reld_layout_schema::NormalizedPath;
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 /// Directories to fall back to when a `-l<name>` library isn't found on the explicit search
 /// path. Empty on non-Linux hosts. Cheap after the first call: the result is cached for the rest
 /// of the process.
-pub(crate) fn fallback_library_dirs() -> Vec<PathBuf> {
+pub(crate) fn fallback_library_dirs() -> Vec<NormalizedPath> {
     let mut guard = cache().lock().unwrap();
     if let Some(dirs) = guard.as_ref() {
         return dirs.clone();
@@ -46,12 +46,12 @@ pub(crate) fn reset_cache_for_test() {
     *cache().lock().unwrap() = None;
 }
 
-fn cache() -> &'static Mutex<Option<Vec<PathBuf>>> {
-    static CACHE: OnceLock<Mutex<Option<Vec<PathBuf>>>> = OnceLock::new();
+fn cache() -> &'static Mutex<Option<Vec<NormalizedPath>>> {
+    static CACHE: OnceLock<Mutex<Option<Vec<NormalizedPath>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
-fn compute_fallback_library_dirs() -> Vec<PathBuf> {
+fn compute_fallback_library_dirs() -> Vec<NormalizedPath> {
     if !matches!(crate::platforms::host::os(), HostOs::Linux) {
         return Vec::new();
     }
@@ -73,11 +73,13 @@ fn compute_fallback_library_dirs() -> Vec<PathBuf> {
 fn merge_fallback_dirs(
     nix_ldflags: Option<&str>,
     library_path: Option<&str>,
-    compiler_dirs: Vec<PathBuf>,
-) -> Vec<PathBuf> {
+    compiler_dirs: Vec<NormalizedPath>,
+) -> Vec<NormalizedPath> {
     let mut seen = hashbrown::HashSet::new();
     let mut dirs = Vec::new();
-    let push = |dir: PathBuf, dirs: &mut Vec<PathBuf>, seen: &mut hashbrown::HashSet<PathBuf>| {
+    let push = |dir: NormalizedPath,
+                dirs: &mut Vec<NormalizedPath>,
+                seen: &mut hashbrown::HashSet<NormalizedPath>| {
         if dir.is_dir() && seen.insert(dir.clone()) {
             dirs.push(dir);
         }
@@ -88,7 +90,7 @@ fn merge_fallback_dirs(
         }
     }
     if let Some(value) = library_path {
-        for dir in std::env::split_paths(value) {
+        for dir in NormalizedPath::split_paths(value) {
             push(dir, &mut dirs, &mut seen);
         }
     }
@@ -100,15 +102,15 @@ fn merge_fallback_dirs(
 
 /// Parses `-L<dir>` / `-L <dir>` entries out of a `NIX_LDFLAGS`-style whitespace-separated flag
 /// string. Other flags (`-B<dir>`, `-rpath`, ...) are ignored.
-fn parse_ldflags_library_dirs(flags: &str) -> Vec<PathBuf> {
+fn parse_ldflags_library_dirs(flags: &str) -> Vec<NormalizedPath> {
     let mut dirs = Vec::new();
     let mut tokens = flags.split_whitespace();
     while let Some(token) = tokens.next() {
         if let Some(dir) = token.strip_prefix("-L") {
             if !dir.is_empty() {
-                dirs.push(PathBuf::from(dir));
+                dirs.push(NormalizedPath::from(dir));
             } else if let Some(next) = tokens.next() {
-                dirs.push(PathBuf::from(next));
+                dirs.push(NormalizedPath::from(next));
             }
         }
     }
@@ -120,7 +122,7 @@ fn parse_ldflags_library_dirs(flags: &str) -> Vec<PathBuf> {
 /// Best-effort: any failure (no compiler on `PATH`, unexpected output, ...) yields an empty list
 /// rather than an error. This is a diagnostic-recovery aid, never something that should turn into
 /// a hard link failure of its own.
-fn discover_compiler_search_dirs() -> Vec<PathBuf> {
+fn discover_compiler_search_dirs() -> Vec<NormalizedPath> {
     for compiler in host_compiler_candidates() {
         if let Some(output) = run_print_search_dirs(&compiler) {
             let dirs = parse_search_dirs_output(&output);
@@ -158,13 +160,13 @@ fn run_print_search_dirs(compiler: &str) -> Option<String> {
 }
 
 /// Parses the `libraries: =dir1:dir2:...` line from `cc -print-search-dirs` output.
-fn parse_search_dirs_output(output: &str) -> Vec<PathBuf> {
+fn parse_search_dirs_output(output: &str) -> Vec<NormalizedPath> {
     for line in output.lines() {
         let Some(rest) = line.strip_prefix("libraries:") else {
             continue;
         };
         let rest = rest.trim().trim_start_matches('=');
-        return std::env::split_paths(rest).collect();
+        return NormalizedPath::split_paths(rest);
     }
     Vec::new()
 }
@@ -193,8 +195,8 @@ mod tests {
         assert_eq!(
             dirs,
             vec![
-                PathBuf::from("/nix/store/aaa-glibc/lib"),
-                PathBuf::from("/nix/store/ccc/lib"),
+                NormalizedPath::from("/nix/store/aaa-glibc/lib"),
+                NormalizedPath::from("/nix/store/ccc/lib"),
             ]
         );
     }
@@ -212,9 +214,9 @@ mod tests {
         assert_eq!(
             dirs,
             vec![
-                PathBuf::from("/a/lib"),
-                PathBuf::from("/b/lib"),
-                PathBuf::from("/c/lib"),
+                NormalizedPath::from("/a/lib"),
+                NormalizedPath::from("/b/lib"),
+                NormalizedPath::from("/c/lib"),
             ]
         );
     }
@@ -223,18 +225,19 @@ mod tests {
     fn parse_search_dirs_output_missing_line_is_empty() {
         assert_eq!(
             parse_search_dirs_output("install: /foo\n"),
-            Vec::<PathBuf>::new()
+            Vec::<NormalizedPath>::new()
         );
     }
 
     #[test]
     fn merges_and_dedupes_existing_dirs_in_source_order() {
         let tmp = tempfile::tempdir().unwrap();
-        let a = tmp.path().join("a");
-        let b = tmp.path().join("b");
+        let tmp_root = NormalizedPath::new(tmp.path());
+        let a = tmp_root.join("a");
+        let b = tmp_root.join("b");
         std::fs::create_dir(&a).unwrap();
         std::fs::create_dir(&b).unwrap();
-        let missing = tmp.path().join("missing");
+        let missing = tmp_root.join("missing");
 
         let ldflags = format!("-L{} -L{}", a.display(), a.display());
         let library_path = std::env::join_paths([&missing, &b]).unwrap();
@@ -258,7 +261,7 @@ mod tests {
         }
 
         let tmp = tempfile::tempdir().unwrap();
-        let lib_dir = tmp.path().join("only-via-library-path");
+        let lib_dir = NormalizedPath::new(tmp.path()).join("only-via-library-path");
         std::fs::create_dir(&lib_dir).unwrap();
         std::fs::write(lib_dir.join("libgcc_s_fallback_test.so"), b"").unwrap();
 

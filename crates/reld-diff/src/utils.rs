@@ -2,6 +2,7 @@ use crate::arch::ArchKind;
 use anyhow::Context;
 use anyhow::Result;
 use itertools::Itertools;
+use reld_layout_schema::NormalizedPath;
 use std::io::Write;
 use std::process::Command;
 use std::process::Stdio;
@@ -20,9 +21,19 @@ fn objdump_config(arch: ArchKind) -> (&'static str, [&'static str; 2]) {
     }
 }
 
+fn binary_on_path(bin: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let exe_name = format!("{bin}{}", std::env::consts::EXE_SUFFIX);
+    NormalizedPath::split_paths(&path_var)
+        .into_iter()
+        .any(|dir| dir.join(&exe_name).is_file())
+}
+
 fn find_objdump(arch: ArchKind) -> Option<&'static str> {
     let (_, candidates) = objdump_config(arch);
-    candidates.into_iter().find(|bin| which::which(bin).is_ok())
+    candidates.into_iter().find(|bin| binary_on_path(bin))
 }
 
 pub fn decode_insn_with_objdump(insn: &[u8], address: u64, arch: ArchKind) -> Result<String> {

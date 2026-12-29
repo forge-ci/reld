@@ -8,8 +8,8 @@ use crate::platforms::process::CounterList;
 use anyhow::Context;
 use anyhow::anyhow;
 use crossbeam_queue::ArrayQueue;
+use reld_layout_schema::NormalizedPath;
 use std::fmt::Display;
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
@@ -277,8 +277,8 @@ impl Display for Reading {
     }
 }
 
-fn perfetto_output_file() -> Option<PathBuf> {
-    env::get_non_empty(env::EnvKey::ReldPerfettoOut).map(PathBuf::from)
+fn perfetto_output_file() -> Option<NormalizedPath> {
+    env::get_non_empty(env::EnvKey::ReldPerfettoOut).map(NormalizedPath::from)
 }
 
 pub(crate) fn finalise_perfetto_trace() -> Result {

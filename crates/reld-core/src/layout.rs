@@ -1659,7 +1659,7 @@ impl<'data, P: Platform> Layout<'data, P> {
                 group.files.iter().filter_map(|file| match file {
                     FileLayout::Object(obj) => Some(reld_layout_schema::InputFile {
                         object_index: 0,
-                        path: obj.input.file.filename.to_owned(),
+                        path: reld_layout_schema::NormalizedPath::new(obj.input.file.filename),
                         archive_entry: obj.input.entry.as_ref().map(|e| {
                             reld_layout_schema::ArchiveEntryInfo {
                                 range: e.byte_range(),

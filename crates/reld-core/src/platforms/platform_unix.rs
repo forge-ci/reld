@@ -74,15 +74,15 @@ pub mod linker_plugin {
 }
 
 pub mod path {
+    use reld_layout_schema::NormalizedPath;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
     use std::path::Path;
-    use std::path::PathBuf;
 
     /// Converts raw path bytes (e.g. an archive member name) to a path.
     #[must_use]
-    pub fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-        Path::new(OsStr::from_bytes(bytes)).to_path_buf()
+    pub fn path_from_bytes(bytes: &[u8]) -> NormalizedPath {
+        NormalizedPath::new(Path::new(OsStr::from_bytes(bytes)))
     }
 }
 

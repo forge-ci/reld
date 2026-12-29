@@ -8,6 +8,7 @@ use crate::error;
 use crate::error::Context as _;
 use crate::error::Result;
 use object::Wrap;
+use reld_layout_schema::NormalizedPath;
 use std::path::Path;
 use winnow::BStr;
 use winnow::Parser as _;
@@ -37,7 +38,11 @@ pub(crate) fn maybe_apply_sysroot(
     debug_assert!(linker_script_path.is_absolute());
     debug_assert!(sysroot.is_absolute());
     if linker_script_path.starts_with(sysroot) {
-        Some(Box::from(sysroot.join(input_path.strip_prefix("/").ok()?)))
+        Some(
+            NormalizedPath::new(sysroot)
+                .join(input_path.strip_prefix("/").ok()?)
+                .into_boxed_path(),
+        )
     } else {
         maybe_forced_sysroot(input_path, sysroot)
     }
@@ -48,7 +53,11 @@ pub(crate) fn maybe_forced_sysroot(lib_path: &Path, sysroot: &Path) -> Option<Bo
     lib_path_str
         .strip_prefix('=')
         .or_else(|| lib_path_str.strip_prefix("$SYSROOT"))
-        .map(|stripped| Box::from(sysroot.join(stripped.trim_start_matches('/'))))
+        .map(|stripped| {
+            NormalizedPath::new(sysroot)
+                .join(stripped.trim_start_matches('/'))
+                .into_boxed_path()
+        })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1483,7 +1492,7 @@ mod tests {
 
     #[test]
     fn test_sysroot_application() {
-        let root = std::env::temp_dir().join("reld-sysroot-test");
+        let root = NormalizedPath::temp_dir().join("reld-sysroot-test");
         let sysroot = root.join("usr/aarch64-linux-gnu");
         let outside_script = root.join("lib/libc.so");
         // Linker script is located in the sysroot
@@ -1493,7 +1502,7 @@ mod tests {
                 Path::new("/lib/libc.so.6"),
                 &sysroot,
             ),
-            Some(Box::from(sysroot.join("lib/libc.so.6"))),
+            Some(sysroot.join("lib/libc.so.6").into_boxed_path()),
         );
         // Linker script is not located in the sysroot
         assert_equal(
@@ -1503,12 +1512,12 @@ mod tests {
         // Sysroot enforced by `=/`
         assert_equal(
             maybe_apply_sysroot(&outside_script, Path::new("=/lib/libc.so.6"), &sysroot),
-            Some(Box::from(sysroot.join("lib/libc.so.6"))),
+            Some(sysroot.join("lib/libc.so.6").into_boxed_path()),
         );
         // Sysroot enforced by `=`
         assert_equal(
             maybe_apply_sysroot(&outside_script, Path::new("=lib/libc.so.6"), &sysroot),
-            Some(Box::from(sysroot.join("lib/libc.so.6"))),
+            Some(sysroot.join("lib/libc.so.6").into_boxed_path()),
         );
         // Sysroot enforced by `$SYSROOT`
         assert_equal(
@@ -1517,7 +1526,7 @@ mod tests {
                 Path::new("$SYSROOT/lib/libc.so.6"),
                 &sysroot,
             ),
-            Some(Box::from(sysroot.join("lib/libc.so.6"))),
+            Some(sysroot.join("lib/libc.so.6").into_boxed_path()),
         );
         // Sysroot enforced by `$SYSROOT`
         assert_equal(
@@ -1526,7 +1535,7 @@ mod tests {
                 Path::new("$SYSROOTlib/libc.so.6"),
                 &sysroot,
             ),
-            Some(Box::from(sysroot.join("lib/libc.so.6"))),
+            Some(sysroot.join("lib/libc.so.6").into_boxed_path()),
         );
     }
 

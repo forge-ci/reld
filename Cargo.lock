@@ -1391,7 +1391,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "tracing-subscriber",
- "which",
  "zerocopy",
 ]
 
@@ -1422,6 +1421,7 @@ dependencies = [
  "clap",
  "rand 0.8.7",
  "rand_chacha",
+ "reld-layout-schema",
  "serde",
  "serde_json",
  "which",
@@ -1433,6 +1433,7 @@ version = "0.2.4"
 dependencies = [
  "anyhow",
  "postcard",
+ "reld-layout-schema",
  "serde",
 ]
 

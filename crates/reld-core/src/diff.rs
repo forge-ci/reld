@@ -11,7 +11,7 @@ use crate::bail;
 use crate::env;
 use crate::error::Context as _;
 use crate::error::Result;
-use std::path::PathBuf;
+use reld_layout_schema::NormalizedPath;
 use std::process::Command;
 
 pub(crate) fn maybe_diff() -> Result {
@@ -24,8 +24,8 @@ pub(crate) fn maybe_diff() -> Result {
 }
 
 struct BinPaths {
-    our_output: PathBuf,
-    reference_output: PathBuf,
+    our_output: NormalizedPath,
+    reference_output: NormalizedPath,
 }
 
 fn run_with_linker(reference_linker: &str) -> Result<Option<BinPaths>> {
@@ -34,11 +34,11 @@ fn run_with_linker(reference_linker: &str) -> Result<Option<BinPaths>> {
     let mut paths = None;
     for mut arg in std::env::args().skip(1) {
         if next_is_output {
-            let our_output = PathBuf::from(&arg);
+            let our_output = NormalizedPath::from(&arg);
             arg.push_str(".ref-linker");
             paths = Some(BinPaths {
                 our_output,
-                reference_output: PathBuf::from(&arg),
+                reference_output: NormalizedPath::from(&arg),
             });
         }
         next_is_output = arg == "-o";
@@ -58,7 +58,7 @@ fn run_with_linker(reference_linker: &str) -> Result<Option<BinPaths>> {
 }
 
 fn run_diff(paths: &BinPaths) -> Result {
-    let reld_diff_path = std::env::current_exe()?.with_file_name("linker-diff");
+    let reld_diff_path = NormalizedPath::current_exe()?.with_file_name("linker-diff");
 
     if !reld_diff_path.exists() {
         bail!("linker-diff binary needs to be in the same directory as reld")

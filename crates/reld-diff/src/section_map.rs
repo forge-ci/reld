@@ -9,10 +9,10 @@ use object::ObjectSection;
 use object::ObjectSymbol;
 use object::read::elf::ElfSection64;
 use reld_layout_schema::ArchiveEntryInfo;
+use reld_layout_schema::NormalizedPath;
 use std::fmt::Display;
 use std::ops::Range;
 use std::path::Path;
-use std::path::PathBuf;
 
 /// A .layout file plus all the files that it references. All data is owned. This struct mostly
 /// exists so that `IndexedLayout` has something to borrow from.
@@ -20,7 +20,7 @@ pub(crate) struct LayoutAndFiles {
     layout: reld_layout_schema::Layout,
 
     /// The bytes of each file in the layout.
-    files: HashMap<PathBuf, File>,
+    files: HashMap<NormalizedPath, File>,
 }
 
 enum File {
@@ -67,7 +67,7 @@ impl LayoutAndFiles {
     }
 }
 
-fn mmap_file(filename: &PathBuf) -> Result<memmap2::Mmap> {
+fn mmap_file(filename: &Path) -> Result<memmap2::Mmap> {
     let file = std::fs::File::open(filename)?;
 
     // Safety: This is safe so long as the file isn't changed while we're running. We satisfy this
@@ -393,7 +393,7 @@ pub(crate) struct FileIdentifier<'data> {
 }
 
 pub(crate) struct OwnedFileIdentifier {
-    filename: PathBuf,
+    filename: NormalizedPath,
     archive_entry_name: Option<String>,
 }
 
@@ -491,7 +491,7 @@ impl Ord for InputSectionId {
 impl FileIdentifier<'_> {
     pub(crate) fn to_owned(&self) -> OwnedFileIdentifier {
         OwnedFileIdentifier {
-            filename: self.filename.to_owned(),
+            filename: NormalizedPath::new(self.filename),
             archive_entry_name: self
                 .archive_entry
                 .as_ref()

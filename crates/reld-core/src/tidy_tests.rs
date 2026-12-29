@@ -4,17 +4,18 @@ use crate::bail;
 use crate::env;
 use crate::error::Context as _;
 use crate::error::Result;
+use reld_layout_schema::NormalizedPath;
 use std::fs::read_dir;
 use std::path::Path;
 
 /// Crate root at run time. Archived test binaries (nextest `--workspace-remap`) run on a
 /// different checkout path than they were built on, so prefer the runtime value that cargo and
 /// nextest both set, and fall back to the compile-time path.
-fn manifest_dir() -> std::path::PathBuf {
+fn manifest_dir() -> NormalizedPath {
     env::get_os(env::EnvKey::CargoManifestDir)
-        .map(std::path::PathBuf::from)
+        .map(NormalizedPath::from)
         .filter(|dir| dir.is_dir())
-        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+        .unwrap_or_else(|| NormalizedPath::new(env!("CARGO_MANIFEST_DIR")))
 }
 
 #[test]
@@ -26,13 +27,13 @@ fn check_sources_format() -> Result {
         return Ok(());
     }
 
-    fn collect_files(dir: &Path, extensions: &[&str]) -> Vec<std::path::PathBuf> {
+    fn collect_files(dir: &Path, extensions: &[&str]) -> Vec<NormalizedPath> {
         read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
             .flat_map(|entry| {
-                let path = entry.path();
+                let path = NormalizedPath::from_dir_entry(&entry);
                 if path.is_dir() {
                     collect_files(&path, extensions)
                 } else if path.is_file()
@@ -51,7 +52,7 @@ fn check_sources_format() -> Result {
     let extensions = ["c", "cc", "h"];
     let manifest = manifest_dir();
     let sources_path = manifest
-        .parent()
+        .parent_normalized()
         .unwrap()
         .join("reld")
         .join("tests")
@@ -59,7 +60,7 @@ fn check_sources_format() -> Result {
 
     assert!(sources_path.is_dir());
 
-    let source_files = collect_files(Path::new(&sources_path), &extensions);
+    let source_files = collect_files(&sources_path, &extensions);
 
     let clang_format_out = Command::new("clang-format")
         .arg("--dry-run")
@@ -179,7 +180,7 @@ fn check_text_files() -> Result {
                     continue;
                 }
 
-                verify_path(&entry.path(), problems)?;
+                verify_path(&NormalizedPath::from_dir_entry(&entry), problems)?;
             }
         } else if path.is_symlink() {
             // Ignore symlinks.

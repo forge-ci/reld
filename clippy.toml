@@ -1,0 +1,19 @@
+disallowed-types = [
+  { path = "std::path::PathBuf", reason = "use reld_layout_schema::NormalizedPath instead of std::path::PathBuf" },
+]
+
+disallowed-methods = [
+  { path = "std::path::Path::to_path_buf", reason = "use NormalizedPath::new instead of producing PathBuf" },
+  { path = "std::path::Path::join", reason = "use NormalizedPath::join instead of producing PathBuf" },
+  { path = "std::path::Path::with_extension", reason = "use NormalizedPath::with_extension instead of producing PathBuf" },
+  { path = "std::path::Path::with_file_name", reason = "use NormalizedPath::with_file_name instead of producing PathBuf" },
+  { path = "std::path::Path::canonicalize", reason = "use NormalizedPath::canonicalize instead of producing PathBuf" },
+  { path = "std::path::Path::read_link", reason = "use NormalizedPath::read_link instead of producing PathBuf" },
+  { path = "std::path::absolute", reason = "use NormalizedPath::absolute instead of producing PathBuf" },
+  { path = "std::fs::DirEntry::path", reason = "use NormalizedPath::from_dir_entry instead of producing PathBuf" },
+  { path = "std::env::current_dir", reason = "use NormalizedPath::current_dir instead of producing PathBuf" },
+  { path = "std::env::current_exe", reason = "use NormalizedPath::current_exe instead of producing PathBuf" },
+  { path = "std::env::temp_dir", reason = "use NormalizedPath::temp_dir instead of producing PathBuf" },
+  { path = "std::fs::canonicalize", reason = "use NormalizedPath::canonicalize instead of producing PathBuf" },
+  { path = "std::fs::read_link", reason = "use NormalizedPath::read_link instead of producing PathBuf" },
+]

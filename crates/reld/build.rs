@@ -5,12 +5,12 @@
 //! name and we're building from that commit without other changes. Otherwise, our version will be
 //! the git hash at which our changes, if any, diverge from origin/main.
 
-use std::path::Path;
 use std::process::Command;
 
 fn main() {
-    let out_dir = std::env::var("OUT_DIR").expect("Needs OUT_DIR to be set");
-    let out = Path::new(&out_dir).join("version.txt");
+    let mut out = std::env::var_os("OUT_DIR").expect("Needs OUT_DIR to be set");
+    out.push(std::path::MAIN_SEPARATOR_STR);
+    out.push("version.txt");
     let version = version_string();
 
     println!("cargo:rerun-if-changed=../.git/HEAD");
@@ -51,8 +51,7 @@ fn has_changes_relative_to(version_ref: &str) -> bool {
         .arg("--quiet")
         .arg(version_ref)
         .output()
-        .map(|output| !output.status.success())
-        .unwrap_or(true)
+        .map_or(true, |output| !output.status.success())
 }
 
 /// Returns the hash of the merge-point with origin/main.

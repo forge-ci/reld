@@ -1,5 +1,6 @@
 pub(crate) mod alignment;
 pub use args::Args;
+pub use reld_layout_schema::NormalizedPath;
 pub(crate) mod arch;
 pub(crate) mod archive;
 pub mod args;

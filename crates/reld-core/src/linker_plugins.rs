@@ -51,6 +51,7 @@ use colosseum::sync::Arena;
 use crossbeam_utils::atomic::AtomicCell;
 use libloading::Library;
 use rayon::Scope;
+use reld_layout_schema::NormalizedPath;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::ffi::CStr;
@@ -62,7 +63,6 @@ use std::fs::File;
 use std::ops::Not as _;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
-use std::path::PathBuf;
 
 pub(crate) const ENABLED: bool = crate::platforms::linker_plugin::SUPPORTED;
 
@@ -70,7 +70,7 @@ pub(crate) struct LinkerPlugin<'data> {
     store: Store<'data>,
     herd: &'data Herd,
     wrap_symbols: WrapSymbols<'data>,
-    path: PathBuf,
+    path: NormalizedPath,
 }
 
 enum Store<'data> {
@@ -164,7 +164,7 @@ impl<'data> LinkerPlugin<'data> {
                 let _ = crate::platforms::linker_plugin::increase_file_limit();
 
                 Ok(Some(LinkerPlugin {
-                    path: PathBuf::from(&path),
+                    path: NormalizedPath::from(path),
                     store: Store::Unloaded(LoadInfo { args, arena }),
                     herd,
                     wrap_symbols,
@@ -1260,7 +1260,8 @@ impl PluginOutputs {
     }
 
     fn save_to(&self, dir_path: &Path) -> Result {
-        let args_path = dir_path.join("linker-plugin-extra-args");
+        let dir_norm = NormalizedPath::new(dir_path);
+        let args_path = dir_norm.join("linker-plugin-extra-args");
 
         if args_path.exists() {
             std::fs::remove_dir_all(dir_path)
@@ -1280,7 +1281,7 @@ impl PluginOutputs {
         for input in &self.generated_inputs {
             match &input.spec {
                 crate::args::InputSpec::File(path) => {
-                    let dest = dir_path.join(path.file_name().context("Missing filename")?);
+                    let dest = dir_norm.join(path.file_name().context("Missing filename")?);
 
                     std::fs::copy(path, &dest).with_context(|| {
                         format!(

@@ -23,8 +23,8 @@ impl Drop for DhatGuard {
     fn drop(&mut self) {
         mimalloc_pprof::dhat::stop();
         let output = reld_core::env::get_os(reld_core::env::EnvKey::ReldDhatOutput)
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("dhat-heap.json"));
+            .map(reld_core::NormalizedPath::from)
+            .unwrap_or_else(|| reld_core::NormalizedPath::from("dhat-heap.json"));
         if let Err(error) = mimalloc_pprof::dhat::dump_file(&output) {
             reld_core::diagnostic::emit(
                 reld_core::diagnostic::Severity::Warning,

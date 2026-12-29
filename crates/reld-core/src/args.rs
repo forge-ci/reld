@@ -28,11 +28,11 @@ use itertools::Itertools;
 use jobserver::Acquired;
 use jobserver::Client;
 use rayon::ThreadPoolBuilder;
+use reld_layout_schema::NormalizedPath;
 use std::fmt::Display;
 use std::io::Write;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 pub mod elf;
@@ -655,7 +655,7 @@ pub(crate) struct Input {
     pub(crate) spec: InputSpec,
     /// A directory to search first. Only present when the input came from a linker script, in
     /// which case this is the directory containing the linker script.
-    pub(crate) search_first: Option<PathBuf>,
+    pub(crate) search_first: Option<NormalizedPath>,
     pub(crate) modifiers: Modifiers,
 }
 

@@ -8,11 +8,11 @@
 //! Everything here is best-effort: failures become warnings in the [`DeployReport`], never errors.
 //! No subprocesses are spawned; the PE parser is hand-rolled on top of `std`.
 
+use reld_layout_schema::NormalizedPath;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -39,9 +39,9 @@ const MAX_NAME_LEN: usize = 4096;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct DeployReport {
     /// Destination paths that were (re)written.
-    pub deployed: Vec<PathBuf>,
+    pub deployed: Vec<NormalizedPath>,
     /// Destination paths that already matched their source.
-    pub up_to_date: Vec<PathBuf>,
+    pub up_to_date: Vec<NormalizedPath>,
     /// Runtime DLL names that were needed but not found in any search directory.
     pub missing: Vec<String>,
     /// Non-fatal problems encountered along the way.
@@ -262,12 +262,13 @@ pub fn runtime_search_dirs(
     linker: Option<&Path>,
     runtime_dir: Option<&Path>,
     arch_triple_dir: &str,
-) -> Vec<PathBuf> {
+) -> Vec<NormalizedPath> {
     let mut dirs = Vec::new();
     if let Some(dir) = runtime_dir {
-        dirs.push(dir.to_path_buf());
+        dirs.push(NormalizedPath::new(dir));
     }
     if let Some(root) = linker.and_then(Path::parent).and_then(Path::parent) {
+        let root = NormalizedPath::new(root);
         if !arch_triple_dir.is_empty() {
             dirs.push(root.join(arch_triple_dir).join("bin"));
         }
@@ -276,7 +277,7 @@ pub fn runtime_search_dirs(
     dirs
 }
 
-fn locate(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+fn locate(name: &str, dirs: &[NormalizedPath]) -> Option<NormalizedPath> {
     let lower = name.to_ascii_lowercase();
     for dir in dirs {
         let exact = dir.join(name);
@@ -290,10 +291,11 @@ fn locate(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let file_name = entry.file_name();
-                if file_name.to_string_lossy().to_ascii_lowercase() == lower
-                    && entry.path().is_file()
-                {
-                    return Some(entry.path());
+                if file_name.to_string_lossy().to_ascii_lowercase() == lower {
+                    let entry_path = NormalizedPath::from_dir_entry(&entry);
+                    if entry_path.is_file() {
+                        return Some(entry_path);
+                    }
                 }
             }
         }
@@ -301,7 +303,7 @@ fn locate(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     None
 }
 
-type ImportCache = Mutex<HashMap<(PathBuf, u64, SystemTime), Vec<String>>>;
+type ImportCache = Mutex<HashMap<(NormalizedPath, u64, SystemTime), Vec<String>>>;
 
 fn import_cache() -> &'static ImportCache {
     static CACHE: OnceLock<ImportCache> = OnceLock::new();
@@ -311,7 +313,7 @@ fn import_cache() -> &'static ImportCache {
 fn cached_imports(path: &Path) -> Result<Vec<String>, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-    let key = (path.to_path_buf(), meta.len(), mtime);
+    let key = (NormalizedPath::new(path), meta.len(), mtime);
     if let Ok(cache) = import_cache().lock()
         && let Some(hit) = cache.get(&key)
     {
@@ -349,7 +351,7 @@ fn deploy_one(source: &Path, dest: &Path) -> Result<CopyOutcome, String> {
     let mut tmp_name = OsString::from(".");
     tmp_name.push(file_name);
     tmp_name.push(format!(".reld-tmp-{}", std::process::id()));
-    let tmp = dir.join(tmp_name);
+    let tmp = NormalizedPath::new(dir).join(tmp_name);
     let _ = std::fs::remove_file(&tmp);
 
     let staged = std::fs::hard_link(source, &tmp)
@@ -416,13 +418,13 @@ pub fn deploy_runtime_dlls_with_env(
     };
     let runtime_dir = env(RUNTIME_DIR_ENV)
         .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
+        .map(NormalizedPath::from);
     let dirs = runtime_search_dirs(
         linker,
         runtime_dir.as_deref(),
         mingw_triple_dir(machine).unwrap_or(""),
     );
-    let Some(dest_dir) = output.parent() else {
+    let Some(dest_dir) = output.parent().map(NormalizedPath::new) else {
         return report;
     };
 
@@ -445,7 +447,7 @@ pub fn deploy_runtime_dlls_with_env(
         }
         let dest_name = source
             .file_name()
-            .map_or_else(|| PathBuf::from(&name), PathBuf::from);
+            .map_or_else(|| NormalizedPath::from(&name), NormalizedPath::from);
         let dest = dest_dir.join(dest_name);
         match deploy_one(&source, &dest) {
             Ok(CopyOutcome::Deployed) => report.deployed.push(dest),
@@ -503,11 +505,11 @@ mod tests {
         out
     }
 
-    fn unique_temp_dir(tag: &str) -> PathBuf {
+    fn unique_temp_dir(tag: &str) -> NormalizedPath {
         let nanos = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!(
+        let dir = NormalizedPath::temp_dir().join(format!(
             "reld-runtime-dlls-{tag}-{}-{nanos}",
             std::process::id()
         ));
@@ -566,14 +568,14 @@ mod tests {
         assert_eq!(
             dirs,
             vec![
-                PathBuf::from("/rt"),
-                PathBuf::from("/tc/x86_64-w64-mingw32/bin"),
-                PathBuf::from("/tc/bin"),
+                NormalizedPath::new("/rt"),
+                NormalizedPath::new("/tc/x86_64-w64-mingw32/bin"),
+                NormalizedPath::new("/tc/bin"),
             ]
         );
     }
 
-    fn fake_toolchain(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+    fn fake_toolchain(tag: &str) -> (NormalizedPath, NormalizedPath, NormalizedPath) {
         let root = unique_temp_dir(tag);
         let bin = root.join("bin");
         let triple_bin = root.join("x86_64-w64-mingw32").join("bin");
@@ -601,7 +603,7 @@ mod tests {
     #[test]
     fn deploys_transitively_then_up_to_date() {
         let (root, linker, output) = fake_toolchain("deploy");
-        let out_dir = output.parent().unwrap().to_path_buf();
+        let out_dir = output.parent_normalized().unwrap();
         let expected = vec![out_dir.join("libc++.dll"), out_dir.join("libunwind.dll")];
 
         let first = deploy_runtime_dlls_with_env(&output, Some(&linker), &no_env);

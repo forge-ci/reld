@@ -12,6 +12,7 @@ edition.workspace = true
 [dependencies]
 anyhow.workspace = true
 postcard.workspace = true
+reld-layout-schema.path = "../reld-layout-schema"
 serde.workspace = true
 
 [lints]

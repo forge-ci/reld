@@ -163,7 +163,8 @@ impl<F: FileSystem> Output<F> {
                         // Rename the old output file so that we can create a new file in its place.
                         // Reusing the existing file would also be an option, but that wouldn't
                         // error if the file is currently being executed.
-                        let renamed_old_file = path.with_extension("delete");
+                        let renamed_old_file =
+                            reld_layout_schema::NormalizedPath::new(&path).with_extension("delete");
                         let rename_status = file_system.rename_file(&path, &renamed_old_file);
 
                         // If there was an old output file that we renamed, then delete it. We do so

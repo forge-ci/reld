@@ -4,8 +4,8 @@
 
 use crate::error::Result;
 use crate::fs::path_from_bytes;
+use reld_layout_schema::NormalizedPath;
 use std::ops::Range;
-use std::path::PathBuf;
 
 pub(crate) enum ArchiveEntry<'data> {
     Regular(ArchiveContent<'data>),
@@ -92,7 +92,7 @@ impl<'data> Identifier<'data> {
         self.data
     }
 
-    pub(crate) fn as_path(&self) -> PathBuf {
+    pub(crate) fn as_path(&self) -> NormalizedPath {
         path_from_bytes(self.as_slice())
     }
 }
@@ -150,7 +150,10 @@ mod tests {
             } else if path.is_dir() {
                 for entry in std::fs::read_dir(path)? {
                     let entry = entry?;
-                    check_consistency(&entry.path(), limit)?;
+                    check_consistency(
+                        &reld_layout_schema::NormalizedPath::from_dir_entry(&entry),
+                        limit,
+                    )?;
                     if *limit == 0 {
                         return Ok(());
                     }

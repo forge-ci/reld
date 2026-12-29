@@ -1,11 +1,12 @@
 //! Seeded differential execution oracle.
 
 use std::env::consts::EXE_SUFFIX;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use reld_layout_schema::NormalizedPath;
 use reld_testkit::{CompilerTarget, WorkloadSpec, generate};
 
 #[derive(Parser, Debug)]
@@ -32,7 +33,7 @@ struct Args {
 
     /// Path to the reld executable. Defaults to the executable beside reld-difftest.
     #[arg(long)]
-    reld: Option<PathBuf>,
+    reld: Option<NormalizedPath>,
 
     /// Keep generated trees for all seeds, not only failures.
     #[arg(long)]
@@ -44,9 +45,9 @@ fn main() -> Result<()> {
     let seeds: Vec<u64> = args
         .seed
         .map_or_else(|| (0..args.seeds).collect(), |s| vec![s]);
-    let root = std::env::temp_dir().join("reld-difftest");
+    let root = NormalizedPath::temp_dir().join("reld-difftest");
     std::fs::create_dir_all(&root)?;
-    let env_reld = std::env::var_os("RELD_DIFFTEST_RELD").map(PathBuf::from);
+    let env_reld = std::env::var_os("RELD_DIFFTEST_RELD").map(NormalizedPath::from);
     let reld = resolve_reld(args.reld.as_deref().or(env_reld.as_deref()))?;
     let target = CompilerTarget::detect(&args.cc)?;
 
@@ -68,18 +69,20 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn resolve_reld(explicit: Option<&Path>) -> Result<PathBuf> {
+fn resolve_reld(explicit: Option<&Path>) -> Result<NormalizedPath> {
     if let Some(path) = explicit {
-        return Ok(path.to_owned());
+        return Ok(NormalizedPath::new(path));
     }
     let name = format!("reld{EXE_SUFFIX}");
-    let sibling = std::env::current_exe()?.with_file_name(&name);
+    let sibling = NormalizedPath::current_exe()?.with_file_name(&name);
     if sibling.exists() {
         return Ok(sibling);
     }
-    which::which(&name).with_context(|| {
-        format!("could not find {name}; build `reld` first or pass --reld / RELD_DIFFTEST_RELD")
-    })
+    which::which(&name)
+        .map(NormalizedPath::from)
+        .with_context(|| {
+            format!("could not find {name}; build `reld` first or pass --reld / RELD_DIFFTEST_RELD")
+        })
 }
 
 fn run_seed(args: &Args, reld: &Path, target: CompilerTarget, seed: u64, dir: &Path) -> Result<()> {
@@ -112,8 +115,8 @@ fn compile_all(
     cc: &str,
     target: CompilerTarget,
     dir: &Path,
-    sources: &[PathBuf],
-) -> Result<Vec<PathBuf>> {
+    sources: &[NormalizedPath],
+) -> Result<Vec<NormalizedPath>> {
     let mut objects = Vec::with_capacity(sources.len());
     for source in sources {
         let object = source.with_extension(if target.is_windows() { "obj" } else { "o" });
@@ -141,8 +144,14 @@ fn compile_all(
     Ok(objects)
 }
 
-fn link(cc: &str, dir: &Path, objects: &[PathBuf], linker: &str, name: &str) -> Result<PathBuf> {
-    let executable = dir.join(format!("{name}{EXE_SUFFIX}"));
+fn link(
+    cc: &str,
+    dir: &Path,
+    objects: &[NormalizedPath],
+    linker: &str,
+    name: &str,
+) -> Result<NormalizedPath> {
+    let executable = NormalizedPath::new(dir).join(format!("{name}{EXE_SUFFIX}"));
     let mut command = Command::new(cc);
     command.args(objects).arg("-o").arg(&executable);
     if !linker.is_empty() {

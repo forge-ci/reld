@@ -8,12 +8,12 @@ use crate::error::Result;
 use crate::platforms::fs::FilesystemKind;
 use memmap2::Mmap;
 use memmap2::MmapOptions;
+use reld_layout_schema::NormalizedPath;
 use std::fs::File;
 use std::io::ErrorKind;
 use std::io::Write as _;
 use std::ops::Deref;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(crate) use crate::platforms::path::path_from_bytes;
@@ -94,16 +94,17 @@ pub trait OutputFileData: Send {
 /// use reld_core::{FileSystem, FileType, InputFileData, Linker, OutputFileData, OutputOptions};
 /// use object::write::{Object, StandardSection, Symbol, SymbolSection};
 /// use object::{Architecture, BinaryFormat, Endianness, SymbolFlags, SymbolKind, SymbolScope};
+/// use reld_core::NormalizedPath;
 /// use std::collections::HashMap;
 /// use std::fs::File;
 /// use std::mem;
-/// use std::path::{Path, PathBuf};
+/// use std::path::Path;
 /// use std::sync::{Arc, Mutex};
 ///
 /// // A small in-memory filesystem backed by a dictionary of path -> contents.
 /// #[derive(Clone, Default)]
 /// pub(crate) struct InMemoryFileSystem {
-///     pub(crate) files: Arc<Mutex<HashMap<PathBuf, Vec<u8>>>>,
+///     pub(crate) files: Arc<Mutex<HashMap<NormalizedPath, Vec<u8>>>>,
 /// }
 ///
 /// #[derive(Debug)]
@@ -116,9 +117,9 @@ pub trait OutputFileData: Send {
 /// }
 ///
 /// struct Output {
-///     path: PathBuf,
+///     path: NormalizedPath,
 ///     bytes: Vec<u8>,
-///     files: Arc<Mutex<HashMap<PathBuf, Vec<u8>>>>,
+///     files: Arc<Mutex<HashMap<NormalizedPath, Vec<u8>>>>,
 /// }
 ///
 /// impl OutputFileData for Output {
@@ -150,14 +151,14 @@ pub trait OutputFileData: Send {
 ///             .files
 ///             .lock()
 ///             .unwrap()
-///             .get(&path.to_path_buf())
+///             .get(&NormalizedPath::new(path))
 ///             .cloned()
 ///             .ok_or_else(|| reld_core::error!("No such in-memory file: {}", path.display()))?;
 ///         Ok((Input(bytes), None))
 ///     }
 ///
 ///     fn file_type(&self, path: &Path) -> std::io::Result<FileType> {
-///         if self.files.lock().unwrap().contains_key(&path.to_path_buf()) {
+///         if self.files.lock().unwrap().contains_key(&NormalizedPath::new(path)) {
 ///             Ok(FileType::File)
 ///         } else {
 ///             Err(std::io::Error::new(
@@ -167,19 +168,19 @@ pub trait OutputFileData: Send {
 ///         }
 ///     }
 ///
-///     fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
-///         Ok(path.to_path_buf())
+///     fn canonicalize(&self, path: &Path) -> std::io::Result<NormalizedPath> {
+///         Ok(NormalizedPath::new(path))
 ///     }
 ///
 ///     fn rename_file(&self, path: &Path, new_path: &Path) -> std::io::Result<()> {
 ///         let mut guard = self.files.lock().unwrap();
-///         let Some(data) = guard.remove(&path.to_path_buf()) else {
+///         let Some(data) = guard.remove(&NormalizedPath::new(path)) else {
 ///             return Err(std::io::Error::new(
 ///                 std::io::ErrorKind::NotFound,
 ///                 "no such in-memory file",
 ///             ));
 ///         };
-///         guard.insert(new_path.to_path_buf(), data);
+///         guard.insert(NormalizedPath::new(new_path), data);
 ///
 ///         Ok(())
 ///     }
@@ -188,7 +189,7 @@ pub trait OutputFileData: Send {
 ///         self.files
 ///             .lock()
 ///             .unwrap()
-///             .remove(&path.to_path_buf())
+///             .remove(&NormalizedPath::new(path))
 ///             .map(|_| ())
 ///             .ok_or_else(|| {
 ///                 std::io::Error::new(std::io::ErrorKind::NotFound, "no such in-memory file")
@@ -203,7 +204,7 @@ pub trait OutputFileData: Send {
 ///         let size = usize::try_from(options.size)
 ///             .map_err(|_| reld_core::error!("output is too large for this platform"))?;
 ///         Ok(Output {
-///             path: path.to_path_buf(),
+///             path: NormalizedPath::new(path),
 ///             bytes: vec![0; size],
 ///             files: Arc::clone(&self.files),
 ///         })
@@ -213,7 +214,7 @@ pub trait OutputFileData: Send {
 ///         self.files
 ///             .lock()
 ///             .unwrap()
-///             .insert(path.to_path_buf(), bytes.to_vec());
+///             .insert(NormalizedPath::new(path), bytes.to_vec());
 ///         Ok(())
 ///     }
 /// }
@@ -241,7 +242,7 @@ pub trait OutputFileData: Send {
 ///     fs.files
 ///         .lock()
 ///         .unwrap()
-///         .insert(PathBuf::from("main.o"), create_main_object()?);
+///         .insert(NormalizedPath::new("main.o"), create_main_object()?);
 ///
 ///     let arguments = [
 ///         "reld",
@@ -285,7 +286,7 @@ pub trait FileSystem: Send + Sync + 'static {
     fn file_type(&self, path: &Path) -> std::io::Result<FileType>;
 
     /// Resolves symbolic links and returns the canonical absolute path.
-    fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf>;
+    fn canonicalize(&self, path: &Path) -> std::io::Result<NormalizedPath>;
 
     /// Removes a file.
     fn remove_file(&self, path: &Path) -> std::io::Result<()>;
@@ -317,7 +318,7 @@ struct OsInputBytes(Mmap);
 #[derive(Debug)]
 pub struct OsInputFile {
     bytes: OsInputBytes,
-    path: PathBuf,
+    path: NormalizedPath,
     /// The modification timestamp of the input file just before we opened it. We expect our input
     /// files not to change while we're running.
     modification_time: std::time::SystemTime,
@@ -467,7 +468,7 @@ impl FileSystem for OsFileSystem {
         Ok((
             OsInputFile {
                 bytes,
-                path: path.to_owned(),
+                path: NormalizedPath::new(path),
                 modification_time,
             },
             Some(Arc::new(file)),
@@ -485,8 +486,8 @@ impl FileSystem for OsFileSystem {
         })
     }
 
-    fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
-        std::fs::canonicalize(path)
+    fn canonicalize(&self, path: &Path) -> std::io::Result<NormalizedPath> {
+        NormalizedPath::canonicalize(path)
     }
 
     fn remove_file(&self, path: &Path) -> std::io::Result<()> {
@@ -722,7 +723,7 @@ mod tests {
         }
 
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("parallel-output");
+        let path = NormalizedPath::new(directory.path()).join("parallel-output");
         let mut file = File::create(&path).unwrap();
         let expected = (0_u8..=255).cycle().take(4096 + 17).collect::<Vec<_>>();
         file.set_len(expected.len() as u64).unwrap();
@@ -834,7 +835,10 @@ mod tests {
         }
 
         let directory = tempfile::tempdir().unwrap();
-        let path = Arc::<Path>::from(directory.path().join("output"));
+        let path = NormalizedPath::new(directory.path())
+            .join("output")
+            .as_arc_path()
+            .clone();
         let Err(error) = OsFileSystem.create_output(
             path,
             OutputOptions {

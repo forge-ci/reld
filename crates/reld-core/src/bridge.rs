@@ -47,12 +47,12 @@ use crate::platforms::path::EXE_SUFFIX;
 use crate::platforms::path::TOOLCHAIN_DYLIB_SEARCH;
 use crate::target_probe::Signal;
 use crate::target_probe::TargetFamily;
+use reld_layout_schema::NormalizedPath;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::Path;
-use std::path::PathBuf;
 
 /// Name of the environment variable that overrides linker discovery. If set, its value is used
 /// verbatim as the path to the format-capable linker to bridge to.
@@ -833,8 +833,8 @@ pub fn log_successful_invocation(argv: &[OsString], route: Route) -> Result<()> 
     let Some(path) = crate::env::get_os(EnvKey::ReldInvocationLog) else {
         return Ok(());
     };
-    let path = PathBuf::from(path);
-    let working_directory = std::env::current_dir()
+    let path = NormalizedPath::from(path);
+    let working_directory = NormalizedPath::current_dir()
         .with_context(|| "Failed to determine the linker working directory".to_owned())?;
     let output = requested_output(argv, route.engine.format)?;
     let encoded = encode_invocation_record(argv, route, &working_directory, output.as_deref());
@@ -1413,10 +1413,10 @@ pub fn select_route(argv: &[OsString], target: LinkTarget) -> Result<Route> {
 /// 2. `rust-lld` next to the active toolchain (`rustc --print sysroot`).
 /// 3. `gcc-ld/<basename>` under that same rustlib bin dir, then `<basename>` on `PATH`.
 /// 4. Otherwise, a hard error naming `RELD_BRIDGE_LINKER` and what to install.
-fn discover_linker(engine: &Engine) -> Result<PathBuf> {
+fn discover_linker(engine: &Engine) -> Result<NormalizedPath> {
     debug_assert!(!engine.native);
     if let Some(value) = crate::env::get_string(EnvKey::ReldBridgeLinker) {
-        let path = PathBuf::from(value);
+        let path = NormalizedPath::from(value);
         if !path.exists() {
             bail!(
                 "{RELD_BRIDGE_LINKER_ENV} is set to `{}`, but that path does not exist",
@@ -1451,14 +1451,14 @@ fn not_found_message(engine: &Engine) -> String {
 }
 
 /// Attempts to find `rust-lld` next to the currently active toolchain.
-fn find_rust_lld() -> Option<PathBuf> {
+fn find_rust_lld() -> Option<NormalizedPath> {
     let candidate = rustlib_bin_dir()?.join(format!("rust-lld{EXE_SUFFIX}"));
     candidate.exists().then_some(candidate)
 }
 
 /// Attempts to find the engine's concrete linker driver: first under the active toolchain's
 /// `gcc-ld` directory, then on `PATH`.
-fn find_concrete_linker(engine: &Engine) -> Option<PathBuf> {
+fn find_concrete_linker(engine: &Engine) -> Option<NormalizedPath> {
     let file_name = format!("{}{EXE_SUFFIX}", engine.linker_basename);
 
     if let Some(bin) = rustlib_bin_dir() {
@@ -1473,7 +1473,7 @@ fn find_concrete_linker(engine: &Engine) -> Option<PathBuf> {
 
 /// The `lib/rustlib/<host-triple>/bin` directory of the active toolchain, discovered via `rustc
 /// --print sysroot`. Off the hot path (discovery runs once per link), so shelling out is fine.
-fn rustlib_bin_dir() -> Option<PathBuf> {
+fn rustlib_bin_dir() -> Option<NormalizedPath> {
     let output = std::process::Command::new("rustc")
         .arg("--print")
         .arg("sysroot")
@@ -1493,7 +1493,7 @@ fn rustlib_bin_dir() -> Option<PathBuf> {
     let host_triple = host_triple()?;
 
     Some(
-        Path::new(sysroot)
+        NormalizedPath::from(sysroot)
             .join("lib")
             .join("rustlib")
             .join(host_triple)
@@ -1532,25 +1532,27 @@ fn toolchain_dylib_search_env(
     current: Option<OsString>,
 ) -> Option<(&'static str, OsString)> {
     let (variable, relative_dir) = TOOLCHAIN_DYLIB_SEARCH;
-    let dir = toolchain_root_of(linker)?.join(relative_dir);
+    let dir = NormalizedPath::new(toolchain_root_of(linker)?).join(relative_dir);
     if !dir.is_dir() {
         return None;
     }
     let mut entries = vec![dir];
     if let Some(current) = current.filter(|value| !value.is_empty()) {
-        entries.extend(std::env::split_paths(&current));
+        entries.extend(NormalizedPath::split_paths(&current));
     }
     let value = std::env::join_paths(entries).ok()?;
     Some((variable, value))
 }
 
 /// Searches `PATH` for an executable with the given file name.
-fn find_on_path(file_name: &str) -> Option<PathBuf> {
+fn find_on_path(file_name: &str) -> Option<NormalizedPath> {
     let path_var = crate::env::get_os(EnvKey::Path)?;
-    std::env::split_paths(&path_var).find_map(|dir| {
-        let candidate = dir.join(file_name);
-        candidate.is_file().then_some(candidate)
-    })
+    NormalizedPath::split_paths(&path_var)
+        .into_iter()
+        .find_map(|dir| {
+            let candidate = dir.join(file_name);
+            candidate.is_file().then_some(candidate)
+        })
 }
 
 /// Returns the host target triple, e.g. `x86_64-pc-windows-msvc`, by parsing the `host:` line of
@@ -1766,8 +1768,8 @@ fn nix_rpath_flags_with(argv: &[OsString], nix_store: &str, dont_set_rpath: bool
     }
     let store = Path::new(nix_store);
 
-    let mut lib_dirs: Vec<PathBuf> = Vec::new();
-    let mut file_parents: Vec<PathBuf> = Vec::new();
+    let mut lib_dirs: Vec<NormalizedPath> = Vec::new();
+    let mut file_parents: Vec<NormalizedPath> = Vec::new();
     let mut requested: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     let mut iter = argv.iter();
@@ -1775,11 +1777,11 @@ fn nix_rpath_flags_with(argv: &[OsString], nix_store: &str, dont_set_rpath: bool
         let Some(s) = arg.to_str() else { continue };
         if s == "-L" {
             if let Some(dir) = iter.next() {
-                lib_dirs.push(PathBuf::from(dir));
+                lib_dirs.push(NormalizedPath::from(dir));
             }
         } else if let Some(dir) = s.strip_prefix("-L") {
             if !dir.is_empty() {
-                lib_dirs.push(PathBuf::from(dir));
+                lib_dirs.push(NormalizedPath::from(dir));
             }
         } else if s == "-l" {
             if let Some(name) = iter.next().and_then(|n| n.to_str()) {
@@ -1803,7 +1805,7 @@ fn nix_rpath_flags_with(argv: &[OsString], nix_store: &str, dont_set_rpath: bool
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
-                file_parents.push(parent.to_path_buf());
+                file_parents.push(NormalizedPath::new(parent));
             }
         }
     }
@@ -1812,16 +1814,17 @@ fn nix_rpath_flags_with(argv: &[OsString], nix_store: &str, dont_set_rpath: bool
         return Vec::new();
     }
 
-    let mut candidate_dirs: Vec<&Path> = lib_dirs.iter().map(|p| p.as_path()).collect();
-    candidate_dirs.extend(file_parents.iter().map(|p| p.as_path()));
+    let mut candidate_dirs: Vec<&NormalizedPath> = lib_dirs.iter().collect();
+    candidate_dirs.extend(file_parents.iter());
 
     let mut seen: std::collections::HashSet<&Path> = std::collections::HashSet::new();
     let mut flags = Vec::new();
     for dir in candidate_dirs {
-        if dir != store && !dir.starts_with(store) {
+        let dir_path = dir.as_path();
+        if dir_path != store && !dir_path.starts_with(store) {
             continue;
         }
-        if !seen.insert(dir) {
+        if !seen.insert(dir_path) {
             continue;
         }
         let provides = requested
@@ -1829,7 +1832,7 @@ fn nix_rpath_flags_with(argv: &[OsString], nix_store: &str, dont_set_rpath: bool
             .any(|name| std::fs::symlink_metadata(dir.join(name)).is_ok());
         if provides {
             flags.push(OsString::from("-rpath"));
-            flags.push(OsString::from(dir.to_string_lossy().into_owned()));
+            flags.push(OsString::from(dir_path.to_string_lossy().into_owned()));
         }
     }
     flags
@@ -1932,7 +1935,7 @@ pub fn run_bridge<I: IntoIterator<Item = OsString>>(argv: I, route: Route) -> Re
         if exit_code != 0 {
             std::process::exit(exit_code);
         }
-        let env_linker = crate::env::get_os(EnvKey::ReldBridgeLinker).map(PathBuf::from);
+        let env_linker = crate::env::get_os(EnvKey::ReldBridgeLinker).map(NormalizedPath::from);
         deploy_runtime_dlls_after_link(&forwarded, engine.format, env_linker.as_deref());
         return Ok(());
     }
@@ -1998,7 +2001,7 @@ pub const RELD_LIB_DEPLOY_VERBOSE_ENV: &str = "RELD_LIB_DEPLOY_VERBOSE";
 /// GNU spellings (`-o <path>`, `-o<path>`, `--output=<path>`, `--output <path>`) apply to MinGW;
 /// `lld-link` uses `/OUT:<path>` or `-out:<path>` (case-insensitive). The last occurrence wins.
 /// A MinGW link without `-o` writes `a.exe`. ELF and Mach-O links return `None`.
-fn link_output_path(args: &[OsString], format: BridgeTarget) -> Option<PathBuf> {
+fn link_output_path(args: &[OsString], format: BridgeTarget) -> Option<NormalizedPath> {
     match format {
         BridgeTarget::MinGw => {
             let mut output = None;
@@ -2007,17 +2010,17 @@ fn link_output_path(args: &[OsString], format: BridgeTarget) -> Option<PathBuf> 
                 let text = arg.to_string_lossy();
                 if text == "-o" || text == "--output" {
                     if let Some(value) = iter.next() {
-                        output = Some(PathBuf::from(value));
+                        output = Some(NormalizedPath::from(value));
                     }
                 } else if let Some(value) = text.strip_prefix("--output=") {
-                    output = Some(PathBuf::from(value));
+                    output = Some(NormalizedPath::from(value));
                 } else if !text.starts_with("--")
                     && let Some(value) = text.strip_prefix("-o").filter(|v| !v.is_empty())
                 {
-                    output = Some(PathBuf::from(value));
+                    output = Some(NormalizedPath::from(value));
                 }
             }
-            Some(output.unwrap_or_else(|| PathBuf::from("a.exe")))
+            Some(output.unwrap_or_else(|| NormalizedPath::from("a.exe")))
         }
         BridgeTarget::Coff => {
             let mut output = None;
@@ -2025,7 +2028,7 @@ fn link_output_path(args: &[OsString], format: BridgeTarget) -> Option<PathBuf> 
                 let text = arg.to_string_lossy();
                 let lower = text.to_ascii_lowercase();
                 if lower.starts_with("/out:") || lower.starts_with("-out:") {
-                    output = Some(PathBuf::from(&text[5..]));
+                    output = Some(NormalizedPath::from(&text[5..]));
                 }
             }
             output
@@ -2046,7 +2049,7 @@ fn deploy_runtime_dlls_after_link(
     };
     let report = crate::runtime_dlls::deploy_runtime_dlls(&output, linker);
     let log = route_logging_enabled();
-    let name = |path: &PathBuf| {
+    let name = |path: &NormalizedPath| {
         path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
@@ -2141,7 +2144,7 @@ mod tests {
         for (args, expected) in cases {
             assert_eq!(
                 link_output_path(&os_args(args), BridgeTarget::MinGw),
-                Some(PathBuf::from(expected)),
+                Some(NormalizedPath::new(expected)),
                 "args: {args:?}"
             );
         }
@@ -2151,11 +2154,11 @@ mod tests {
     fn link_output_path_lld_link_spellings() {
         assert_eq!(
             link_output_path(&os_args(&["/OUT:x.exe", "a.obj"]), BridgeTarget::Coff),
-            Some(PathBuf::from("x.exe"))
+            Some(NormalizedPath::new("x.exe"))
         );
         assert_eq!(
             link_output_path(&os_args(&["-out:y.dll", "a.obj"]), BridgeTarget::Coff),
-            Some(PathBuf::from("y.dll"))
+            Some(NormalizedPath::new("y.dll"))
         );
         assert_eq!(
             link_output_path(&os_args(&["a.obj"]), BridgeTarget::Coff),
@@ -2169,8 +2172,7 @@ mod tests {
 
     use crate::env::EnvVarGuard;
 
-    fn unique_temp_path(name: &str) -> PathBuf {
-        let mut path = std::env::temp_dir();
+    fn unique_temp_path(name: &str) -> NormalizedPath {
         let unique = format!(
             "reld-bridge-test-{}-{}-{name}",
             std::process::id(),
@@ -2179,12 +2181,11 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         );
-        path.push(unique);
-        path
+        NormalizedPath::temp_dir().join(unique)
     }
 
     /// Creates an empty file at a unique temp path. Returns a guard that removes it on drop.
-    struct TempFile(PathBuf);
+    struct TempFile(NormalizedPath);
 
     impl TempFile {
         fn create(name: &str) -> Self {
@@ -2236,7 +2237,7 @@ mod tests {
             let current = std::env::join_paths([existing.clone()]).unwrap();
             let (_, value) = toolchain_dylib_search_env(&linker, Some(current)).unwrap();
             assert_eq!(
-                std::env::split_paths(&value).collect::<Vec<_>>(),
+                NormalizedPath::split_paths(&value),
                 vec![dylib_dir.clone(), existing]
             );
         }
@@ -2844,7 +2845,7 @@ mod tests {
     #[test]
     fn nix_rpath_flags_derive_store_dir() {
         let dir = tempfile::tempdir().unwrap();
-        let lib = dir.path().join("lib");
+        let lib = NormalizedPath::new(dir.path()).join("lib");
         std::fs::create_dir_all(&lib).unwrap();
         std::fs::write(lib.join("libfoo.so"), []).unwrap();
         let store = dir.path().to_string_lossy().into_owned();
@@ -2867,7 +2868,7 @@ mod tests {
     #[test]
     fn nix_rpath_flags_skip_when_dont_set() {
         let dir = tempfile::tempdir().unwrap();
-        let lib = dir.path().join("lib");
+        let lib = NormalizedPath::new(dir.path()).join("lib");
         std::fs::create_dir_all(&lib).unwrap();
         std::fs::write(lib.join("libfoo.so"), []).unwrap();
         let store = dir.path().to_string_lossy().into_owned();
@@ -3648,15 +3649,16 @@ mod tests {
             assert_eq!(route.reason.label(), reason, "args {args:?}");
         }
 
-        let arm_elf = dir.path().join("arm.o");
+        let dir_path = NormalizedPath::new(dir.path());
+        let arm_elf = dir_path.join("arm.o");
         std::fs::write(&arm_elf, elf_header(ELFCLASS32.0, ELFDATA2LSB.0, EM_ARM.0)).unwrap();
-        let ppc64_elf = dir.path().join("ppc64.o");
+        let ppc64_elf = dir_path.join("ppc64.o");
         std::fs::write(
             &ppc64_elf,
             elf_header(ELFCLASS64.0, ELFDATA2MSB.0, EM_PPC64.0),
         )
         .unwrap();
-        let bitcode = dir.path().join("bitcode.o");
+        let bitcode = dir_path.join("bitcode.o");
         std::fs::write(&bitcode, b"BC\xC0\xDE\0\0\0\0").unwrap();
 
         let input_cases: &[(&Path, &str, &str)] = &[
@@ -3674,7 +3676,7 @@ mod tests {
             assert_eq!(route.reason.label(), reason, "path {}", path.display());
         }
 
-        let script = dir.path().join("script.ld");
+        let script = dir_path.join("script.ld");
         std::fs::write(
             &script,
             b"SECTIONS { .foo : { *(.foo) } } INSERT AFTER .text;",
@@ -3761,7 +3763,7 @@ mod tests {
         const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 
         let dir = tempfile::tempdir().unwrap();
-        let coff_input = dir.path().join("in.obj");
+        let coff_input = NormalizedPath::new(dir.path()).join("in.obj");
         std::fs::write(&coff_input, coff_header(IMAGE_FILE_MACHINE_AMD64)).unwrap();
         let coff_input_str = coff_input.to_str().unwrap();
 
@@ -3789,9 +3791,10 @@ mod tests {
         use object::elf::EM_X86_64;
 
         let dir = tempfile::tempdir().unwrap();
-        let out_path = dir.path().join("out");
+        let dir_path = NormalizedPath::new(dir.path());
+        let out_path = dir_path.join("out");
         std::fs::write(&out_path, elf_header(ELFCLASS32.0, ELFDATA2LSB.0, EM_ARM.0)).unwrap();
-        let x86_path = dir.path().join("x86.o");
+        let x86_path = dir_path.join("x86.o");
         std::fs::write(
             &x86_path,
             elf_header(ELFCLASS64.0, ELFDATA2LSB.0, EM_X86_64.0),
@@ -3818,7 +3821,7 @@ mod tests {
     #[test]
     fn macho_from_linux_routes_to_ld64_lld() {
         let dir = tempfile::tempdir().unwrap();
-        let macho_input = dir.path().join("hello.o");
+        let macho_input = NormalizedPath::new(dir.path()).join("hello.o");
         std::fs::write(&macho_input, arm64_macho_header()).unwrap();
         let macho_input_str = macho_input.to_str().unwrap();
 
