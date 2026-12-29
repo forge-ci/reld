@@ -55,10 +55,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
 from urllib.request import urlopen
 
-from ci._env import EnvKey, child_env, env_flag, snapshot
-from ci._env import get as env_get
-from ci.benchmark_assets import sha256_file
-from ci.selfhost import section_range
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey, child_env, env_flag, snapshot  # noqa: E402
+from ci._env import get as env_get  # noqa: E402
+from ci.benchmark_assets import sha256_file  # noqa: E402
+from ci.selfhost import section_range  # noqa: E402
 
 SCHEMA_VERSION = 1
 DEFAULT_MANIFEST = Path(__file__).with_name("corpus.lock.json")

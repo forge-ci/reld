@@ -13,8 +13,12 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ci._env import EnvKey, child_env
-from ci._env import get as env_get
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey, child_env  # noqa: E402
+from ci._env import get as env_get  # noqa: E402
 
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 

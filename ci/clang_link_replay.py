@@ -28,8 +28,12 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path, PurePosixPath
 
-from ci._env import child_env
-from ci.benchmark_assets import extract_archive, sha256_file
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import child_env  # noqa: E402
+from ci.benchmark_assets import extract_archive, sha256_file  # noqa: E402
 
 LOCK_SCHEMA_VERSION = 1
 OUTPUT_TOKEN = "{OUTPUT}"

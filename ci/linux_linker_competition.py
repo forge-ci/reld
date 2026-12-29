@@ -27,9 +27,13 @@ from enum import Enum
 from pathlib import Path
 from typing import Protocol, TypedDict
 
-from ci._env import EnvKey, EnvSnapshot, child_env, snapshot
-from ci.benchmark_assets import sha256_file
-from ci.clang_link_replay import (
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey, EnvSnapshot, child_env, snapshot  # noqa: E402
+from ci.benchmark_assets import sha256_file  # noqa: E402
+from ci.clang_link_replay import (  # noqa: E402
     CORPUS_TOKEN,
     OUTPUT_TOKEN,
     ReplayError,

@@ -27,13 +27,18 @@ import hashlib
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from ci._env import EnvKey, snapshot
-from ci._env import get as env_get
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey, snapshot  # noqa: E402
+from ci._env import get as env_get  # noqa: E402
 
 CHUNK = 1 << 20
 PLACEHOLDER_PREFIX = "PIN-ME-"

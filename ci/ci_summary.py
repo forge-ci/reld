@@ -15,11 +15,16 @@ from __future__ import annotations
 import json
 import sys
 import time
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from ci._env import EnvKey
-from ci._env import require as env_require
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey  # noqa: E402
+from ci._env import require as env_require  # noqa: E402
 
 GATE = "CI summary"
 BLOCKING = frozenset(

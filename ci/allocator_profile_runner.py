@@ -10,14 +10,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ci.allocator_benchmark import (
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci.allocator_benchmark import (  # noqa: E402
     BenchmarkFailure,
     _prepare_command,
     _run_native,
     clean_benchmark_environment,
     cleanup_ephemeral_outputs,
 )
-from ci.benchmark_runner import (
+from ci.benchmark_runner import (  # noqa: E402
     CONFIGURATIONS,
     DEFAULT_MANIFEST,
     BenchmarkError,

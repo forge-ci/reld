@@ -25,7 +25,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import urlopen
 
-from ci.benchmark_stats import (
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci.benchmark_stats import (  # noqa: E402
     BENCHMARK_TARGETS,
     parse_benchmark_log,
     read_metadata,
