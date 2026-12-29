@@ -51,11 +51,7 @@ jobs:
     name: Preflight
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.meta.outputs.version }}
-      tag: ${{ steps.meta.outputs.tag }}
-      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
-      dry_run: ${{ steps.meta.outputs.dry_run }}
-      sign: ${{ steps.meta.outputs.sign }}
+      plan: ${{ steps.meta.outputs.plan }} # ci-plan: .github/scripts/release_plan.py::ReleasePlan
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -65,59 +61,22 @@ jobs:
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          INPUT_TAG: ${{ inputs.tag }}
-          INPUT_DRY_RUN: ${{ inputs['dry-run'] }}
         run: |
           set -euo pipefail
-
-          VERSION="$(python3 -c "
-          import tomllib
-          from pathlib import Path
-          print(tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version'])
-          ")"
-
-          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
-            TAG="$REF_NAME"
-            CHECKOUT_REF="$TAG"
-            DRY_RUN="false"
-          else
-            TAG="${INPUT_TAG:-v$VERSION}"
-            DRY_RUN="${INPUT_DRY_RUN:-true}"
-            CHECKOUT_REF="$GITHUB_SHA"
-            # A PR validates its own pipeline, so it builds its own commit; a
-            # manual dispatch for an already-tagged version rebuilds that tag.
-            if [ "$EVENT_NAME" != "pull_request" ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-              CHECKOUT_REF="$TAG"
-            fi
-          fi
-
-          NORMALIZED="${TAG#v}"
-          if [ "$NORMALIZED" != "$VERSION" ]; then
-            echo "::error::Tag $TAG does not match [workspace.package].version ($VERSION) in Cargo.toml" >&2
-            exit 1
-          fi
-
+          PLAN_JSON="$(./.github/scripts/release_plan.py \
+            --cargo-toml Cargo.toml \
+            --event-name "${{ github.event_name }}" \
+            --ref-name "${{ github.ref_name }}" \
+            --ref-type "${{ github.ref_type }}" \
+            --sha "${{ github.sha }}" \
+            --input-tag "${{ inputs.tag }}" \
+            --input-dry-run "${{ inputs['dry-run'] }}" \
+            --github-output "$GITHUB_OUTPUT")"
+          TAG="$(jq -r '.tag' <<<"$PLAN_JSON")"
+          DRY_RUN="$(jq -r '.dry_run' <<<"$PLAN_JSON")"
           if [ "$DRY_RUN" != "true" ] && gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$TAG" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists — bump the version to publish again" >&2
             exit 1
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
-          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
-
-          # Authenticode signing needs an OIDC subject Azure Artifact Signing
-          # trusts (refs/heads/main, tags, environments). A pull_request run's
-          # subject is not one of those (and fork PRs get no secrets), so a PR
-          # validates the unsigned pipeline; every other run signs or fails.
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "sign=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "sign=true" >> "$GITHUB_OUTPUT"
           fi
 
   # Native ELF targets: build, smoke-test, and package on the same runner —
@@ -140,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.preflight.outputs.checkout_ref }}
+          ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}
           fetch-depth: 0
           submodules: recursive
 
@@ -171,8 +130,8 @@ jobs:
 
       - name: Smoke test packaged binary
         env:
-          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
-          VERSION: ${{ needs.preflight.outputs.version }}
+          DRY_RUN: ${{ fromJSON(needs.preflight.outputs.plan || '{}').dry_run }}
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
         run: |
           set -euxo pipefail
           chmod +x staging/reld staging/reld-link
@@ -195,7 +154,7 @@ jobs:
           extra=()
           if [ -d llvm-ld-coff ]; then extra=(--extra-dir llvm-ld-coff); fi
           python3 ci/package_release.py \
-            --version "${{ needs.preflight.outputs.version }}" \
+            --version "${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}" \
             --triple "${{ matrix.target }}" \
             --input-dir staging \
             --output-dir dist \
@@ -261,7 +220,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.preflight.outputs.checkout_ref }}
+          ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}
           fetch-depth: 0
           submodules: recursive
 
@@ -309,7 +268,7 @@ jobs:
       # packaging, so the archive, SHA256SUMS and manifest.json all describe
       # signed bytes. The script fails the step if any PE is left unsigned.
       - name: Azure login for Authenticode signing
-        if: needs.preflight.outputs.sign == 'true' && contains(matrix.target, 'windows')
+        if: ${{ fromJSON(needs.preflight.outputs.plan || '{}').sign && contains(matrix.target, 'windows') }}
         uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -317,7 +276,7 @@ jobs:
           allow-no-subscriptions: true
 
       - name: Authenticode-sign Windows binaries
-        if: needs.preflight.outputs.sign == 'true' && contains(matrix.target, 'windows')
+        if: ${{ fromJSON(needs.preflight.outputs.plan || '{}').sign && contains(matrix.target, 'windows') }}
         env:
           AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
@@ -328,7 +287,7 @@ jobs:
       - name: Package release archive
         run: |
           python3 ci/package_release.py \
-            --version "${{ needs.preflight.outputs.version }}" \
+            --version "${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}" \
             --triple "${{ matrix.target }}" \
             --binary-ext "${{ contains(matrix.target, 'windows') && '.exe' || '' }}" \
             --input-dir staging \
@@ -376,7 +335,7 @@ jobs:
       - name: Smoke the packaged reld.exe and require Valid Authenticode
         shell: pwsh
         run: |
-          $archive = Get-ChildItem dist -Filter "reld-v${{ needs.preflight.outputs.version }}-${{ matrix.target }}.zip"
+          $archive = Get-ChildItem dist -Filter "reld-v${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}-${{ matrix.target }}.zip"
           if (-not $archive) { throw "expected release archive not found in dist/" }
           Expand-Archive -Path $archive.FullName -DestinationPath extracted
           $exe = Get-ChildItem extracted -Recurse -Filter reld.exe | Select-Object -First 1
@@ -401,7 +360,7 @@ jobs:
           # possible; this is Windows' own chain/timestamp/hash verdict on every
           # PE inside the archive `publish` will ship (skipped on pull_request,
           # whose runs are not signed -- see preflight).
-          if ('${{ needs.preflight.outputs.sign }}' -eq 'true') {
+          if ('${{ fromJSON(needs.preflight.outputs.plan || '{}').sign }}' -eq 'true') {
             $pes = Get-ChildItem extracted -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' }
             if (-not $pes) { throw "no PE files found in the extracted archive" }
             $bad = @()
@@ -417,17 +376,11 @@ jobs:
   publish:
     name: Publish release
     needs: [preflight, build-native, build-cross, smoke-windows]
-    if: |
-      always()
-      && needs.preflight.result == 'success'
-      && needs.build-native.result == 'success'
-      && needs.build-cross.result == 'success'
-      && needs.smoke-windows.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.preflight.outputs.checkout_ref }}
+          ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -437,7 +390,7 @@ jobs:
 
       - name: Verify every expected archive is present
         env:
-          VERSION: ${{ needs.preflight.outputs.version }}
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
         run: |
           set -euo pipefail
           cd release-assets
@@ -479,7 +432,7 @@ jobs:
       # GitHub API request to enumerate releases or parse asset-name conventions.
       - name: Generate release artifact manifest
         env:
-          TAG: ${{ needs.preflight.outputs.tag }}
+          TAG: ${{ fromJSON(needs.preflight.outputs.plan || '{}').tag }}
         run: |
           set -euo pipefail
           python3 ci/release_manifest.py release \
@@ -490,11 +443,11 @@ jobs:
             --output release-assets/manifest.json
 
       - name: Publish GitHub Release
-        if: needs.preflight.outputs.dry_run != 'true'
+        if: ${{ !fromJSON(needs.preflight.outputs.plan || '{}').dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.preflight.outputs.tag }}
-          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ fromJSON(needs.preflight.outputs.plan || '{}').tag }}
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
         run: |
           set -euo pipefail
           NOTES="reld ${VERSION}

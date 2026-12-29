@@ -27,6 +27,26 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    name: Plan corpus publication
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/corpus_plan.py::CorpusPlan
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Compute corpus plan
+        id: plan
+        run: >-
+          ./.github/scripts/corpus_plan.py
+          --ref "${{ github.ref }}"
+          --default-branch "${{ github.event.repository.default_branch }}"
+          --github-output "$GITHUB_OUTPUT"
+
   pool:
     name: Check Dell dispatcher availability
     # Route on forge-quick (isolated from the Dell pool; unset FORGE_QUICK_LABELS falls back to hosted).
@@ -118,8 +138,8 @@ jobs:
 
   publish:
     name: Publish corpus to benchmark-stats
-    needs: corpus
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    needs: [plan, corpus]
+    if: ${{ fromJSON(needs.plan.outputs.plan || '{}').should_publish }}
     # This job publishes the corpus report.
     runs-on: ubuntu-24.04
     timeout-minutes: 10

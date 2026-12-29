@@ -34,6 +34,29 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Plan benchmark matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/benchmark_plan.py::BenchmarkPlan
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Compute benchmark plan
+        id: plan
+        run: >-
+          ./.github/scripts/benchmark_plan.py plan
+          --event-name "${{ github.event_name }}"
+          --ref "${{ github.ref }}"
+          --ref-name "${{ github.ref_name }}"
+          --default-branch "${{ github.event.repository.default_branch }}"
+          --platforms "${{ inputs.platforms }}"
+          --github-output "$GITHUB_OUTPUT"
+
   # Cross-compile the Windows and macOS release front doors on ubuntu via the
   # blessed soldr front door (reld#59 leg 2 / reld#168), mirroring cross-ship.yml's
   # cross-build job. No compiler toolchain is installed here — setup-soldr's
@@ -42,6 +65,7 @@ jobs:
   # it is the native-engine measurement.
   cross-build-benchmark-driver:
     name: Cross-build reld front door (linux -> ${{ matrix.name }})
+    needs: plan
     # This producer builds only the Windows and macOS benchmark artifacts.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -49,25 +73,13 @@ jobs:
     # than letting the matrix evaluate to `[]` keeps it off the "matrix must
     # define at least one vector" edge, which the default `platforms: linux`
     # path would otherwise hit on every dispatch.
-    if: >-
-      ${{ github.event_name == 'schedule'
-          || inputs.platforms == 'all' || inputs.platforms == 'windows' || inputs.platforms == 'macos'
-          || startsWith(github.ref_name, 'perf/all/')
-          || startsWith(github.ref_name, 'perf/windows/')
-          || startsWith(github.ref_name, 'perf/macos/') }}
+    if: ${{ fromJSON(needs.plan.outputs.plan || '{}').run_cross_build }}
     strategy:
       fail-fast: false
       matrix:
         # Never empty: the `if` above decides whether this job runs at all, and
-        # each branch below selects which targets it runs for.
-        include: >-
-          ${{ fromJSON(
-            (inputs.platforms == 'windows' || startsWith(github.ref_name, 'perf/windows/'))
-            && '[{"name":"windows-msvc","target":"x86_64-pc-windows-msvc","bin":"reld-link","artifact":"benchmark-driver-windows-msvc","executable":"reld-link.exe"}]'
-            || (inputs.platforms == 'macos' || startsWith(github.ref_name, 'perf/macos/'))
-            && '[{"name":"macos-arm64","target":"aarch64-apple-darwin","bin":"reld","artifact":"benchmark-driver-macos-arm64","executable":"ld64.reld"}]'
-            || '[{"name":"windows-msvc","target":"x86_64-pc-windows-msvc","bin":"reld-link","artifact":"benchmark-driver-windows-msvc","executable":"reld-link.exe"},{"name":"macos-arm64","target":"aarch64-apple-darwin","bin":"reld","artifact":"benchmark-driver-macos-arm64","executable":"ld64.reld"}]'
-          ) }}
+        # the typed planner selects which targets it runs for.
+        include: ${{ fromJSON(needs.plan.outputs.plan || '{}').cross_drivers }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,23 +126,14 @@ jobs:
 
   benchmark:
     name: Generate ${{ matrix.target }} benchmark
-    needs: cross-build-benchmark-driver
+    needs: [plan, cross-build-benchmark-driver]
     # cross-build-benchmark-driver's matrix is empty when only the Linux leg was
     # requested, which reports skipped rather than success; run regardless (reld#168).
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && fromJSON(needs.plan.outputs.plan || '{}').run_benchmark }}
     strategy:
       fail-fast: false
       matrix:
-        target: >-
-          ${{ fromJSON(
-            (github.event_name == 'schedule' || inputs.platforms == 'all' || startsWith(github.ref_name, 'perf/all/'))
-            && '["x86_64-linux","x86_64-pc-windows-msvc","aarch64-apple-darwin"]'
-            || (inputs.platforms == 'windows' || startsWith(github.ref_name, 'perf/windows/'))
-            && '["x86_64-pc-windows-msvc"]'
-            || (inputs.platforms == 'macos' || startsWith(github.ref_name, 'perf/macos/'))
-            && '["aarch64-apple-darwin"]'
-            || '["x86_64-linux"]'
-          ) }}
+        target: ${{ fromJSON(needs.plan.outputs.plan || '{}').benchmark_targets }}
     # Published timing and RSS comparisons use the hosted runner environment.
     runs-on: >-
       ${{ matrix.target == 'x86_64-linux' && 'ubuntu-24.04'
@@ -307,11 +310,34 @@ jobs:
             benchmark-output/output-modes.json
           if-no-files-found: error
 
+  aggregate-gate:
+    name: Gate benchmark aggregation
+    needs: [plan, benchmark]
+    # Run only after an all-platform benchmark; subset runs publish their raw log and job summary.
+    if: ${{ !cancelled() && fromJSON(needs.plan.outputs.plan || '{}').run_aggregate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.gate.outputs.plan }} # ci-plan: .github/scripts/benchmark_plan.py::AggregateGatePlan
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Compute aggregate gate
+        id: gate
+        run: >-
+          ./.github/scripts/benchmark_plan.py aggregate-gate
+          --run-aggregate "${{ fromJSON(needs.plan.outputs.plan || '{}').run_aggregate }}"
+          --benchmark-result "${{ needs.benchmark.result }}"
+          --github-output "$GITHUB_OUTPUT"
+
   aggregate:
     name: Render and publish per-target graphs
-    needs: benchmark
-    # Run only after an all-platform benchmark; subset runs publish their raw log and job summary.
-    if: ${{ github.event_name == 'schedule' || inputs.platforms == 'all' || startsWith(github.ref_name, 'perf/all/') }}
+    needs: [plan, aggregate-gate]
+    # Run only after an all-platform benchmark succeeds; subset runs publish their raw log and job summary.
+    if: ${{ !cancelled() && fromJSON(needs.aggregate-gate.outputs.plan || '{}').run_aggregate }}
     # This job publishes benchmark data.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -369,7 +395,7 @@ jobs:
 
       - name: Publish benchmark-stats branch
         id: publish
-        if: ${{ success() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        if: ${{ success() && fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -391,7 +417,7 @@ jobs:
         shell: bash
         env:
           PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
-          IS_DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          IS_DEFAULT_BRANCH: ${{ fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
         run: |
           set -euo pipefail
           if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
@@ -412,18 +438,14 @@ jobs:
             echo "| destination | ${destination} |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Deliberately follows the aggregate with always(): the check must report stale public charts
+  # Deliberately follows the aggregate with !cancelled(): the check must report stale public charts
   # even if a runner or aggregation failed, but waiting avoids racing a successful publish.
   # Feature-branch dispatches skip it, so the currently stale public branch cannot block review
   # validation before the default branch has had a chance to republish.
   freshness:
     name: Verify published benchmark freshness
-    needs: [benchmark, aggregate]
-    if: >-
-      ${{ always()
-          && (github.event_name == 'schedule'
-              || ((inputs.platforms == 'all' || startsWith(github.ref_name, 'perf/all/'))
-                  && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+    needs: [plan, benchmark, aggregate]
+    if: ${{ !cancelled() && fromJSON(needs.plan.outputs.plan || '{}').run_freshness }}
     # This job verifies the published benchmark data.
     runs-on: ubuntu-24.04
     timeout-minutes: 10

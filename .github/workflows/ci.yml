@@ -114,7 +114,7 @@ jobs:
   # design's dedicated-job shape) with push-only steps. Keep the --required-job names equal to this
   # workflow's job display names; a stale name only shows up as required-job-missing.
   reuse-decision:
-    needs: pool
+    needs: [pool, ci-mode]
     name: Verified reuse decision (shadow)
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
@@ -125,17 +125,17 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out ci-lint
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_reuse_decision }}
         continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 9b4a79f6e37f49f4ac8e4df126127e19fcaeb848
+          ref: 788865a5f41a6394bf3923ed4e38e2444c9b5be3
           path: .ci-lint
           persist-credentials: false
 
       - name: Verified reuse decision (GEN-021, shadow)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_reuse_decision }}
         continue-on-error: true
         working-directory: .ci-lint
         env:
@@ -163,9 +163,8 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      attested: ${{ steps.gate.outputs.attested }}
-      trusted: ${{ steps.gate.outputs.trusted }}
       skip_lint: ${{ steps.gate.outputs.skip_lint }}
+      plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/ci_plan.py::CiPlan
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -176,10 +175,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 9b4a79f6e37f49f4ac8e4df126127e19fcaeb848
+          ref: 788865a5f41a6394bf3923ed4e38e2444c9b5be3
           path: .ci-lint
           sparse-checkout: ci_lint
           persist-credentials: false
+      - name: Compute CI plan
+        id: plan
+        run: >-
+          ./.github/scripts/ci_plan.py
+          --event-name "${{ github.event_name }}"
+          --ref "${{ github.ref }}"
+          --github-output "$GITHUB_OUTPUT"
       - name: Verify local attestation
         id: gate
         env:
@@ -1129,7 +1135,7 @@ jobs:
   cache-janitor:
     name: Cache janitor
     needs: [pool, cancel-superseded, reuse-decision, ci-mode, lint, dylint-tests, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
-    if: always() && github.event_name != 'pull_request'
+    if: ${{ always() && !cancelled() && fromJSON(needs.ci-mode.outputs.plan || '{}').run_cache_janitor }}
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     concurrency:
@@ -1146,7 +1152,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 9b4a79f6e37f49f4ac8e4df126127e19fcaeb848
+          ref: 788865a5f41a6394bf3923ed4e38e2444c9b5be3
           path: .ci-lint
           persist-credentials: false
           sparse-checkout: ci_lint
