@@ -22,7 +22,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ci._env import EnvKey, child_env
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey, child_env  # noqa: E402
 
 SOURCE = "int mainCRTStartup(void) { return 42; }\n"
 # /Brepro: without it lld-link stamps the PE header with the link time, so two

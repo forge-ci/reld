@@ -6,12 +6,17 @@ import argparse
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-from ci._env import EnvKey
-from ci._env import get as env_get
-from ci.benchmark_runner import ISSUE_74_BASELINE_SHA, REPO_ROOT
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey  # noqa: E402
+from ci._env import get as env_get  # noqa: E402
+from ci.benchmark_runner import ISSUE_74_BASELINE_SHA, REPO_ROOT  # noqa: E402
 
 
 def _run(command: list[str], *, cwd: Path) -> None:

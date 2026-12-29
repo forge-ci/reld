@@ -28,9 +28,13 @@ import argparse
 import sys
 from pathlib import Path
 
-from ci._env import EnvKey
-from ci._env import get as env_get
-from ci.benchmark_stats import (
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey  # noqa: E402
+from ci._env import get as env_get  # noqa: E402
+from ci.benchmark_stats import (  # noqa: E402
     CANONICAL_SCENARIOS,
     EXPECTED_SERIES,
     MAX_STARTUP_FRACTION,

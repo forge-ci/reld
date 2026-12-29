@@ -18,11 +18,16 @@ import argparse
 import json
 import re
 import sys
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from ci._env import EnvKey
-from ci._env import require as env_require
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci._env import EnvKey  # noqa: E402
+from ci._env import require as env_require  # noqa: E402
 
 QUEUE_RE = re.compile(r"(?:^|/)gh-readonly-queue/[^/]+/pr-(\d+)-[0-9a-f]+$")
 LIVE = ("queued", "in_progress", "waiting", "pending", "requested")

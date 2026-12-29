@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -172,3 +174,38 @@ def test_env_access_ratchet_red_then_green_rust_and_python() -> None:
     # Reviewed adapters themselves are exempt.
     assert ratchet.count("crates/reld-core/src/env.rs", raw_rust) == 0
     assert ratchet.count("ci/_env.py", raw_py) == 0
+
+
+def test_ci_scripts_importing_ci_package_work_when_invoked_by_path() -> None:
+    """Every `ci/*.py` script importing `ci.*` must work via `python ci/<script>.py`."""
+    ci_dir = REPO_ROOT / "ci"
+    checked: list[str] = []
+    for script in sorted(ci_dir.glob("*.py")):
+        if script.name.startswith("_"):
+            continue
+        source = script.read_text(encoding="utf-8")
+        if not re.search(r"^(?:from|import)\s+ci\b", source, re.MULTILINE):
+            continue
+        checked.append(script.name)
+        probe = (
+            "import importlib.util, pathlib, sys; "
+            f"p = pathlib.Path({str(script)!r}); "
+            "sys.path[0] = str(p.parent); "
+            "spec = importlib.util.spec_from_file_location('probe_mod', p); "
+            "assert spec and spec.loader; "
+            "mod = importlib.util.module_from_spec(spec); "
+            "sys.modules['probe_mod'] = mod; "
+            "spec.loader.exec_module(mod)"
+        )
+        result = subprocess.run(
+            [sys.executable, "-E", "-c", probe],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, (
+            f"direct path import of ci/{script.name} failed (exit {result.returncode}):\n"
+            f"{result.stderr}"
+        )
+    assert checked, "expected at least one ci/*.py script importing ci.*"

@@ -210,6 +210,14 @@ jobs:
 
       - name: Setup Soldr
         uses: forge-ci/setup-soldr@v0
+        env:
+          # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
+          # setup-soldr's release 0.9.70, which Cargo.toml requires for
+          # [workspace.metadata.soldr.lint.python] basedpyright.with
+          # (forge-ci/soldr#5629).
+          SETUP_SOLDR_SOLDR_URL: ""
+          SETUP_SOLDR_SOLDR_SHA256: ""
+          SETUP_SOLDR_SOLDR_VERSION: ""
         with:
           toolchain: "1.98.1"
           linker: platform-default
@@ -251,6 +259,14 @@ jobs:
 
       - name: Set up Soldr with managed Dylint
         uses: forge-ci/setup-soldr@v0
+        env:
+          # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
+          # setup-soldr's release 0.9.70, which Cargo.toml requires for
+          # [workspace.metadata.soldr.lint.python] basedpyright.with
+          # (forge-ci/soldr#5629).
+          SETUP_SOLDR_SOLDR_URL: ""
+          SETUP_SOLDR_SOLDR_SHA256: ""
+          SETUP_SOLDR_SOLDR_VERSION: ""
         with:
           cache: true
           cargo-registry-cache: "false"
@@ -330,6 +346,14 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Setup Soldr
         uses: forge-ci/setup-soldr@v0
+        env:
+          # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
+          # setup-soldr's release 0.9.70, which Cargo.toml requires for
+          # [workspace.metadata.soldr.lint.python] basedpyright.with
+          # (forge-ci/soldr#5629).
+          SETUP_SOLDR_SOLDR_URL: ""
+          SETUP_SOLDR_SOLDR_SHA256: ""
+          SETUP_SOLDR_SOLDR_VERSION: ""
         with:
           toolchain: "1.98.1"
           linker: platform-default
@@ -788,6 +812,14 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Setup Soldr
         uses: forge-ci/setup-soldr@v0
+        env:
+          # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
+          # setup-soldr's release 0.9.70, which Cargo.toml requires for
+          # [workspace.metadata.soldr.lint.python] basedpyright.with
+          # (forge-ci/soldr#5629).
+          SETUP_SOLDR_SOLDR_URL: ""
+          SETUP_SOLDR_SOLDR_SHA256: ""
+          SETUP_SOLDR_SOLDR_VERSION: ""
         with:
           toolchain: "1.98.1"
           linker: platform-default
