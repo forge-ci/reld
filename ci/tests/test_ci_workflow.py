@@ -441,6 +441,18 @@ def test_lint_job_consolidates_soldr_lint_and_skips_the_registry_layer():
     assert "soldr lint --check --locked" in lint
     assert "needs.ci-mode.outputs.skip_lint != 'true'" in lint
     assert 'cargo-registry-cache: "false"' in lint
+    policy = (REPO_ROOT / "ci-attestations.yml").read_text()
+    assert "run: [bash, ci/static_gate.sh, lint]" in policy
+    assert "rust/all/lint: {lane: rust}" in policy
+    script = (REPO_ROOT / "ci/static_gate.sh").read_text()
+    attested = script.split("  lint)", 1)[1].split(";;", 1)[0]
+    assert 'bash "$0" dependencies' in attested
+    assert 'bash "$0" hygiene' in attested
+    for command in (
+        "soldr lint --check --only fmt",
+        "soldr lint --check --only dylint --locked --no-default-features",
+    ):
+        assert command in attested and command in lint
     for retired in ("hygiene", "dylint", "compile"):
         assert retired not in blocks, (
             f"legacy sharded lint job {retired!r} must stay collapsed into lint"

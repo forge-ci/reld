@@ -3,7 +3,13 @@ set -euo pipefail
 
 dylint_dir=dylints/ban_platform_cfg_outside_boundary
 
-case "${1:?expected dependencies, hygiene, py-static, dylint, compile, or cross-release}" in
+case "${1:?expected lint, dependencies, hygiene, py-static, dylint, compile, or cross-release}" in
+  lint)
+    bash "$0" dependencies
+    bash "$0" hygiene
+    (cd "$dylint_dir" && env -u RUSTUP_TOOLCHAIN soldr lint --check --only fmt)
+    env -u RUSTUP_TOOLCHAIN soldr lint --check --only dylint --locked --no-default-features
+    ;;
   dependencies)
     python3 ci/check_dependencies.py
     ;;
