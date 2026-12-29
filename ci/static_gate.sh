@@ -13,6 +13,7 @@ case "${1:?expected dependencies, hygiene, py-static, dylint, compile, or cross-
     ;;
   py-static)
     env -u RUSTUP_TOOLCHAIN soldr lint python --check
+    uvx --with pillow --with pytest --from https://github.com/forge-ci/pyrighter/releases/download/v0.3.0/pyrighter-0.3.0-py3-none-any.whl pyrighter --baselinemode lock # ci-lint: allow GEN-039 soldr 0.9.70 lint python does not run extra yet (forge-ci/soldr#5777)
     ;;
   dylint)
     (

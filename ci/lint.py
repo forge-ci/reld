@@ -2,7 +2,7 @@
 """Local unified lint entrypoint backed by `soldr lint` and `zccache fp`.
 
 Runs `soldr lint --check` (Rust fmt + clippy + dylint, Python ruff +
-basedpyright) with client-side two-layer fingerprint caching via
+pyrighter) with client-side two-layer fingerprint caching via
 `zccache fp --cache-file .cache/soldr-lint-fp.json`. Pass `--no-cache` to
 bypass the fingerprint cache.
 """
