@@ -20,12 +20,12 @@ case "${1:?expected dependencies, hygiene, py-static, dylint, compile, or cross-
       cd "$dylint_dir"
       # Setup Soldr exports the root workspace's stable toolchain in CI.
       unset RUSTUP_TOOLCHAIN
-      soldr cargo fmt --check
+      soldr lint --check --only fmt
       # Use the library's pinned nightly and let Soldr provision dylint-link.
       soldr cargo test --no-run
     )
-    soldr cargo dylint --path "$dylint_dir" --workspace -- --all-targets
-    soldr cargo dylint --path "$dylint_dir" --workspace -- --all-targets --no-default-features
+    env -u RUSTUP_TOOLCHAIN soldr lint --check --only dylint --locked
+    env -u RUSTUP_TOOLCHAIN soldr lint --check --only dylint --locked --no-default-features
     ;;
   compile)
     for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \

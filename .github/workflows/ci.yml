@@ -130,7 +130,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 9b4a79f6e37f49f4ac8e4df126127e19fcaeb848
+          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
           path: .ci-lint
           persist-credentials: false
 
@@ -176,7 +176,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 9b4a79f6e37f49f4ac8e4df126127e19fcaeb848
+          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
           path: .ci-lint
           sparse-checkout: ci_lint
           persist-credentials: false
@@ -243,8 +243,8 @@ jobs:
       - run: soldr cargo deny check licenses
       - name: Check Dylint crate formatting and --no-default-features boundary
         run: |
-          (cd "$DYLINT_DIR" && env -u RUSTUP_TOOLCHAIN soldr cargo fmt --check)
-          env -u RUSTUP_TOOLCHAIN soldr cargo dylint --path "$DYLINT_DIR" --workspace -- --all-targets --no-default-features
+          (cd "$DYLINT_DIR" && env -u RUSTUP_TOOLCHAIN soldr lint --check --only fmt)
+          env -u RUSTUP_TOOLCHAIN soldr lint --check --only dylint --locked --no-default-features
 
   dylint-tests:
     needs: [pool, ci-mode]
@@ -1146,7 +1146,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 9b4a79f6e37f49f4ac8e4df126127e19fcaeb848
+          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
           path: .ci-lint
           persist-credentials: false
           sparse-checkout: ci_lint
