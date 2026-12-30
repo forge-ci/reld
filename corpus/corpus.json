@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T17:55:23Z",
+  "generated_at": "2026-12-30T17:39:29Z",
   "reld": {
-    "commit": "4e038fe45aad157a3b0aba0d71d160a25a42a980",
-    "version": "Reld 0.2.4 4e038fe45aad157a3b0aba0d71d160a25a42a980-modified (compatible with GNU linkers)"
+    "commit": "2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3",
+    "version": "Reld 0.2.4 2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3-modified (compatible with GNU linkers)"
   },
   "runner": {
-    "name": "dell-jw22zc3-dyn-forge-ci-2-jit-eeb9dee9b5568cfa",
+    "name": "dell-48z23l3-dyn-forge-ci-7-jit-75dbc90b2dfd8198",
     "os": "Linux",
     "arch": "x86_64",
     "image": "ubuntu26 20261012.163.1",
@@ -36,7 +36,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 2.3
+      "seconds": 2.5
     },
     {
       "name": "zlib-static",
@@ -51,7 +51,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 1.3
+      "seconds": 1.7
     },
     {
       "name": "sqlite",
@@ -68,7 +68,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 19.2
+      "seconds": 33.8
     },
     {
       "name": "fmt",
@@ -85,7 +85,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 26.1
+      "seconds": 52.5
     },
     {
       "name": "mimalloc",
@@ -102,7 +102,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 8.1
+      "seconds": 14.0
     },
     {
       "name": "ripgrep",
@@ -118,7 +118,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 12.9
+      "seconds": 23.8
     }
   ]
 }
