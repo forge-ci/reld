@@ -3,7 +3,9 @@ version: 1
 lanes:
   rust:
     stage: lint
-    run: soldr
+    # The porcelain adapter stamps individual steps. This aggregate lane
+    # attests rust/all/lint only after every hosted lint check succeeds.
+    run: [bash, ci/static_gate.sh, lint]
   py-static:
     stage: lint
     run: [bash, ci/static_gate.sh, py-static]

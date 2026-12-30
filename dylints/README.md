@@ -37,29 +37,27 @@ need that feature state active, so CI lints both the default and `--no-default-f
 
 ### Running locally
 
-Install the lint's nightly (from `ban_platform_cfg_outside_boundary/rust-toolchain.toml`) and the
-Dylint tools:
+Install the lint's nightly (from `ban_platform_cfg_outside_boundary/rust-toolchain.toml`);
+`soldr lint` provisions `cargo-dylint` / `dylint-link` `6.6.0` automatically:
 
 ```sh
-rustup toolchain install nightly-2026-08-15 --profile minimal \
+rustup toolchain install nightly-2026-11-13 --profile minimal \
   --component rustc-dev --component llvm-tools-preview --component rust-src --component rustfmt
-cargo install cargo-dylint --version 6.2.0 --locked
-cargo install dylint-link --version 6.2.0 --locked
 ```
 
 Test the lint (unit tests and `ui/` fixtures):
 
 ```sh
 cd dylints/ban_platform_cfg_outside_boundary
-cargo fmt --check
-cargo test
+soldr lint --check --only fmt
+soldr rustup run nightly-2026-11-13 cargo test
 ```
 
-Lint the workspace from the repository root:
+Lint the workspace from the repository root through `soldr lint`:
 
 ```sh
-cargo dylint --path dylints/ban_platform_cfg_outside_boundary --workspace -- --all-targets
-cargo dylint --path dylints/ban_platform_cfg_outside_boundary --workspace -- --all-targets --no-default-features
+soldr lint --check --only dylint --locked
+soldr lint --check --only dylint --locked --no-default-features
 ```
 
 After an intentional diagnostic change, update the `ui/*.stderr` expectations to the new
