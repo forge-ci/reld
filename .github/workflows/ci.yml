@@ -368,7 +368,7 @@ jobs:
             --profile minimal \
             --target ${{ matrix.musl_target }} \
             --component rustc-codegen-cranelift-preview
-          soldr rustup toolchain list | grep -q "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}"
+          soldr rustup toolchain list | grep "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}" >/dev/null
           printf 'fn main() {}\n' > "${RUNNER_TEMP}/nightly-smoke.rs"
           rustup run "${NIGHTLY_TOOLCHAIN}" rustc \
             -Zcodegen-backend=cranelift \
@@ -696,7 +696,7 @@ jobs:
           nextest_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
           mkdir -p "${nextest_bin}"
           curl -fsSL --retry 3 "https://get.nexte.st/${NEXTEST_VERSION}/linux" | tar zxf - -C "${nextest_bin}"
-          soldr cargo nextest --version | grep -q "${NEXTEST_VERSION}"
+          soldr cargo nextest --version | grep "${NEXTEST_VERSION}" >/dev/null
 
       - name: Build phase-1 nextest archive via soldr
         shell: bash
@@ -931,7 +931,7 @@ jobs:
           esac
           mkdir -p "${nextest_bin}"
           curl -fsSL --retry 3 "${nextest_url}" | tar zxf - -C "${nextest_bin}"
-          soldr cargo nextest --version | grep -q "${NEXTEST_VERSION}"
+          soldr cargo nextest --version | grep "${NEXTEST_VERSION}" >/dev/null
 
       - name: Windows MSVC native tests
         if: matrix.kind == 'windows-msvc'

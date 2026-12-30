@@ -610,3 +610,17 @@ def test_release_signs_windows_pes_before_packaging_and_smoke_requires_valid():
         'if [ "$EVENT_NAME" = "pull_request" ]; then\n            echo "sign=false"'
         in jobs["preflight"]
     )
+
+
+def test_soldr_checks_drain_stdout_under_pipefail():
+    # grep -q can close a live Soldr pipe on its first match. On Linux arm64
+    # the rustup passthrough then failed with EPIPE despite a matching version.
+    checks = [
+        line.strip()
+        for line in WORKFLOW.read_text(encoding="utf-8").splitlines()
+        if line.lstrip().startswith("soldr ") and "| grep " in line
+    ]
+    assert any(line.startswith("soldr rustup toolchain list ") for line in checks)
+    for line in checks:
+        assert "grep -q" not in line and "--quiet" not in line, line
+        assert line.endswith(">/dev/null"), line
