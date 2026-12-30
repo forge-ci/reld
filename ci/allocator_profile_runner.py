@@ -101,7 +101,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             print(f"allocator profiles: capturing {configuration.label}", flush=True)
             captured = capture_final_link(
                 configuration,
-                cargo="cargo",
+                cargo="soldr cargo",
                 manifest=args.manifest.resolve(),
                 target_dir=target_dir,
                 environment=environment,

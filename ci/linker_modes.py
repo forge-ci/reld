@@ -11,7 +11,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -26,6 +25,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from ci._env import EnvKey, child_env, snapshot  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
+from ci.rust import cargo_argv  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -204,13 +204,6 @@ def run_checked(
     return result
 
 
-def cargo_argv(value: str) -> list[str]:
-    argv = shlex.split(value, posix=os.name != "nt")
-    if not argv:
-        raise PipelineError("cargo command must not be empty")
-    return argv
-
-
 def executable_from_cargo_output(output: str, binary_name: str) -> Path | None:
     for line in output.splitlines():
         try:
@@ -246,7 +239,7 @@ def build_linker(
             "--message-format=json-render-diagnostics",
         ],
         cwd=repo_root,
-        env=child_env(env),
+        env={**child_env(env), "SOLDR_TIMESTAMP_LINES": "0"},
     )
     linker = executable_from_cargo_output(built.stdout, binary_name)
     if linker is None:
@@ -414,7 +407,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--mode", action="append", choices=MODE_NAMES, default=[])
     parser.add_argument("--compiler", default=env_get(EnvKey.CLANG, "clang"))
     parser.add_argument(
-        "--cargo-command", default=env_get(EnvKey.CARGO_COMMAND, "cargo")
+        "--cargo-command", default=env_get(EnvKey.CARGO_COMMAND, "soldr cargo")
     )
     parser.add_argument(
         "--reld", type=Path, help="use a prebuilt linker and skip cargo build"
@@ -431,7 +424,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else build_linker(
             host,
             repo_root=REPO_ROOT,
-            cargo=cargo_argv(args.cargo_command),
+            cargo=cargo_argv(args.cargo_command, PipelineError),
             env=env,
         )
     )

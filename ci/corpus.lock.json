@@ -204,8 +204,11 @@
       "ldflags": [],
       "build": [
         [
+          "soldr",
           "cargo",
-          "build",
+          "rustc",
+          "--bin",
+          "rg",
           "--release",
           "--locked"
         ]

@@ -624,3 +624,42 @@ def test_soldr_checks_drain_stdout_under_pipefail():
     for line in checks:
         assert "grep -q" not in line and "--quiet" not in line, line
         assert line.endswith(">/dev/null"), line
+
+
+def test_rust_entrypoints_leave_compile_and_test_parallelism_automatic():
+    paths = [
+        *WORKFLOW.parent.glob("*.yml"),
+        *REPO_ROOT.glob("docker/*.Dockerfile"),
+        *REPO_ROOT.glob("ci/*.sh"),
+        *(
+            REPO_ROOT / name
+            for name in ("push", "bosn.toml", "ci.toml", ".config/nextest.toml")
+        ),
+    ]
+    override = re.compile(
+        r"\b(?:SOLDR_JOBS|CARGO_BUILD_JOBS|ZCCACHE_MAX_PARALLEL_COMPILES|"
+        r"SOLDR_LINT_PARALLELISM|SOLDR_ADAPTIVE_ADMISSION|SOLDR_PARALLEL_FRONTEND|"
+        r"SOLDR_CACHE_ENABLED|ZCCACHE_DISABLE|RUST_TEST_THREADS)\s*[:=]"
+        r"|(?:--test-threads|test-threads\s*=|-Z\s*threads=)"
+        r"|\bsoldr\b.*(?:--jobs\b|\s-j\s*\d|--no-cache\b)"
+        r"|\bNEXTEST_TEST_THREADS\s*[:=]\s*['\"]?\d"
+    )
+    for path in paths:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            assert not override.search(line.split("#", 1)[0]), f"{path}:{number} {line}"
+
+
+def test_operational_rust_builds_use_soldr():
+    bare = re.compile(
+        r"(?:^|\brun:\s+|\bRUN\s+|\bcmd = \"|--run \")"
+        r"(?:cargo|rustc|rustfmt|clippy-driver)\s"
+    )
+    for path in [
+        *WORKFLOW.parent.glob("*.yml"),
+        *REPO_ROOT.glob("docker/*.Dockerfile"),
+        REPO_ROOT / "bosn.toml",
+    ]:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            assert not bare.search(line.strip()), f"{path}:{number} {line}"
+            if line.strip().startswith("CARGO_COMMAND:"):
+                assert line.strip() == "CARGO_COMMAND: soldr cargo", path

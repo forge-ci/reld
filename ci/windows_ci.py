@@ -19,6 +19,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from ci._env import EnvKey, child_env  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
+from ci.rust import cargo_argv, fresh_link_args  # noqa: E402
 
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 
@@ -40,12 +41,8 @@ class WindowsCiError(RuntimeError):
 
 
 def _cargo(*args: str) -> list[str]:
-    command = env_get(EnvKey.CARGO_COMMAND, "cargo")
-    if command == "soldr cargo":
-        return ["soldr", "cargo", *args]
-    if not command or any(character.isspace() for character in command):
-        raise WindowsCiError("CARGO_COMMAND must be soldr cargo or name one executable")
-    return [command, *args]
+    command = env_get(EnvKey.CARGO_COMMAND, "soldr cargo")
+    return [*cargo_argv(command, WindowsCiError), *args]
 
 
 def _run(
@@ -255,14 +252,20 @@ def sqlite_bridge() -> None:
     reld = _require_file(
         workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe"
     )
-    env = child_env(
-        values={EnvKey.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: str(reld)}
+    project = workspace / "ci" / "e2e" / "sqlite-bridge"
+    _run(
+        _cargo(
+            "rustc",
+            "--locked",
+            "--bin",
+            "app",
+            "--",
+            f"-Clinker={reld}",
+            *fresh_link_args(),
+        ),
+        cwd=project,
     )
-    output = _run(
-        _cargo("run", "--quiet", "--bin", "app"),
-        cwd=workspace / "ci" / "e2e" / "sqlite-bridge",
-        env=env,
-    )
+    output = _run([str(project / "target/debug/app.exe")], cwd=project)
     if "OK" not in output:
         raise WindowsCiError("sqlite-bridge e2e output did not contain OK marker")
     if "linked SQLite" not in output:
@@ -276,10 +279,19 @@ def self_host() -> None:
     reld_link = _require_file(
         workspace / "target" / "debug" / "reld-link.exe", "reld-link.exe"
     )
-    env = child_env(
-        values={EnvKey.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: str(reld_link)}
+    _run(
+        _cargo(
+            "rustc",
+            "--locked",
+            "-p",
+            "reld",
+            "--bin",
+            "reld",
+            "--",
+            f"-Clinker={reld_link}",
+            *fresh_link_args(),
+        )
     )
-    _run(_cargo("build", "-p", "reld", "--bin", "reld"), env=env)
     reld = _require_file(workspace / "target" / "debug" / "reld.exe", "reld.exe")
     output = _run([str(reld), "--version"])
     # On COFF, the generic executable is a linker-driver front door: --version

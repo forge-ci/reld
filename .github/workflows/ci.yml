@@ -33,6 +33,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_COMMAND: soldr cargo
+  NEXTEST_TEST_THREADS: num-cpus
   RUST_VERSION: 1.98.1
   NIGHTLY_TOOLCHAIN: nightly-2026-08-01
   CLANG_VERSION: 22.1.8
@@ -364,13 +365,13 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          rustup toolchain install "${NIGHTLY_TOOLCHAIN}" \
+          soldr rustup toolchain install "${NIGHTLY_TOOLCHAIN}" \
             --profile minimal \
             --target ${{ matrix.musl_target }} \
             --component rustc-codegen-cranelift-preview
           soldr rustup toolchain list | grep "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}" >/dev/null
           printf 'fn main() {}\n' > "${RUNNER_TEMP}/nightly-smoke.rs"
-          rustup run "${NIGHTLY_TOOLCHAIN}" rustc \
+          soldr rustup run "${NIGHTLY_TOOLCHAIN}" rustc \
             -Zcodegen-backend=cranelift \
             --target ${{ matrix.musl_target }} \
             "${RUNNER_TEMP}/nightly-smoke.rs" \
@@ -993,10 +994,9 @@ jobs:
           # ld64.lld, per the BR-3 bridge), select the direct/non-cc "ld64.lld" flavor. That
           # string is a valid rustc 1.97.1 -C linker-flavor value (verified against the compiler's
           # own accepted list) and emits Mach-O/ld64 args (-syslibroot/-lSystem/-arch/-platform_version).
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$reld"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clinker-flavor=ld64.lld"
           cd ci/e2e/sqlite-bridge
-          $CARGO_COMMAND build --bin app
+          $CARGO_COMMAND rustc --locked --bin app -- \
+            -Clinker="$reld" -Clinker-flavor=ld64.lld --cfg "reld_probe_$(uuidgen | tr -d -)"
           output=$(./target/debug/app)
           echo "$output"
           echo "$output" | grep -q "OK"
@@ -1009,13 +1009,12 @@ jobs:
           set -euo pipefail
           reld="$GITHUB_WORKSPACE/target/debug/reld"
           test -x "$reld"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$reld"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clinker-flavor=ld64.lld"
           # A successful relink (reld -> ld64.lld) IS the self-host proof. Do not run the
           # self-linked reld to check it: on a macOS host reld is invoked as a linker and bridges
           # every invocation (incl. `--version`) to ld64.lld, so it can't print its own version.
           # Instead confirm the relinked binary is a well-formed Mach-O executable.
-          $CARGO_COMMAND build -p reld --bin reld
+          $CARGO_COMMAND rustc --locked -p reld --bin reld -- \
+            -Clinker="$reld" -Clinker-flavor=ld64.lld --cfg "reld_probe_$(uuidgen | tr -d -)"
           test -x "$reld"
           file "$reld"
           file "$reld" | grep -q 'Mach-O'

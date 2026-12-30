@@ -16,11 +16,11 @@ printf '.global _start\n.text\n_start:\n  mov $60, %%rax\n  xor %%rdi, %%rdi\n  
   >/tmp/reld-allocator-equivalence/main.s
 clang -c /tmp/reld-allocator-equivalence/main.s -o /tmp/reld-allocator-equivalence/main.o
 
-cargo build --locked -p reld --bin reld
+soldr cargo build --locked -p reld --bin reld
 cp /bosn/target/debug/reld /tmp/reld-allocator-equivalence/reld-default
-cargo build --locked -p reld --bin reld --features mimalloc-pprof-profile
+soldr cargo build --locked -p reld --bin reld --features mimalloc-pprof-profile
 cp /bosn/target/debug/reld /tmp/reld-allocator-equivalence/reld-pprof
-cargo build --locked -p reld --bin reld --features mimalloc-pprof-dhat
+soldr cargo build --locked -p reld --bin reld --features mimalloc-pprof-dhat
 cp /bosn/target/debug/reld /tmp/reld-allocator-equivalence/reld-dhat
 cp "${baseline}" /tmp/reld-allocator-equivalence/reld-system
 

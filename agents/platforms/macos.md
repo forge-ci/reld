@@ -44,6 +44,13 @@ job ([`../../dylints/README.md`](../../dylints/README.md)) rejects them elsewher
 
 ## Consumer acceptance
 
+Keep the locked release build eligible for Soldr cache reuse. The Rust consumer uses the
+checksum-pinned xsv source and `ci/e2e/xsv.lock` because the published crate omits its lockfile.
+Pass the linker and a fresh probe identifier after `soldr cargo rustc --bin xsv --` so only
+the final binary needs a new invocation. Run the hashed executable from the successful JSONL
+record. To check reuse, repeat with an empty work directory and the same Soldr store. Check
+named dependency hits and a new matching link record on each warm run.
+
 The three-platform consumer job builds the host-named `reld` Mach-O driver through `setup-soldr`,
 then links the pinned Rust and C/C++ consumers through that release executable. Set
 `RELD_INVOCATION_LOG` for every build

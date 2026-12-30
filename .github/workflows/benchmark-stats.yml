@@ -154,6 +154,12 @@ jobs:
           toolset: "14.44"
 
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
 
       - name: Free Linux runner disk for retained linker inputs
         if: runner.os == 'Linux'
@@ -174,7 +180,7 @@ jobs:
           sudo apt-get install -y clang lld mold python3-pil
           # Pinned: wild-linker 0.11.0 (2026-10-24) requires rustc >= 1.99 and broke this
           # step against the pinned 1.98.1 toolchain. Matches the wild pin in ci/linker_setup.py.
-          cargo install --locked wild-linker --version 0.9.0
+          soldr cargo install --locked wild-linker --version 0.9.0
           ln -sf "$(command -v wild)" "$HOME/.cargo/bin/ld.wild"
           for l in ld.lld ld.mold ld.wild; do
             command -v "$l" >/dev/null || { echo "::error::$l missing"; exit 1; }
@@ -205,7 +211,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          CARGO_COMMAND: cargo
+          CARGO_COMMAND: soldr cargo
         run: |
           set -euo pipefail
           $CARGO_COMMAND build --release -p reld
@@ -215,7 +221,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          CARGO_COMMAND: cargo
+          CARGO_COMMAND: soldr cargo
         run: >-
           uv run --no-sync python -m ci.benchmark_baseline
           --output target/issue74-baseline/reld
@@ -260,7 +266,7 @@ jobs:
                 || matrix.target == 'x86_64-pc-windows-msvc' && 'target/release/reld-link.exe'
                 || 'target/release/ld64.reld' }}
           BASELINE_RELD: ${{ matrix.target == 'x86_64-linux' && 'target/issue74-baseline/reld' || '' }}
-          CARGO_COMMAND: cargo
+          CARGO_COMMAND: soldr cargo
         # Python owns child-process resolution so Git Bash cannot shadow MSVC link.exe. Cargo
         # compiles the one artifact-auditor Rust project once per LTO configuration; every timed
         # iteration replays only rustc's captured target-native final linker invocation.

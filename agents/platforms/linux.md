@@ -223,12 +223,26 @@ that log retains vectors even when no final `timing.json` can be written.
 
 ## Consumer acceptance
 
+Keep the locked release build eligible for Soldr cache reuse. The Rust consumer uses the
+checksum-pinned xsv source and `ci/e2e/xsv.lock` because the published crate omits its lockfile.
+Pass the linker and a fresh probe identifier after `soldr cargo rustc --bin xsv --` so only
+the final binary needs a new invocation. Run the hashed executable from the successful JSONL
+record. To check reuse, repeat with an empty work directory and the same Soldr store. Check
+named dependency hits and a new matching link record on each warm run.
+
 The three-platform consumer job builds the host-named `reld` ELF driver through `setup-soldr`, then
 links the pinned Rust and C/C++ consumers through that release executable. Set
 `RELD_INVOCATION_LOG` for every build
 and require a successful JSONL record naming each expected final artifact and the native ELF route.
 This invocation record is mandatory even when verbose compiler output appears to name reld. Then
 run `xsv count`, the full pinned PCRE2 CTest suite, and the C++ name-mangling CTest natively.
+
+The Linux self-host job starts with an empty compile store as required by `ci.toml`. Each
+generation has its own target directory and can reuse dependencies built during that job.
+The direct Rust acceptance fixtures retain `soldr --no-cache rustc` because their output is
+a saved linker replay directory with linking suppressed, or a live compiler-plugin probe.
+Compiler caching cannot stand in for either side effect. Benchmark timing still measures
+direct linker replays after capture, outside compilation and cache restoration.
 
 ## Where Linux policy lives
 

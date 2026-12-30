@@ -64,6 +64,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-src
@@ -81,7 +87,7 @@ jobs:
           RUSTDOCFLAGS: "-Zsanitizer=address"
           ASAN_OPTIONS: "detect_leaks=1:detect_stack_use_after_return=1:abort_on_error=1"
         run: |
-          cargo +nightly test \
+          soldr cargo +nightly test \
             -Zbuild-std \
             -p reld-testkit \
             --target x86_64-unknown-linux-gnu
@@ -93,6 +99,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-src
@@ -102,7 +114,7 @@ jobs:
           RUSTFLAGS: "-Zsanitizer=leak -Cdebuginfo=1"
           LSAN_OPTIONS: "verbosity=1:log_threads=1:exitcode=23"
         run: |
-          cargo +nightly test \
+          soldr cargo +nightly test \
             -Zbuild-std \
             -p reld-testkit \
             --target x86_64-unknown-linux-gnu
@@ -114,6 +126,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: miri
@@ -124,4 +142,4 @@ jobs:
           # symbol tables, arenas, section graphs — which is exactly where it is
           # strongest and where ASAN is weakest.
           MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-disable-isolation"
-        run: cargo +nightly miri test -p reld-testkit --lib
+        run: soldr cargo +nightly miri test -p reld-testkit --lib

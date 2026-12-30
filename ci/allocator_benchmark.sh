@@ -54,7 +54,7 @@ done
 
 common_env=(
   env -i
-  "PATH=${RELD_PINNED_CARGO_BIN:-/usr/local/cargo/bin}:/usr/bin:/bin"
+  "PATH=${RELD_PINNED_CARGO_BIN:-/usr/local/cargo/bin}:/tmp/reld-soldr/bin:/usr/bin:/bin"
   "HOME=/tmp/reld-allocator-home"
   "CARGO_HOME=${state}/cargo-home"
   "RUSTUP_HOME=${RELD_PINNED_RUSTUP_HOME:-/usr/local/rustup}"
@@ -68,9 +68,9 @@ mkdir -p "${state}/cargo-home"
 test "$(command -v cargo)" = "${RELD_PINNED_CARGO_BIN:-/usr/local/cargo/bin}/cargo"
 test -x "${RELD_PINNED_RUSTUP_HOME:-/usr/local/rustup}/toolchains/1.98.1-x86_64-unknown-linux-gnu/bin/rustc"
 
-"${common_env[@]}" CARGO_TARGET_DIR="${state}/baseline-target" cargo build --locked --release --no-default-features --features fork,plugins,zstd --manifest-path "${baseline_source}/Cargo.toml" -p reld --bin reld
-"${common_env[@]}" CARGO_TARGET_DIR="${state}/candidate-target" cargo build --locked --release --no-default-features --features fork,plugins,zstd --manifest-path "${candidate_source}/Cargo.toml" -p reld --bin reld
-"${common_env[@]}" cargo tree --locked --manifest-path "${candidate_source}/Cargo.toml" -p reld -e features >"${state}/candidate-feature-tree.txt"
+"${common_env[@]}" CARGO_TARGET_DIR="${state}/baseline-target" soldr cargo build --locked --release --no-default-features --features fork,plugins,zstd --manifest-path "${baseline_source}/Cargo.toml" -p reld --bin reld
+"${common_env[@]}" CARGO_TARGET_DIR="${state}/candidate-target" soldr cargo build --locked --release --no-default-features --features fork,plugins,zstd --manifest-path "${candidate_source}/Cargo.toml" -p reld --bin reld
+"${common_env[@]}" soldr cargo tree --locked --manifest-path "${candidate_source}/Cargo.toml" -p reld -e features >"${state}/candidate-feature-tree.txt"
 if grep -Eq 'mimalloc-pprof feature "pprof"|mimalloc-pprof/(pprof|dhat)' "${state}/candidate-feature-tree.txt"; then
   echo "profiling feature present in authoritative candidate" >&2
   exit 2

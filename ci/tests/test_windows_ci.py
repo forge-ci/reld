@@ -51,10 +51,10 @@ def test_self_host_accepts_the_coff_bridge_version_marker(
 
     windows_ci.self_host()
 
-    assert commands == [
-        ["build", "-p", "reld", "--bin", "reld"],
-        [str(tmp_path / "target" / "debug" / "reld.exe"), "--version"],
-    ]
+    build, smoke = commands
+    assert build[:7] == ["rustc", "--locked", "-p", "reld", "--bin", "reld", "--"]
+    assert build[7] == f"-Clinker={tmp_path / 'target/debug/reld-link.exe'}"
+    assert smoke == [str(tmp_path / "target/debug/reld.exe"), "--version"]
 
 
 def test_native_tests_replays_the_cross_built_archive_without_compiling(

@@ -77,6 +77,13 @@ jobs:
         run: uv sync --extra dev
 
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+      # ci.toml requires a cold bootstrap. Share only this job's own entries.
+      - name: Install verified Soldr wheel
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reld-soldr"
+          "$RUNNER_TEMP/reld-soldr/bin/pip" install --require-hashes -r ci/soldr-linux.txt
+          echo "$RUNNER_TEMP/reld-soldr/bin" >> "$GITHUB_PATH"
+          echo "SOLDR_CACHE_DIR=$(mktemp -d "$RUNNER_TEMP/soldr.XXXXXXXX")" >> "$GITHUB_ENV"
 
       - name: Free runner disk
         if: runner.environment == 'github-hosted'

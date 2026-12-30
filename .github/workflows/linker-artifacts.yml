@@ -97,7 +97,8 @@ jobs:
         uses: forge-ci/setup-soldr@v0
         with:
           cross-targets: ${{ matrix.target }}
-          cache: false
+          cache: true
+          cache-preset: full
           prebuild-deps: none
           linker: fast
 
@@ -159,7 +160,7 @@ jobs:
           set -euo pipefail
           soldr cargo build --locked --release --target "${{ matrix.target }}" --package reld --bin "${{ matrix.binary }}"
           mkdir -p package
-          built="target/${{ matrix.target }}/release/${{ matrix.executable }}"
+          built="${CARGO_TARGET_DIR:-target}/${{ matrix.target }}/release/${{ matrix.executable }}"
           test -f "$built"
           cp "$built" "package/${{ matrix.executable }}"
 

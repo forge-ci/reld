@@ -493,9 +493,13 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         },
         "configurations": {},
     }
-    for tool in ("rustc", "cargo", "clang"):
+    for tool, command in (
+        ("rustc", ["soldr", "rustc"]),
+        ("cargo", ["soldr", "cargo"]),
+        ("clang", ["clang"]),
+    ):
         completed = subprocess.run(
-            [tool, "--version"],
+            [*command, "--version"],
             env=environment,
             capture_output=True,
             text=True,
@@ -517,7 +521,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             )
             captured = capture_final_link(
                 configuration,
-                cargo="cargo",
+                cargo="soldr cargo",
                 manifest=args.manifest.resolve(),
                 target_dir=target_dir,
                 environment=environment,

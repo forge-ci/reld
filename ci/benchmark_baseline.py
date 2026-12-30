@@ -17,6 +17,7 @@ if str(_REPO_ROOT) not in sys.path:
 from ci._env import EnvKey  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 from ci.benchmark_runner import ISSUE_74_BASELINE_SHA, REPO_ROOT  # noqa: E402
+from ci.rust import cargo_argv  # noqa: E402
 
 
 def _run(command: list[str], *, cwd: Path) -> None:
@@ -48,7 +49,7 @@ def build_baseline(
         registered = True
         _run(
             [
-                cargo,
+                *cargo_argv(cargo),
                 "build",
                 "--locked",
                 "--release",
@@ -78,7 +79,7 @@ def build_baseline(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--cargo", default=env_get(EnvKey.CARGO_COMMAND, "cargo"))
+    parser.add_argument("--cargo", default=env_get(EnvKey.CARGO_COMMAND, "soldr cargo"))
     parser.add_argument("--baseline-sha", default=ISSUE_74_BASELINE_SHA)
     args = parser.parse_args(argv)
     build_baseline(args.output, cargo=args.cargo, baseline_sha=args.baseline_sha)

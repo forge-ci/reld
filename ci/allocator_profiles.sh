@@ -26,7 +26,7 @@ tar -xf "${source_archive}" -C "${source_dir}"
 
 common_env=(
   env -i
-  "PATH=${RELD_PINNED_CARGO_BIN:-/usr/local/cargo/bin}:/usr/bin:/bin"
+  "PATH=${RELD_PINNED_CARGO_BIN:-/usr/local/cargo/bin}:/tmp/reld-soldr/bin:/usr/bin:/bin"
   "HOME=/tmp/reld-allocator-profile-home"
   "CARGO_HOME=${state}/cargo-home"
   "RUSTUP_HOME=${RELD_PINNED_RUSTUP_HOME:-/usr/local/rustup}"
@@ -47,7 +47,7 @@ for mode in default pprof dhat; do
   elif [[ "${mode}" == dhat ]]; then
     features="${features},mimalloc-pprof-dhat"
   fi
-  "${common_env[@]}" CARGO_TARGET_DIR="${build_dir}" cargo build --locked --release --no-default-features --features "${features}" --manifest-path "${source_dir}/Cargo.toml" -p reld --bin reld
+  "${common_env[@]}" CARGO_TARGET_DIR="${build_dir}" soldr cargo build --locked --release --no-default-features --features "${features}" --manifest-path "${source_dir}/Cargo.toml" -p reld --bin reld
   install -m 755 "${build_dir}/release/reld" "${binary_dir}/reld-${mode}"
 done
 

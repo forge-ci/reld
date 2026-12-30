@@ -654,14 +654,12 @@ def test_attempt_env_drives_reld_only_through_ld_path_for_both_c_and_rust(
         rust_project, None, cc="clang", cxx="clang++", base_env=base_env, root=tmp_path
     )
 
-    assert (
-        rust_with_reld["RUSTFLAGS"] == "-C linker=clang -C link-arg=--ld-path=/abs/reld"
-    )
-    assert rust_control["RUSTFLAGS"] == "-C linker=clang"
-    # rustc's own -C linker must always be the cc driver, never reld directly (reld is a pure
-    # linker, only ever invoked via clang's --ld-path).
-    assert "linker=/abs/reld" not in rust_with_reld["RUSTFLAGS"]
-    assert "linker=reld" not in rust_with_reld["RUSTFLAGS"]
+    assert "RUSTFLAGS" not in rust_with_reld
+    assert "RUSTFLAGS" not in rust_control
+    final = corpus.rust_link_args("clang", Path("/abs/reld"))
+    assert final[:2] == ("--", "-Clinker=clang")
+    assert "-Clink-arg=--ld-path=/abs/reld" in final
+    assert not any("--ld-path" in arg for arg in corpus.rust_link_args("clang", None))
 
 
 # ---------------------------------------------------------------------------

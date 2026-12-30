@@ -159,10 +159,16 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Install verified Soldr wheel
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reld-soldr"
+          "$RUNNER_TEMP/reld-soldr"/bin/pip install --require-hashes -r ci/soldr-linux.txt
+          echo "$RUNNER_TEMP/reld-soldr/bin" >> "$GITHUB_PATH"
+
       - name: Build release binaries
         run: |
           set -euxo pipefail
-          cargo build --locked --release --target "${{ matrix.target }}" \
+          soldr cargo build --locked --release --target "${{ matrix.target }}" \
             --package reld --bin reld --bin reld-link
           mkdir -p staging
           cp "target/${{ matrix.target }}/release/reld" staging/
