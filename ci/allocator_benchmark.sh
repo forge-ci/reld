@@ -59,6 +59,7 @@ common_env=(
   "CARGO_HOME=${state}/cargo-home"
   "RUSTUP_HOME=${RELD_PINNED_RUSTUP_HOME:-/usr/local/rustup}"
   "RUSTUP_TOOLCHAIN=1.98.1"
+  "SOLDR_LINKER=default"
   "CC=/usr/bin/clang"
   "CXX=/usr/bin/clang++"
   "SOURCE_DATE_EPOCH=0"

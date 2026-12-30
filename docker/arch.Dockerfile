@@ -9,8 +9,7 @@
 # `--cap-add=SYS_PTRACE --security-opt seccomp=unconfined`
 # See https://github.com/rr-debugger/rr/wiki/Docker
 
-# Use the static musl binary across the development images, including Nix.
-FROM python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc AS soldr-tool
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS soldr-tool
 COPY ci/soldr-linux.txt /tmp/soldr-linux.txt
 RUN pip install --require-hashes -r /tmp/soldr-linux.txt && soldr --version
 

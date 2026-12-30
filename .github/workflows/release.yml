@@ -159,6 +159,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
         with:
           targets: ${{ matrix.target }}
+          components: rustfmt, clippy
 
       - name: Install verified Soldr wheel
         run: |
@@ -167,6 +168,8 @@ jobs:
           echo "$RUNNER_TEMP/reld-soldr/bin" >> "$GITHUB_PATH"
 
       - name: Build release binaries
+        env:
+          SOLDR_LINKER: default
         run: |
           set -euxo pipefail
           soldr cargo build --locked --release --target "${{ matrix.target }}" \

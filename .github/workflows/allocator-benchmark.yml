@@ -50,6 +50,9 @@ jobs:
         run: |
           python3 -m venv /tmp/reld-soldr
           /tmp/reld-soldr/bin/pip install --require-hashes -r ci/soldr-linux.txt
+          # The pinned image starts with the minimal profile. Complete the
+          # toolchain before Soldr sets up its managed compile environment.
+          /tmp/reld-soldr/bin/soldr rustup component add --toolchain 1.98.1 rustfmt clippy
           echo /tmp/reld-soldr/bin >> "$GITHUB_PATH"
 
       - name: Generate and verify exact candidate archive

@@ -57,6 +57,7 @@ jobs:
       EVIDENCE_DIR: clang-replay-evidence
       REPLAY_WORKDIR: target/clang-link-replay
       RUSTUP_TOOLCHAIN: 1.98.1
+      SOLDR_LINKER: default
       CARGO_INCREMENTAL: "0"
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
     steps:
@@ -83,6 +84,9 @@ jobs:
         run: |
           python3 -m venv /tmp/reld-soldr
           /tmp/reld-soldr/bin/pip install --require-hashes -r ci/soldr-linux.txt
+          # The pinned image starts with the minimal profile. Complete the
+          # toolchain before Soldr sets up its managed compile environment.
+          /tmp/reld-soldr/bin/soldr rustup component add --toolchain 1.98.1 rustfmt clippy
           echo /tmp/reld-soldr/bin >> "$GITHUB_PATH"
 
       - name: Validate immutable corpus lock

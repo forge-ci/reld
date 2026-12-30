@@ -79,6 +79,8 @@ jobs:
         run: uv sync --extra dev
 
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+        with:
+          components: rustfmt, clippy
       # ci.toml requires a cold bootstrap. Share only this job's own entries.
       - name: Install verified Soldr wheel
         run: |
