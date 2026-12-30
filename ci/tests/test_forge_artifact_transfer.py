@@ -756,8 +756,28 @@ def test_reld_ci_wires_forge_artifact_oidc_with_fail_open_fallback() -> None:
     assert "--oidc" in native
     assert "--extract" in native
     assert "--dest phase1-package" in native
+    # A consumer-only retry on attempt 2 still needs the producer's attempt 1.
+    # Each matrix row must expose its own output regardless of completion order.
+    artifacts = set(re.findall(r"^ +artifact: (.+)$", cross, re.MULTILINE))
+    assert artifacts == {"phase1-tests-windows-msvc", "phase1-tests-macos-arm64"}
+    assert artifacts == set(re.findall(r"^ +artifact: (.+)$", native, re.MULTILINE))
+    for artifact in artifacts:
+        expected = (
+            f"{artifact}: "
+            + "${{ steps.forge_artifact_handoff.outputs."
+            + artifact
+            + " }}"
+        )
+        assert expected in cross
+    assert 'echo "${{ matrix.artifact }}=$GITHUB_RUN_ATTEMPT"' in cross
     assert (
-        'key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"'
+        "PRODUCER_ATTEMPT: ${{ needs.phase1-cross-build.outputs[matrix.artifact] }}"
+        in native
+    )
+    assert "if: needs.phase1-cross-build.outputs[matrix.artifact] != ''" in native
+    assert "${GITHUB_RUN_ATTEMPT}" not in native
+    assert (
+        'key="reld/${GITHUB_RUN_ID}/${PRODUCER_ATTEMPT}/${{ matrix.artifact }}.tar"'
         in native
     )
     assert "steps.forge_artifact_fetch.outputs.fetched != 'true'" in native

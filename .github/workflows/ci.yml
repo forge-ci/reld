@@ -641,6 +641,11 @@ jobs:
   phase1-cross-build:
     needs: ci-mode
     name: Phase 1 cross build (linux -> ${{ matrix.name }})
+    # A rerun can reuse either matrix producer. Keep their attempt numbers
+    # separate so a retry of one platform cannot overwrite the other.
+    outputs:
+      phase1-tests-windows-msvc: ${{ steps.forge_artifact_handoff.outputs.phase1-tests-windows-msvc }}
+      phase1-tests-macos-arm64: ${{ steps.forge_artifact_handoff.outputs.phase1-tests-macos-arm64 }}
     # This producer builds only the Windows and macOS native test archives.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -739,6 +744,7 @@ jobs:
             --compress auto \
             --ttl-secs 21600 \
             "${path_args[@]}"; then
+            echo "${{ matrix.artifact }}=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
             echo "uploaded=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Forge artifact cache handoff failed for $key; falling back to actions/upload-artifact"
@@ -863,12 +869,14 @@ jobs:
       # Fails open to actions/download-artifact@v4 if unavailable or uploaded via fallback.
       - name: Fetch phase-1 package from Forge artifact cache
         id: forge_artifact_fetch
+        if: needs.phase1-cross-build.outputs[matrix.artifact] != ''
         shell: bash
         env:
+          PRODUCER_ATTEMPT: ${{ needs.phase1-cross-build.outputs[matrix.artifact] }}
           FORGE_ARTIFACT_CACHE_URL: https://artifacts.forge-ci.com
         run: |
           set -euo pipefail
-          key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"
+          key="reld/${GITHUB_RUN_ID}/${PRODUCER_ATTEMPT}/${{ matrix.artifact }}.tar"
           if uv run --no-sync python .github/scripts/forge_artifact_transfer.py fetch \
             --oidc \
             --extract \
