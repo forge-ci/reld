@@ -995,7 +995,7 @@ jobs:
           # string is a valid rustc 1.97.1 -C linker-flavor value (verified against the compiler's
           # own accepted list) and emits Mach-O/ld64 args (-syslibroot/-lSystem/-arch/-platform_version).
           cd ci/e2e/sqlite-bridge
-          $CARGO_COMMAND rustc --locked --bin app --target-dir "$PWD/target" -- \
+          $CARGO_COMMAND rustc --locked -p app --bin app --target-dir "$PWD/target" -- \
             -Clinker="$reld" -Clinker-flavor=ld64.lld --cfg "reld_probe_$(uuidgen | tr -d -)"
           output=$(./target/debug/app)
           echo "$output"

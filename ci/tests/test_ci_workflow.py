@@ -366,6 +366,7 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
         "macos-14 is retired 2026-11-02; phase1-native-run must not use it"
     )
     assert "os: macos-14" not in native_run
+    assert "rustc --locked -p app --bin app" in native_run
     assert "cargo build --workspace" not in native_run
     assert "$CARGO_COMMAND build --workspace" not in native_run
     assert "$CARGO_COMMAND test" not in native_run

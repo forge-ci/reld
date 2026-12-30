@@ -257,6 +257,8 @@ def sqlite_bridge() -> None:
         _cargo(
             "rustc",
             "--locked",
+            "-p",
+            "app",
             "--bin",
             "app",
             "--target-dir",

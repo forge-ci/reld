@@ -166,6 +166,7 @@ def test_sqlite_runs_the_fresh_binary_with_a_redirected_target(tmp_path, monkeyp
     windows_ci.sqlite_bridge()
     build, smoke = calls
     assert build[:3] == ["soldr", "cargo", "rustc"]
+    assert build[3:8] == ["--locked", "-p", "app", "--bin", "app"]
     target = Path(build[build.index("--target-dir") + 1])
     assert target.is_absolute()
     assert smoke == [str(target / "debug/app.exe")]
