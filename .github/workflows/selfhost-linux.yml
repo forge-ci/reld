@@ -17,6 +17,8 @@ on:
   pull_request:
     paths:
       - "crates/**"
+      - "ci/soldr-linux.txt"
+      - "ci/rust.py"
       - "ci/selfhost.py"
       - "ci/tests/test_selfhost.py"
       - ".github/workflows/selfhost-linux.yml"

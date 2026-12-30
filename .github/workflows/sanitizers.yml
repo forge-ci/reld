@@ -87,7 +87,7 @@ jobs:
           RUSTDOCFLAGS: "-Zsanitizer=address"
           ASAN_OPTIONS: "detect_leaks=1:detect_stack_use_after_return=1:abort_on_error=1"
         run: |
-          soldr cargo +nightly test \
+          env -u CARGO_ENCODED_RUSTFLAGS soldr cargo +nightly test \
             -Zbuild-std \
             -p reld-testkit \
             --target x86_64-unknown-linux-gnu
@@ -114,7 +114,7 @@ jobs:
           RUSTFLAGS: "-Zsanitizer=leak -Cdebuginfo=1"
           LSAN_OPTIONS: "verbosity=1:log_threads=1:exitcode=23"
         run: |
-          soldr cargo +nightly test \
+          env -u CARGO_ENCODED_RUSTFLAGS soldr cargo +nightly test \
             -Zbuild-std \
             -p reld-testkit \
             --target x86_64-unknown-linux-gnu

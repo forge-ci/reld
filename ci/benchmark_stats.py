@@ -1339,7 +1339,16 @@ def main(argv: list[str] | None = None) -> int:
         p.error("one of --run-benchmarks or --input-log is required")
 
     if args.run_benchmarks:
-        cmd = ["soldr", "cargo", "run", "--release", "--bin", "reld-bench", "--"]
+        cmd = [
+            "soldr",
+            "--no-timestamp-lines",
+            "cargo",
+            "run",
+            "--release",
+            "--bin",
+            "reld-bench",
+            "--",
+        ]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         text = (proc.stdout or "") + "\n" + (proc.stderr or "")
         if args.log_path:

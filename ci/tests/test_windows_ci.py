@@ -52,8 +52,9 @@ def test_self_host_accepts_the_coff_bridge_version_marker(
     windows_ci.self_host()
 
     build, smoke = commands
-    assert build[:7] == ["rustc", "--locked", "-p", "reld", "--bin", "reld", "--"]
-    assert build[7] == f"-Clinker={tmp_path / 'target/debug/reld-link.exe'}"
+    assert build[:6] == ["rustc", "--locked", "-p", "reld", "--bin", "reld"]
+    assert build[6:9] == ["--target-dir", str(tmp_path / "target"), "--"]
+    assert build[9] == f"-Clinker={tmp_path / 'target/debug/reld-link.exe'}"
     assert smoke == [str(tmp_path / "target/debug/reld.exe"), "--version"]
 
 
@@ -149,3 +150,22 @@ def test_echoing_non_ascii_child_output_survives_a_cp1252_console(
 
     assert "✔" in log.read_text(encoding="utf-8")
     assert "✔".encode("utf-8") in raw.getvalue()
+
+
+def test_sqlite_runs_the_fresh_binary_with_a_redirected_target(tmp_path, monkeypatch):
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path / "other"))
+    monkeypatch.setattr(windows_ci, "_workspace", lambda: tmp_path)
+    monkeypatch.setattr(windows_ci, "_require_file", lambda path, _label: path)
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return "OK linked SQLite"
+
+    monkeypatch.setattr(windows_ci, "_run", run)
+    windows_ci.sqlite_bridge()
+    build, smoke = calls
+    assert build[:3] == ["soldr", "cargo", "rustc"]
+    target = Path(build[build.index("--target-dir") + 1])
+    assert target.is_absolute()
+    assert smoke == [str(target / "debug/app.exe")]

@@ -18,6 +18,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - ci/soldr-linux.txt
       - ci/package_release.py
       - ci/release_manifest.py
       - ci/sign_windows_release.py
@@ -162,7 +163,7 @@ jobs:
       - name: Install verified Soldr wheel
         run: |
           python3 -m venv "$RUNNER_TEMP/reld-soldr"
-          "$RUNNER_TEMP/reld-soldr"/bin/pip install --require-hashes -r ci/soldr-linux.txt
+          "$RUNNER_TEMP/reld-soldr/bin/pip" install --require-hashes -r ci/soldr-linux.txt
           echo "$RUNNER_TEMP/reld-soldr/bin" >> "$GITHUB_PATH"
 
       - name: Build release binaries

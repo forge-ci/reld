@@ -995,7 +995,7 @@ jobs:
           # string is a valid rustc 1.97.1 -C linker-flavor value (verified against the compiler's
           # own accepted list) and emits Mach-O/ld64 args (-syslibroot/-lSystem/-arch/-platform_version).
           cd ci/e2e/sqlite-bridge
-          $CARGO_COMMAND rustc --locked --bin app -- \
+          $CARGO_COMMAND rustc --locked --bin app --target-dir "$PWD/target" -- \
             -Clinker="$reld" -Clinker-flavor=ld64.lld --cfg "reld_probe_$(uuidgen | tr -d -)"
           output=$(./target/debug/app)
           echo "$output"
@@ -1013,7 +1013,7 @@ jobs:
           # self-linked reld to check it: on a macOS host reld is invoked as a linker and bridges
           # every invocation (incl. `--version`) to ld64.lld, so it can't print its own version.
           # Instead confirm the relinked binary is a well-formed Mach-O executable.
-          $CARGO_COMMAND rustc --locked -p reld --bin reld -- \
+          $CARGO_COMMAND rustc --locked -p reld --bin reld --target-dir "$PWD/target" -- \
             -Clinker="$reld" -Clinker-flavor=ld64.lld --cfg "reld_probe_$(uuidgen | tr -d -)"
           test -x "$reld"
           file "$reld"
