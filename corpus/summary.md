@@ -2,7 +2,7 @@
 
 pass rate: 6/6 (100.0%); 0 harness error(s) excluded from the rate
 
-reld commit `2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3` (Reld 0.2.4 2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3-modified (compatible with GNU linkers)) on runner `dell-48z23l3-dyn-forge-ci-7-jit-75dbc90b2dfd8198`
+reld commit `2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3` (Reld 0.2.4 2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3-modified (compatible with GNU linkers)) on runner `dell-jw09673-dyn-forge-ci-19-jit-4bcd77c780627c22`
 
 | project | language | stressors | revision | status | stage | first line |
 |---|---|---|---|---|---|---|
