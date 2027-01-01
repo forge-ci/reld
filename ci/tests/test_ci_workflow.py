@@ -8,7 +8,13 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from ci import ci_summary, nightly_report, release_manifest, sign_windows_release, windows_ci
+from ci import (
+    ci_summary,
+    nightly_report,
+    release_manifest,
+    sign_windows_release,
+    windows_ci,
+)
 
 WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml"
 REPO_ROOT = WORKFLOW.parents[2]
@@ -924,8 +930,9 @@ def test_native_jobs_are_gated_on_the_typed_plan_and_required_names_exist() -> N
         assert gate in blocks[job], f"{job} must be planned off PR and queue"
     # Skipped with its producer through the implicit success() condition.
     assert "needs: phase1-cross-build" in blocks["phase1-native-run"]
-    assert "include: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').phase1_matrix }}" in (
-        blocks["phase1-native"]
+    assert (
+        "include: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').phase1_matrix }}"
+        in (blocks["phase1-native"])
     )
     templates = ("Phase 1 / ", "Phase 1 cross build ", "Cross release ")
     names = set(re.findall(r"^    name: (.+)$", text, re.MULTILINE))
@@ -943,7 +950,9 @@ def test_ci_summary_requires_every_planned_job_to_succeed(conclusion) -> None:
 
 
 def test_ci_summary_accepts_reusable_workflow_job_names() -> None:
-    jobs = [{"name": f"Full matrix / {n}", "conclusion": "success"} for n in PR_REQUIRED]
+    jobs = [
+        {"name": f"Full matrix / {n}", "conclusion": "success"} for n in PR_REQUIRED
+    ]
     assert ci_summary.unproven(jobs, PR_REQUIRED) == []
 
 
@@ -962,7 +971,10 @@ def test_release_requires_the_full_matrix_for_the_released_commit() -> None:
     matrix = jobs["full-matrix"]
     assert "uses: ./.github/workflows/ci.yml" in matrix
     assert "full_matrix: true" in matrix
-    assert "ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}" in matrix
+    assert (
+        "ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}"
+        in matrix
+    )
     assert "full-matrix" in jobs["publish"].split("steps:")[0]
     checkouts = WORKFLOW.read_text().count("uses: actions/checkout@")
     pinned = WORKFLOW.read_text().count("ref: ${{ inputs.ref")

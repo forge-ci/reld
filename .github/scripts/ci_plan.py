@@ -151,9 +151,7 @@ class CiPlan:
         }
 
 
-def compute_ci_plan(
-    *, event_name: str, ref: str, full_matrix: bool = False
-) -> CiPlan:
+def compute_ci_plan(*, event_name: str, ref: str, full_matrix: bool = False) -> CiPlan:
     """Compute downstream gating flags for `ci.yml` from raw GitHub event context."""
     event = parse_ci_event(event_name)
     # `full_matrix` is set by release.yml, which calls ci.yml for the exact

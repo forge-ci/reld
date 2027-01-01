@@ -72,7 +72,15 @@ def main(argv: list[str] | None = None) -> int:
     body = "\n".join(f"- {failure}" for failure in failures)
     body = f"{body}\n\nReported by {TITLE.lower()} check in release.yml."
     found = json.loads(
-        _gh(["issue", "list", "--state=open", f"--search={TITLE} in:title", "--json=number,title"])
+        _gh(
+            [
+                "issue",
+                "list",
+                "--state=open",
+                f"--search={TITLE} in:title",
+                "--json=number,title",
+            ]
+        )
     )
     existing = [issue["number"] for issue in found if issue["title"] == TITLE]
     if existing:
