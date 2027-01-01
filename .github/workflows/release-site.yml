@@ -19,12 +19,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan release site deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/release_site_plan.py::ReleaseSitePlan
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Compute release site plan
+        id: plan
+        run: >-
+          ./.github/scripts/release_site_plan.py
+          --event-name "${{ github.event_name }}"
+          --workflow-run-conclusion "${{ github.event.workflow_run.conclusion }}"
+          --workflow-run-event "${{ github.event.workflow_run.event }}"
+          --github-output "$GITHUB_OUTPUT"
+
   build:
-    if: >-
-      github.event_name == 'workflow_dispatch'
-      || (github.event.workflow_run.conclusion == 'success'
-      && (github.event.workflow_run.event == 'push'
-      || github.event.workflow_run.event == 'workflow_dispatch'))
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.plan || '{}').should_build }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

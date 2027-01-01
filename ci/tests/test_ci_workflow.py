@@ -1,8 +1,10 @@
+import importlib.util
 import json
 import re
 import struct
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -10,6 +12,20 @@ from ci import ci_summary, release_manifest, sign_windows_release, windows_ci
 
 WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml"
 REPO_ROOT = WORKFLOW.parents[2]
+
+
+def _load_planner(script_name: str) -> ModuleType:
+    mod_name = f"_reld_planner_{script_name.removesuffix('.py')}"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    script = REPO_ROOT / ".github" / "scripts" / script_name
+    spec = importlib.util.spec_from_file_location(mod_name, script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_release_manifest_uses_immutable_download_urls_and_exact_platforms():
@@ -54,9 +70,10 @@ def test_release_site_workflow_deploys_a_catalog_from_published_releases(
     )
     assert "workflows: [Release]" in workflow
     assert "types: [completed]" in workflow
-    assert "github.event.workflow_run.conclusion == 'success'" in workflow
-    assert "github.event.workflow_run.event == 'push'" in workflow
-    assert "github.event.workflow_run.event == 'workflow_dispatch'" in workflow
+    assert (
+        "# ci-plan: .github/scripts/release_site_plan.py::ReleaseSitePlan" in workflow
+    )
+    assert "fromJSON(needs.plan.outputs.plan || '{}').should_build" in workflow
     assert "gh api --paginate --slurp" in workflow
     assert (
         "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa"
@@ -607,9 +624,225 @@ def test_release_signs_windows_pes_before_packaging_and_smoke_requires_valid():
     assert "Get-AuthenticodeSignature" in jobs["smoke-windows"]
     assert "-ne 'Valid'" in jobs["smoke-windows"]
     assert (
-        'if [ "$EVENT_NAME" = "pull_request" ]; then\n            echo "sign=false"'
-        in jobs["preflight"]
+        "# ci-plan: .github/scripts/release_plan.py::ReleasePlan" in jobs["preflight"]
     )
+    assert "fromJSON(needs.preflight.outputs.plan || '{}').sign" in cross
+    assert (
+        "fromJSON(needs.preflight.outputs.plan || '{}').sign" in jobs["smoke-windows"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("event_name", "ref", "expected_reuse", "expected_janitor"),
+    [
+        ("push", "refs/heads/main", True, True),
+        ("push", "refs/heads/other", False, True),
+        ("merge_group", "refs/heads/gh-readonly-queue/main/pr-1-abc", False, True),
+        ("workflow_dispatch", "refs/heads/main", False, True),
+        ("pull_request", "refs/pull/42/merge", False, False),
+    ],
+)
+def test_ci_plan_computes_downstream_gates(
+    event_name: str,
+    ref: str,
+    expected_reuse: bool,
+    expected_janitor: bool,
+) -> None:
+    mod = _load_planner("ci_plan.py")
+    plan = mod.compute_ci_plan(event_name=event_name, ref=ref)
+    assert plan.run_reuse_decision is expected_reuse
+    assert plan.run_cache_janitor is expected_janitor
+
+
+@pytest.mark.parametrize(
+    (
+        "event_name",
+        "workflow_run_event",
+        "input_dry_run",
+        "input_pr",
+        "wf_pr",
+        "expected_run",
+        "expected_dry_run",
+        "expected_pr",
+    ),
+    [
+        ("workflow_run", "pull_request", "", "", "123", True, False, "123"),
+        ("workflow_run", "push", "", "", "", False, False, ""),
+        ("workflow_run", "merge_group", "", "", "", False, False, ""),
+        ("schedule", "", "", "", "", True, False, ""),
+        ("workflow_dispatch", "", "true", "45", "", True, True, "45"),
+        ("workflow_dispatch", "", "false", "", "", True, False, ""),
+    ],
+)
+def test_auto_queue_plan_routes_events_and_inputs(
+    event_name: str,
+    workflow_run_event: str,
+    input_dry_run: str,
+    input_pr: str,
+    wf_pr: str,
+    expected_run: bool,
+    expected_dry_run: bool,
+    expected_pr: str,
+) -> None:
+    mod = _load_planner("auto_queue_plan.py")
+    plan = mod.compute_auto_queue_plan(
+        event_name=event_name,
+        workflow_run_event=workflow_run_event,
+        input_dry_run=input_dry_run,
+        input_pr=input_pr,
+        workflow_run_pr_number=wf_pr,
+    )
+    assert plan.should_run is expected_run
+    assert plan.dry_run is expected_dry_run
+    assert plan.pr_number == expected_pr
+
+
+@pytest.mark.parametrize(
+    ("ref", "default_branch", "expected_publish"),
+    [
+        ("refs/heads/main", "main", True),
+        ("refs/heads/feat/x", "main", False),
+        ("refs/heads/main", "", False),
+    ],
+)
+def test_corpus_plan_gates_default_branch_publication(
+    ref: str, default_branch: str, expected_publish: bool
+) -> None:
+    mod = _load_planner("corpus_plan.py")
+    plan = mod.compute_corpus_plan(ref=ref, default_branch=default_branch)
+    assert plan.should_publish is expected_publish
+
+
+@pytest.mark.parametrize(
+    ("event_name", "conclusion", "wf_event", "expected_build"),
+    [
+        ("workflow_dispatch", "", "", True),
+        ("workflow_run", "success", "push", True),
+        ("workflow_run", "success", "workflow_dispatch", True),
+        ("workflow_run", "success", "pull_request", False),
+        ("workflow_run", "failure", "push", False),
+        ("workflow_run", "cancelled", "workflow_dispatch", False),
+    ],
+)
+def test_release_site_plan_gates_release_handoff(
+    event_name: str,
+    conclusion: str,
+    wf_event: str,
+    expected_build: bool,
+) -> None:
+    mod = _load_planner("release_site_plan.py")
+    plan = mod.compute_release_site_plan(
+        event_name=event_name,
+        workflow_run_conclusion=conclusion,
+        workflow_run_event=wf_event,
+    )
+    assert plan.should_build is expected_build
+
+
+@pytest.mark.parametrize(
+    (
+        "event_name",
+        "ref_name",
+        "ref_type",
+        "input_tag",
+        "input_dry_run",
+        "tag_exists",
+        "expected_ref",
+        "expected_dry_run",
+        "expected_sign",
+    ),
+    [
+        ("push", "v0.2.4", "tag", "", "", False, "v0.2.4", False, True),
+        ("pull_request", "feat/x", "branch", "", "", True, "deadbeef", True, False),
+        (
+            "workflow_dispatch",
+            "main",
+            "branch",
+            "",
+            "true",
+            True,
+            "v0.2.4",
+            True,
+            True,
+        ),
+        (
+            "workflow_dispatch",
+            "main",
+            "branch",
+            "v0.2.4",
+            "false",
+            False,
+            "deadbeef",
+            False,
+            True,
+        ),
+    ],
+)
+def test_release_plan_resolves_tag_dry_run_and_signing(
+    event_name: str,
+    ref_name: str,
+    ref_type: str,
+    input_tag: str,
+    input_dry_run: str,
+    tag_exists: bool,
+    expected_ref: str,
+    expected_dry_run: bool,
+    expected_sign: bool,
+) -> None:
+    mod = _load_planner("release_plan.py")
+    plan = mod.compute_release_plan(
+        cargo_version="0.2.4",
+        event_name=event_name,
+        ref_name=ref_name,
+        ref_type=ref_type,
+        sha="deadbeef",
+        input_tag=input_tag,
+        input_dry_run=input_dry_run,
+        tag_exists_locally=tag_exists,
+    )
+    assert plan.version == "0.2.4"
+    assert plan.tag == "v0.2.4"
+    assert plan.checkout_ref == expected_ref
+    assert plan.dry_run is expected_dry_run
+    assert plan.sign is expected_sign
+
+
+def test_release_plan_rejects_tag_version_mismatch_and_writes_output(
+    tmp_path: Path,
+) -> None:
+    mod = _load_planner("release_plan.py")
+    with pytest.raises(ValueError, match="does not match"):
+        mod.compute_release_plan(
+            cargo_version="0.2.4",
+            event_name="push",
+            ref_name="v9.9.9",
+            ref_type="tag",
+            sha="deadbeef",
+        )
+    cargo = tmp_path / "Cargo.toml"
+    cargo.write_text('[workspace.package]\nversion = "0.2.4"\n', encoding="utf-8")
+    out = tmp_path / "github_output.txt"
+    rc = mod.main(
+        [
+            "--cargo-toml",
+            str(cargo),
+            "--event-name",
+            "pull_request",
+            "--sha",
+            "abc123",
+            "--github-output",
+            str(out),
+        ]
+    )
+    assert rc == 0
+    payload = json.loads(out.read_text(encoding="utf-8").strip().removeprefix("plan="))
+    assert payload == {
+        "checkout_ref": "abc123",
+        "dry_run": True,
+        "sign": False,
+        "tag": "v0.2.4",
+        "version": "0.2.4",
+    }
 
 
 def test_soldr_checks_drain_stdout_under_pipefail():
