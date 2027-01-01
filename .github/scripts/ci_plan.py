@@ -113,11 +113,11 @@ NIGHTLY_LEGS = (
 # Job display names that must have run and succeeded; `CI summary` checks them.
 REQUIRED_JOBS = (
     "CI mode",
-    "Dylint unit and UI tests",
     "Python",
     "Phase 1 / linux-gnu x86_64",
 )
 NATIVE_REQUIRED_JOBS = (
+    "Dylint unit and UI tests",
     "Phase 1 / linux-gnu aarch64",
     "Phase 1 / windows-gnu x86_64",
     "Phase 1 cross build (linux -> windows-msvc)",

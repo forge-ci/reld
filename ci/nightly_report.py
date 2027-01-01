@@ -23,6 +23,7 @@ OTHER_NIGHTLIES = (
     "cross-ship.yml",
     "linker-artifacts.yml",
     "linker-modes.yml",
+    "linux-linker-competition.yml",
     "sanitizers.yml",
     "scale-gate-linux.yml",
     "selfhost-linux.yml",

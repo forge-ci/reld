@@ -11,11 +11,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "41 6 * * *"
-  push:
-    branches: [main]
-    paths:
-      - "crates/reld-testkit/**"
-      - ".github/workflows/sanitizers.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
