@@ -2,19 +2,9 @@ name: Allocator benchmark evidence
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/allocator-benchmark.yml"
-      - "ci/allocator_benchmark.py"
-      - "ci/allocator_benchmark.sh"
-      - "ci/allocator_profile_runner.py"
-      - "ci/allocator_profiles.sh"
-      - "ci/allocator_source_cleanup.py"
-      - "ci/benchmark_runner.py"
-      - "ci/tests/test_allocator_benchmark.py"
-      - "ci/tests/test_benchmark_runner.py"
-      - "docker/bosn.Dockerfile"
+  schedule:
+    # Nightly: this builds the product, so it never runs on pull requests (GEN-047).
+    - cron: "53 5 * * *"
 
 # One live run per workflow per ref: a new push to a branch or PR cancels the
 # superseded run instead of queuing behind it in the shared account-wide runner

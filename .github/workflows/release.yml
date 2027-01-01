@@ -12,19 +12,11 @@ on:
   push:
     tags:
       - "v[0-9]*.[0-9]*.[0-9]*"
-  # Validate the pipeline itself (build/smoke/package, no publish) whenever this
-  # workflow or its packaging script changes, the same way cross-ship.yml
-  # validates its cross-build legs from a PR before they're relied on.
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - ci/package_release.py
-      - ci/release_manifest.py
-      - ci/sign_windows_release.py
-      - ci/fetch_llvm_ld.py
-      - ci/llvm_ld.lock.json
-      - site/index.html
-      - .github/workflows/release-site.yml
+  # Nightly dry run: the full native matrix plus every release build, smoke and
+  # package step, without publishing or signing. PRs never build the product
+  # (GEN-047).
+  schedule:
+    - cron: "47 8 * * *"
   workflow_dispatch:
     inputs:
       tag:
@@ -78,6 +70,21 @@ jobs:
             echo "::error::Release $TAG already exists — bump the version to publish again" >&2
             exit 1
           fi
+
+  # The native platform matrix (ci.yml) for the exact commit being released:
+  # `publish` needs it, so a platform break cannot ship.
+  full-matrix:
+    name: Full matrix
+    needs: preflight
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+      id-token: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      full_matrix: true
+      ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}
 
   # Native ELF targets: build, smoke-test, and package on the same runner —
   # no cross toolchain needed.
@@ -375,7 +382,7 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [preflight, build-native, build-cross, smoke-windows]
+    needs: [preflight, full-matrix, build-native, build-cross, smoke-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -459,3 +466,26 @@ jobs:
             gh release create "$TAG" release-assets/* --title "reld ${VERSION}" --notes "$NOTES"
           fi
           gh release edit "$TAG" --latest --draft=false --prerelease=false
+
+  # Nothing else in the repository reports a failed scheduled run, so the nightly
+  # opens or updates one issue. It also reads the other nightly workflows.
+  nightly-report:
+    name: Report nightly failure
+    needs: [preflight, full-matrix, build-native, build-cross, smoke-windows, publish]
+    if: ${{ always() && github.event_name == 'schedule' }} # ci-lint: allow GEN-043g a failed preflight leaves no plan, and that failure must be reported
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Open or update the nightly failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -m ci.nightly_report --needs "$NEEDS"

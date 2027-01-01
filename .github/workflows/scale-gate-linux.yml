@@ -13,13 +13,8 @@ name: Scale gate (Linux)
 on:
   workflow_dispatch:
   schedule:
-    # Weekly, offset off the hour to avoid the Actions rush.
-    - cron: "17 5 * * 1"
-  pull_request:
-    paths:
-      - "ci/scale_gate.py"
-      - "ci/tests/test_scale_gate.py"
-      - ".github/workflows/scale-gate-linux.yml"
+    # Nightly, offset off the hour to avoid the Actions rush.
+    - cron: "17 5 * * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}

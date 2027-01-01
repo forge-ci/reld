@@ -8,7 +8,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from ci import ci_summary, release_manifest, sign_windows_release, windows_ci
+from ci import ci_summary, nightly_report, release_manifest, sign_windows_release, windows_ci
 
 WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml"
 REPO_ROOT = WORKFLOW.parents[2]
@@ -388,8 +388,12 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
     assert "$CARGO_COMMAND test" not in native_run
 
     native = blocks["phase1-native"]
-    assert "windows-gnu x86_64" in native
-    assert "linux-gnu x86_64" in native
+    plan = _load_planner("ci_plan.py").compute_ci_plan(
+        event_name="schedule", ref="refs/heads/main"
+    )
+    names = [leg.name for leg in plan.phase1_matrix]
+    assert "windows-gnu x86_64" in names
+    assert "linux-gnu x86_64" in names
     assert "$CARGO_COMMAND build --workspace --all-targets --target" in native
     assert "windows-msvc" not in native
     assert "macos-14" not in native
@@ -404,11 +408,14 @@ def test_phase1_native_runs_aarch64_acceptance_on_a_native_arm_runner():
 
     # The aarch64 leg is a native ubuntu-24.04-arm runner (mirrors release.yml),
     # not an emulated/cross-compiled leg, targeting the arm64 Ubuntu ports archive.
-    assert "linux-gnu aarch64" in native
-    assert "os: ubuntu-24.04-arm" in native
-    assert "target: aarch64-unknown-linux-gnu" in native
-    assert "musl_target: aarch64-unknown-linux-musl" in native
-    assert "ports.ubuntu.com/ubuntu-ports" in native
+    plan = _load_planner("ci_plan.py").compute_ci_plan(
+        event_name="schedule", ref="refs/heads/main"
+    )
+    [arm] = [leg for leg in plan.phase1_matrix if leg.name == "linux-gnu aarch64"]
+    assert arm.os == "ubuntu-24.04-arm"
+    assert arm.target == "aarch64-unknown-linux-gnu"
+    assert arm.musl_target == "aarch64-unknown-linux-musl"
+    assert "ports.ubuntu.com/ubuntu-ports" in arm.ubuntu_archive
     assert "--job linux-gnu-aarch64" in native
 
     # It runs the wild ELF acceptance suite (reld#194's scope) and the LTO
@@ -857,3 +864,148 @@ def test_soldr_checks_drain_stdout_under_pipefail():
     for line in checks:
         assert "grep -q" not in line and "--quiet" not in line, line
         assert line.endswith(">/dev/null"), line
+
+
+# --- GEN-047: product builds and native matrices leave PR and merge queue ------------------
+
+HOSTED_NATIVE_JOBS = ("phase1-cross-build", "phase1-native-run", "cross-release")
+PR_REQUIRED = (
+    "CI mode",
+    "Dylint unit and UI tests",
+    "Python",
+    "Phase 1 / linux-gnu x86_64",
+)
+NATIVE_REQUIRED = (
+    "Phase 1 / linux-gnu aarch64",
+    "Phase 1 / windows-gnu x86_64",
+    "Phase 1 cross build (linux -> windows-msvc)",
+    "Phase 1 cross build (linux -> macos-arm64)",
+    "Phase 1 / windows-msvc x86_64",
+    "Phase 1 / macos arm64",
+    "Cross release (linux -> x86_64-pc-windows-gnu)",
+)
+
+
+@pytest.mark.parametrize(
+    ("event_name", "full_matrix", "native"),
+    [
+        ("pull_request", False, False),
+        ("merge_group", False, False),
+        ("push", False, False),
+        ("workflow_dispatch", False, True),
+        ("schedule", False, True),
+        ("push", True, True),
+        ("workflow_dispatch", True, True),
+        ("schedule", True, True),
+        ("something_else", False, False),
+    ],
+)
+def test_no_hosted_native_matrix_job_is_planned_for_pr_or_queue(
+    event_name: str, full_matrix: bool, native: bool
+) -> None:
+    mod = _load_planner("ci_plan.py")
+    plan = mod.compute_ci_plan(
+        event_name=event_name, ref="refs/heads/x", full_matrix=full_matrix
+    )
+    assert plan.run_native_matrix is native
+    legs = [leg.os for leg in plan.phase1_matrix]
+    expected = ["ubuntu-24.04"]
+    if native:
+        expected += ["ubuntu-24.04-arm", "windows-2022"]
+    assert legs == expected
+    assert plan.required_jobs == PR_REQUIRED + (NATIVE_REQUIRED if native else ())
+
+
+def test_native_jobs_are_gated_on_the_typed_plan_and_required_names_exist() -> None:
+    text = WORKFLOW.read_text()
+    blocks = _job_blocks(text)
+    gate = "if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_native_matrix }}"
+    for job in ("phase1-cross-build", "cross-release"):
+        assert gate in blocks[job], f"{job} must be planned off PR and queue"
+    # Skipped with its producer through the implicit success() condition.
+    assert "needs: phase1-cross-build" in blocks["phase1-native-run"]
+    assert "include: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').phase1_matrix }}" in (
+        blocks["phase1-native"]
+    )
+    templates = ("Phase 1 / ", "Phase 1 cross build ", "Cross release ")
+    names = set(re.findall(r"^    name: (.+)$", text, re.MULTILINE))
+    for required in PR_REQUIRED + NATIVE_REQUIRED:
+        assert required in names or required.startswith(templates), required
+
+
+@pytest.mark.parametrize("conclusion", ["skipped", "cancelled", "failure", None])
+def test_ci_summary_requires_every_planned_job_to_succeed(conclusion) -> None:
+    jobs = [{"name": name, "conclusion": "success"} for name in PR_REQUIRED]
+    assert ci_summary.unproven(jobs, PR_REQUIRED) == []
+    jobs[-1]["conclusion"] = conclusion
+    assert ci_summary.unproven(jobs, PR_REQUIRED) == [PR_REQUIRED[-1]]
+    assert ci_summary.unproven(jobs[:-1], PR_REQUIRED) == [PR_REQUIRED[-1]]
+
+
+def test_ci_summary_accepts_reusable_workflow_job_names() -> None:
+    jobs = [{"name": f"Full matrix / {n}", "conclusion": "success"} for n in PR_REQUIRED]
+    assert ci_summary.unproven(jobs, PR_REQUIRED) == []
+
+
+def test_ci_summary_requires_lint_unless_an_attestation_skipped_it() -> None:
+    plan = json.dumps({"required_jobs": list(PR_REQUIRED)})
+    assert ci_summary.required_jobs(plan, skip_lint="") == (*PR_REQUIRED, "Lint")
+    assert ci_summary.required_jobs(plan, skip_lint="true") == PR_REQUIRED
+    for broken in ("", "{}", "not json", '{"required_jobs": []}'):
+        with pytest.raises(ValueError):
+            ci_summary.required_jobs(broken, skip_lint="true")
+
+
+def test_release_requires_the_full_matrix_for_the_released_commit() -> None:
+    release = (WORKFLOW.parent / "release.yml").read_text()
+    jobs = _job_blocks(release)
+    matrix = jobs["full-matrix"]
+    assert "uses: ./.github/workflows/ci.yml" in matrix
+    assert "full_matrix: true" in matrix
+    assert "ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}" in matrix
+    assert "full-matrix" in jobs["publish"].split("steps:")[0]
+    checkouts = WORKFLOW.read_text().count("uses: actions/checkout@")
+    pinned = WORKFLOW.read_text().count("ref: ${{ inputs.ref")
+    # The three forge-ci/ci.yml checkouts pin their own commit; the gate and the
+    # two maintenance jobs run the scripts that match the workflow itself.
+    assert pinned == checkouts - 6
+
+
+@pytest.mark.parametrize(
+    ("needs", "failed"),
+    [
+        ({"publish": {"result": "success"}, "x": {"result": "skipped"}}, []),
+        (
+            {"full-matrix": {"result": "failure"}},
+            ["release.yml job `full-matrix`: failure"],
+        ),
+        (
+            {"publish": {"result": "cancelled"}},
+            ["release.yml job `publish`: cancelled"],
+        ),
+    ],
+)
+def test_nightly_report_names_every_job_that_did_not_pass(needs, failed) -> None:
+    assert nightly_report.failed_needs(json.dumps(needs)) == failed
+
+
+def test_nightly_report_reads_the_latest_scheduled_run_of_other_lanes() -> None:
+    runs = json.dumps([{"conclusion": "timed_out", "url": "https://example/1"}])
+    assert nightly_report.failed_run("a.yml", runs) == [
+        "a.yml: timed_out (https://example/1)"
+    ]
+    assert nightly_report.failed_run("a.yml", "[]") == []
+    for name in nightly_report.OTHER_NIGHTLIES:
+        assert "schedule:" in (WORKFLOW.parent / name).read_text(), name
+
+
+def test_release_plan_nightly_builds_its_own_commit_without_publishing() -> None:
+    plan = _load_planner("release_plan.py").compute_release_plan(
+        cargo_version="0.2.4",
+        event_name="schedule",
+        ref_name="main",
+        ref_type="branch",
+        sha="deadbeef",
+        tag_exists_locally=True,
+    )
+    assert (plan.checkout_ref, plan.dry_run, plan.sign) == ("deadbeef", True, False)

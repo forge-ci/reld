@@ -22,9 +22,25 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+  # release.yml calls this workflow for the exact commit it releases (and
+  # nightly as a dry run), which is where the native platform matrix runs
+  # (GEN-047). It never runs on pull_request or merge_group.
+  workflow_call:
+    inputs:
+      full_matrix:
+        description: "Run the native platform matrix and cross-release"
+        required: false
+        default: false
+        type: boolean
+      ref:
+        description: "Commit or tag to check out (default: the triggering commit)"
+        required: false
+        default: ""
+        type: string
 
+# The `ci-` infix keeps a called run out of its caller's concurrency group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -145,14 +161,7 @@ jobs:
         run: python3 -m ci_lint reuse-check --workflow ci.yml --mode shadow --github-output
           --required-job "Lint"
           --required-job "Phase 1 / linux-gnu x86_64"
-          --required-job "Phase 1 / linux-gnu aarch64"
-          --required-job "Phase 1 / windows-gnu x86_64"
-          --required-job "Phase 1 cross build (linux -> windows-msvc)"
-          --required-job "Phase 1 cross build (linux -> macos-arm64)"
-          --required-job "Phase 1 / windows-msvc x86_64"
-          --required-job "Phase 1 / macos arm64"
           --required-job "Python"
-          --required-job "Cross release (linux -> x86_64-pc-windows-gnu)"
 
   ci-mode:
     name: CI mode
@@ -168,7 +177,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
@@ -185,6 +194,7 @@ jobs:
           ./.github/scripts/ci_plan.py
           --event-name "${{ github.event_name }}"
           --ref "${{ github.ref }}"
+          --full-matrix "${{ inputs.full_matrix }}"
           --github-output "$GITHUB_OUTPUT"
       - name: Verify local attestation
         id: gate
@@ -212,6 +222,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       - name: Setup Soldr
@@ -262,6 +273,8 @@ jobs:
       DYLINT_VERSION: 6.6.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Soldr with managed Dylint
         uses: forge-ci/setup-soldr@v0
@@ -290,41 +303,22 @@ jobs:
         run: soldr rustup run nightly-2026-11-13 cargo test
 
   phase1-native:
-    needs: ci-mode
+    needs: [pool, ci-mode]
     name: Phase 1 / ${{ matrix.name }}
     # The x64 fixture needs the pinned Noble LLVM packages and Ubuntu 24.04 sources.
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-24.04' && vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || matrix.os }}
     timeout-minutes: 90
     env:
       PHASE1_UPSTREAM_FAILED: "false"
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux-gnu x86_64
-            kind: linux-gnu
-            os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            arch: x86_64
-            musl_target: x86_64-unknown-linux-musl
-            ubuntu_archive: https://archive.ubuntu.com/ubuntu/
-          - name: linux-gnu aarch64
-            kind: linux-gnu
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            arch: aarch64
-            musl_target: aarch64-unknown-linux-musl
-            # arm64 packages are only published on Ubuntu's ports archive, not the
-            # primary x86_64-only archive.ubuntu.com mirror.
-            ubuntu_archive: https://ports.ubuntu.com/ubuntu-ports/
-          - name: windows-gnu x86_64
-            kind: windows-gnu
-            os: windows-2022
-            target: x86_64-pc-windows-gnu
-            arch: x86_64
+        # Planned by ci_plan.py: PRs and the merge queue get linux-gnu x86_64 only.
+        include: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').phase1_matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -495,7 +489,7 @@ jobs:
           $CARGO_COMMAND test -p reld-layout-schema -p reld-diff -p reld-testkit --all-targets 2>&1 | tee platform-tests.log
           $CARGO_COMMAND test -p reld-core --lib 2>&1 | tee -a platform-tests.log
           $CARGO_COMMAND test -p reld --bins 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test -p reld --test integration -- acceptance_policy_tests external_runner 2>&1 | tee -a platform-tests.log
+          $CARGO_COMMAND test -p reld --test integration 2>&1 | tee -a platform-tests.log
 
       # llvm-ld-coff (reld#96): the pinned prebuilt is downloaded once per lock-file change and cached,
       # never compiled here.
@@ -647,6 +641,7 @@ jobs:
   phase1-cross-build:
     needs: ci-mode
     name: Phase 1 cross build (linux -> ${{ matrix.name }})
+    if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_native_matrix }}
     # A rerun can reuse either matrix producer. Keep their attempt numbers
     # separate so a retry of one platform cannot overwrite the other.
     outputs:
@@ -675,6 +670,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       # Provision soldr + the target toolchain from the catalogue. `cross-targets`
@@ -799,6 +795,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -1052,6 +1049,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
@@ -1071,6 +1070,7 @@ jobs:
   cross-release:
     needs: ci-mode
     name: Cross release (linux -> ${{ matrix.target }})
+    if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_native_matrix }}
     # The Linux-hosted cross-release build stays on the release runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -1083,6 +1083,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       # Provision soldr + the target toolchain from the catalogue. `cross-targets`
@@ -1131,7 +1132,9 @@ jobs:
       - name: Gate on every job in this run attempt
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -m ci.ci_summary
+          CI_PLAN: ${{ needs.ci-mode.outputs.plan }}
+          SKIP_LINT: ${{ needs.ci-mode.outputs.skip_lint }}
+        run: python3 -m ci.ci_summary --plan "$CI_PLAN" --skip-lint "$SKIP_LINT"
 
   # GEN-022 (forge-ci/ci.yml#405): every queue run and main push ends with the
   # ci-lint cache janitor. It runs after every other job, even failed ones, so

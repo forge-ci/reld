@@ -12,14 +12,11 @@ name: Self-host (Linux)
 
 on:
   workflow_dispatch:
+  schedule:
+    # Nightly: this builds the product, so it never runs on pull requests (GEN-047).
+    - cron: "11 6 * * *"
   push:
     branches: [main]
-  pull_request:
-    paths:
-      - "crates/**"
-      - "ci/selfhost.py"
-      - "ci/tests/test_selfhost.py"
-      - ".github/workflows/selfhost-linux.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}

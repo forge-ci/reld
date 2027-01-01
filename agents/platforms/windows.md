@@ -21,6 +21,14 @@ and the root [`AGENTS.md`](../../AGENTS.md) first.
   runs each executable natively, and checks that unresolved symbols still fail. This fixture does
   not advertise a general `x86_64-pc-windows-gnu` consumer platform; broader acceptance remains #90.
 
+## Where this runs
+
+Native Windows jobs do not run on pull requests or in the merge queue (GEN-047). They run in the
+nightly dry run and for every release, through `release.yml` calling `ci.yml` with
+`full_matrix`. The pull-request proof is `soldr lint` for the Windows targets plus the PE/COFF
+routing tests and the `llvm-ld-coff` cross-link on Linux; none runs an image on Windows, so
+dispatch `ci.yml` on the branch before merging a change to Windows output.
+
 ## Required evidence
 
 For routing, argument-forwarding, output-I/O, and other behavior-preserving changes, require the

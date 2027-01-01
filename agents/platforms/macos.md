@@ -17,6 +17,14 @@ and the root [`AGENTS.md`](../../AGENTS.md) first.
 - Phase 1 CI runs on `macos-15` (macos-14 was retired 2026-11-02) with Xcode 16.4 selected
   explicitly, pinning Apple `ld` at `ld-1167.5` (`APPLE_XCODE_APP` / `APPLE_LD_VERSION` in `ci.yml`).
 
+## Where this runs
+
+Native macOS jobs do not run on pull requests or in the merge queue (GEN-047). They run in the
+nightly dry run and for every release, through `release.yml` calling `ci.yml` with
+`full_matrix`. The pull-request proof is `soldr lint` for the Apple targets plus the Mach-O
+routing tests on Linux; neither links nor runs a real Mach-O image, so dispatch `ci.yml` on the
+branch before merging a change to Mach-O output.
+
 ## Required evidence
 
 For routing, argument-forwarding, output-I/O, and other behavior-preserving changes, require the

@@ -32,6 +32,12 @@ buffered defaults. Compare default, mmap, and buffered modes with
 [`ci/benchmark_runner.py`](../../ci/benchmark_runner.py) before changing this policy; filesystem
 identity alone does not establish a performance win.
 
+## Where this runs
+
+Pull requests and the merge queue run only the x86_64 leg of `ci.yml`. The aarch64 leg,
+self-host, the scale gate and the allocator benchmark run nightly, and the aarch64 leg also for
+every release. Dispatch `ci.yml` on the branch before merging an aarch64-specific change.
+
 ## Required evidence
 
 For performance-only native ELF changes, replay the same captured link with identical effective
