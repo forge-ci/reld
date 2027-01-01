@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths-ignore:
       - "**.md"
-      - "agents/**"
-      - "docs/**"
+      - "agents/**/*.md"
+      - "docs/**/*.md"
       - "LICENSE*"
       - "NOTICE"
   pull_request:
