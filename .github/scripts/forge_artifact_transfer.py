@@ -1314,11 +1314,12 @@ DIRECT_R2_READY_MIN_WAIT_SECS = 180.0
 
 
 # soldr run 53125980816: the consumer of a half-open key (forge-ci/soldr) printed nothing for ten
-# minutes although `actions/download-artifact` was available. A committed artifact
-# downloads from R2 in seconds, so the cache gets a hard budget: 90 s without a
-# byte (a lease wait counts), 5 minutes overall.
+# minutes although `actions/download-artifact` was available. 90 s without a byte
+# (waiting on an in-flight upload counts) ends the fetch. The overall limit has to
+# be generous: healthy fetches of the 346 MB e2e archive took up to 566 s
+# (soldr, 2026-12-29), and a committed handoff leaves no GitHub copy to fall back to.
 FETCH_STALL_SECS = 90.0
-FETCH_TOTAL_SECS = 300.0
+FETCH_TOTAL_SECS = 900.0
 
 
 class FetchDeadlineExceeded(RuntimeError):
@@ -1390,6 +1391,8 @@ def _acquire_lease(
         _check_fetch_deadline()
         resp = _http_json_request("POST", lease_url, token=token, timeout=20.0)
         now = time.monotonic()
+        if not _is_direct_r2_inflight_conflict(resp):
+            _fetch_progress()
         if _should_retry_lease(resp, now, not_found_deadline, direct_r2_deadline):
             if _is_direct_r2_inflight_conflict(resp) and now - last_wait_log >= 15.0:
                 print(
