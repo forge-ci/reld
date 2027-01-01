@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 WORKFLOWS = Path(__file__).parents[2] / ".github" / "workflows"
+
+
 def triggers(name: str) -> str:
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
     return re.search(r"^on:\n((?:[ #].*\n|\n)*)", text, re.M).group(1)
