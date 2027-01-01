@@ -4,7 +4,7 @@
 # under the 10 GB per-repository Actions cache cap.
 schema  = 3
 profile = "rust-bin-app"            # a shipped Rust binary (a linker), not a PyPI distribution
-linter  = "forge-ci/ci.yml@9cef2535f7d5a0aff07d9604ea07e2ab6e242c3a"
+linter  = "forge-ci/ci.yml@0be03ae22910d4dbcae02a4211e305dc239fb508"
 
 # ── Platforms ──────────────────────────────────────────────────────────────────
 # Taken from the `runs-on`/`target` pairs the workflows actually use. reld compiles
