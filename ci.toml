@@ -143,7 +143,7 @@ cache  = "machine"
 
 # ── Allowlists ─────────────────────────────────────────────────────────────────
 [allow]
-workflows         = { "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["push:main", "workflow_dispatch"], "linker-modes.yml" = ["push:main", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
+workflows         = { "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
 actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login"]
 # Azure Artifact Signing (Authenticode) for the Windows release archives: azure/login is OIDC
 # (no client secret); these are org-level coordinates, not credentials (release.yml build-cross).

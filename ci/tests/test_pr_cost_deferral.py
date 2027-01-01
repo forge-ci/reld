@@ -7,11 +7,8 @@ import pytest
 
 WORKFLOWS = Path(__file__).parents[2] / ".github" / "workflows"
 DEFERRED = (
-    "linker-artifacts.yml",
-    "linker-modes.yml",
     "linux-linker-competition.yml",
     "sanitizers.yml",
-    "stress.yml",
     "cross-ship.yml",
 )
 
@@ -50,3 +47,27 @@ def test_product_build_lane_is_nightly_and_off_pull_request(name: str) -> None:
     assert "workflow_dispatch" in top
     assert "schedule" in top
     assert re.search(r'cron: "\d+ \d+ \* \* \*"', block), "not nightly"
+
+
+# Owner decision 2026-12-31: macOS and Windows runners are used nightly and for
+# release only, never on a pull request, the merge queue or an ordinary push.
+NATIVE_ONLY_NIGHTLY = ("linker-artifacts.yml", "linker-modes.yml", "stress.yml")
+
+
+@pytest.mark.parametrize("name", NATIVE_ONLY_NIGHTLY)
+def test_workflow_with_native_legs_runs_nightly_not_on_push(name: str) -> None:
+    block = triggers(name)
+    top = re.findall(r"^  ([a-z_]+):", block, re.M)
+    assert not {"push", "pull_request", "merge_group"} & set(top)
+    assert "workflow_dispatch" in top
+    assert re.search(r'cron: "\d+ \d+ \* \* \*"', block), "not nightly"
+
+
+def test_cross_ship_push_keeps_linux_cross_links_but_starts_no_native_runner() -> None:
+    text = (WORKFLOWS / "cross-ship.yml").read_text(encoding="utf-8")
+    host = text[text.index("\n  host-run:\n") :]
+    assert "if: ${{ github.event_name != 'push' }}" in host.split("steps:")[0]
+    cross = text[text.index("\n  cross-build:\n") : text.index("\n  host-run:\n")]
+    assert "runs-on: ubuntu-24.04" in cross
+    assert "if:" not in cross.split("steps:")[0]
+    assert re.search(r'cron: "\d+ \d+ \* \* \*"', triggers("cross-ship.yml")), "not nightly"

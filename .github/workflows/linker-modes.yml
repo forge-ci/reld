@@ -1,20 +1,15 @@
 name: Linker modes
 
-# Cost deferral: not on pull_request. The PR/merge queue is Linux-only (`CI summary`);
-# this lane runs on push to main, nightly/weekly schedule, and workflow_dispatch.
+# Nightly and on dispatch only: never on a pull request, the merge queue or a
+# push, because it starts macOS or Windows runners (GEN-047).
 # No hosted macOS cell: a starved macos-15 queue cancelled it unrun (run
 # 41520908436). Mach-O routing is host-independent (crates/reld-core/src/bridge.rs)
 # and native Mach-O execution stays in CI's `Phase 1 / macos arm64`.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "agents/**"
-      - "docs/**"
-      - "LICENSE*"
-      - "NOTICE"
   workflow_dispatch:
+  schedule:
+    # Nightly: macOS and Windows runners are never used on pushes (GEN-047).
+    - cron: "29 6 * * *"
 
 permissions:
   contents: read

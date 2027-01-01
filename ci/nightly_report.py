@@ -19,8 +19,14 @@ from dataclasses import dataclass
 TITLE = "Nightly validation failed"
 OTHER_NIGHTLIES = (
     "allocator-benchmark.yml",
+    "benchmark-stats.yml",
+    "cross-ship.yml",
+    "linker-artifacts.yml",
+    "linker-modes.yml",
+    "sanitizers.yml",
     "scale-gate-linux.yml",
     "selfhost-linux.yml",
+    "stress.yml",
 )
 PASSING = frozenset({"success", "skipped"})
 
