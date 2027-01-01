@@ -458,6 +458,18 @@ def test_lint_job_consolidates_soldr_lint_and_skips_the_registry_layer():
     assert "soldr lint --check --locked" in lint
     assert "needs.ci-mode.outputs.skip_lint != 'true'" in lint
     assert 'cargo-registry-cache: "false"' in lint
+    policy = (REPO_ROOT / "ci-attestations.yml").read_text()
+    assert "run: [bash, ci/static_gate.sh, lint]" in policy
+    assert "rust/all/lint: {lane: rust}" in policy
+    script = (REPO_ROOT / "ci/static_gate.sh").read_text()
+    attested = script.split("  lint)", 1)[1].split(";;", 1)[0]
+    assert 'bash "$0" dependencies' in attested
+    assert 'bash "$0" hygiene' in attested
+    for command in (
+        "soldr lint --check --only fmt",
+        "soldr lint --check --only dylint --locked --no-default-features",
+    ):
+        assert command in attested and command in lint
     for retired in ("hygiene", "dylint", "compile"):
         assert retired not in blocks, (
             f"legacy sharded lint job {retired!r} must stay collapsed into lint"
@@ -831,3 +843,17 @@ def test_release_plan_rejects_tag_version_mismatch_and_writes_output(
         "tag": "v0.2.4",
         "version": "0.2.4",
     }
+
+
+def test_soldr_checks_drain_stdout_under_pipefail():
+    # grep -q can close a live Soldr pipe on its first match. On Linux arm64
+    # the rustup passthrough then failed with EPIPE despite a matching version.
+    checks = [
+        line.strip()
+        for line in WORKFLOW.read_text(encoding="utf-8").splitlines()
+        if line.lstrip().startswith("soldr ") and "| grep " in line
+    ]
+    assert any(line.startswith("soldr rustup toolchain list ") for line in checks)
+    for line in checks:
+        assert "grep -q" not in line and "--quiet" not in line, line
+        assert line.endswith(">/dev/null"), line

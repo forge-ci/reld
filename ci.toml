@@ -4,7 +4,7 @@
 # under the 10 GB per-repository Actions cache cap.
 schema  = 3
 profile = "rust-bin-app"            # a shipped Rust binary (a linker), not a PyPI distribution
-linter  = "forge-ci/ci.yml@788865a5f41a6394bf3923ed4e38e2444c9b5be3"
+linter  = "forge-ci/ci.yml@f89084d7683fd3313f7850b40ba4ee81337d3cd5"
 
 # ── Platforms ──────────────────────────────────────────────────────────────────
 # Taken from the `runs-on`/`target` pairs the workflows actually use. reld compiles
@@ -29,7 +29,7 @@ unit      = { run = "soldr cargo test",                     required = true }
 nextest   = { run = "soldr cargo nextest archive --locked --workspace" }
 py        = { run = "uv run --no-sync pytest ci/tests" }
 selfhost  = { run = "uv run --no-sync python ci/selfhost.py", cache = "none" }  # from zero: proves caches mask nothing
-dylint    = { run = "soldr cargo dylint --path dylints/ban_platform_cfg_outside_boundary --workspace -- --all-targets" }
+dylint    = { run = "soldr lint --check --only dylint --locked" }
 
 # ── Flows ──────────────────────────────────────────────────────────────────────
 [flow.pr]

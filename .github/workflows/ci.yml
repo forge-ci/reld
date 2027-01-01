@@ -130,7 +130,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 788865a5f41a6394bf3923ed4e38e2444c9b5be3
+          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
           path: .ci-lint
           persist-credentials: false
 
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 788865a5f41a6394bf3923ed4e38e2444c9b5be3
+          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
           path: .ci-lint
           sparse-checkout: ci_lint
           persist-credentials: false
@@ -249,8 +249,8 @@ jobs:
       - run: soldr cargo deny check licenses
       - name: Check Dylint crate formatting and --no-default-features boundary
         run: |
-          (cd "$DYLINT_DIR" && env -u RUSTUP_TOOLCHAIN soldr cargo fmt --check)
-          env -u RUSTUP_TOOLCHAIN soldr cargo dylint --path "$DYLINT_DIR" --workspace -- --all-targets --no-default-features
+          (cd "$DYLINT_DIR" && env -u RUSTUP_TOOLCHAIN soldr lint --check --only fmt)
+          env -u RUSTUP_TOOLCHAIN soldr lint --check --only dylint --locked --no-default-features
 
   dylint-tests:
     needs: [pool, ci-mode]
@@ -374,7 +374,7 @@ jobs:
             --profile minimal \
             --target ${{ matrix.musl_target }} \
             --component rustc-codegen-cranelift-preview
-          soldr rustup toolchain list | grep -q "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}"
+          soldr rustup toolchain list | grep "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}" >/dev/null
           printf 'fn main() {}\n' > "${RUNNER_TEMP}/nightly-smoke.rs"
           rustup run "${NIGHTLY_TOOLCHAIN}" rustc \
             -Zcodegen-backend=cranelift \
@@ -647,6 +647,11 @@ jobs:
   phase1-cross-build:
     needs: ci-mode
     name: Phase 1 cross build (linux -> ${{ matrix.name }})
+    # A rerun can reuse either matrix producer. Keep their attempt numbers
+    # separate so a retry of one platform cannot overwrite the other.
+    outputs:
+      phase1-tests-windows-msvc: ${{ steps.forge_artifact_handoff.outputs.phase1-tests-windows-msvc }}
+      phase1-tests-macos-arm64: ${{ steps.forge_artifact_handoff.outputs.phase1-tests-macos-arm64 }}
     # This producer builds only the Windows and macOS native test archives.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -697,7 +702,7 @@ jobs:
           nextest_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
           mkdir -p "${nextest_bin}"
           curl -fsSL --retry 3 "https://get.nexte.st/${NEXTEST_VERSION}/linux" | tar zxf - -C "${nextest_bin}"
-          soldr cargo nextest --version | grep -q "${NEXTEST_VERSION}"
+          soldr cargo nextest --version | grep "${NEXTEST_VERSION}" >/dev/null
 
       - name: Build phase-1 nextest archive via soldr
         shell: bash
@@ -745,6 +750,7 @@ jobs:
             --compress auto \
             --ttl-secs 21600 \
             "${path_args[@]}"; then
+            echo "${{ matrix.artifact }}=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
             echo "uploaded=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Forge artifact cache handoff failed for $key; falling back to actions/upload-artifact"
@@ -869,12 +875,14 @@ jobs:
       # Fails open to actions/download-artifact@v4 if unavailable or uploaded via fallback.
       - name: Fetch phase-1 package from Forge artifact cache
         id: forge_artifact_fetch
+        if: needs.phase1-cross-build.outputs[matrix.artifact] != ''
         shell: bash
         env:
+          PRODUCER_ATTEMPT: ${{ needs.phase1-cross-build.outputs[matrix.artifact] }}
           FORGE_ARTIFACT_CACHE_URL: https://artifacts.forge-ci.com
         run: |
           set -euo pipefail
-          key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"
+          key="reld/${GITHUB_RUN_ID}/${PRODUCER_ATTEMPT}/${{ matrix.artifact }}.tar"
           if uv run --no-sync python .github/scripts/forge_artifact_transfer.py fetch \
             --oidc \
             --extract \
@@ -929,7 +937,7 @@ jobs:
           esac
           mkdir -p "${nextest_bin}"
           curl -fsSL --retry 3 "${nextest_url}" | tar zxf - -C "${nextest_bin}"
-          soldr cargo nextest --version | grep -q "${NEXTEST_VERSION}"
+          soldr cargo nextest --version | grep "${NEXTEST_VERSION}" >/dev/null
 
       - name: Windows MSVC native tests
         if: matrix.kind == 'windows-msvc'
@@ -1152,7 +1160,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: 788865a5f41a6394bf3923ed4e38e2444c9b5be3
+          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
           path: .ci-lint
           persist-credentials: false
           sparse-checkout: ci_lint

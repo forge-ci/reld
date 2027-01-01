@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 PROOFT = "git+https://github.com/forge-ci/prooft@406c7f99b22fab11b8aee2b063eea33741e15fb5"
-CI_LINT = "git+https://github.com/forge-ci/ci.yml@788865a5f41a6394bf3923ed4e38e2444c9b5be3"
+CI_LINT = "git+https://github.com/forge-ci/ci.yml@f89084d7683fd3313f7850b40ba4ee81337d3cd5"
 BYPASS_FLAGS = frozenset({"-h", "--help", "--dry-run"})
 
 
