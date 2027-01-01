@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/allocator-benchmark.yml"
+      - "ci/soldr-linux.txt"
+      - "ci/rust.py"
       - "ci/allocator_benchmark.py"
       - "ci/allocator_benchmark.sh"
       - "ci/allocator_profile_runner.py"
@@ -41,8 +43,17 @@ jobs:
       - name: Install native benchmark tools
         run: |
           apt-get update
-          apt-get install --yes clang=1:14.0-55.7~deb12u1 time=1.9-0.2
+          apt-get install --yes python3-venv clang=1:14.0-55.7~deb12u1 time=1.9-0.2
           test "$(clang --version | head -1)" = "Debian clang version 14.0.6"
+
+      - name: Install verified Soldr wheel
+        run: |
+          python3 -m venv /tmp/reld-soldr
+          /tmp/reld-soldr/bin/pip install --require-hashes -r ci/soldr-linux.txt
+          # The pinned image starts with the minimal profile. Complete the
+          # toolchain before Soldr sets up its managed compile environment.
+          /tmp/reld-soldr/bin/soldr rustup component add --toolchain 1.98.1 rustfmt clippy
+          echo /tmp/reld-soldr/bin >> "$GITHUB_PATH"
 
       - name: Generate and verify exact candidate archive
         run: |

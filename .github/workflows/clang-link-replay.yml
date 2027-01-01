@@ -57,6 +57,7 @@ jobs:
       EVIDENCE_DIR: clang-replay-evidence
       REPLAY_WORKDIR: target/clang-link-replay
       RUSTUP_TOOLCHAIN: 1.98.1
+      SOLDR_LINKER: default
       CARGO_INCREMENTAL: "0"
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
     steps:
@@ -75,9 +76,18 @@ jobs:
           set -euo pipefail
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            zstd=1.5.4+dfsg2-5
+            python3-venv zstd=1.5.4+dfsg2-5
           rm -rf /var/lib/apt/lists/*
           zstd --version
+
+      - name: Install verified Soldr wheel
+        run: |
+          python3 -m venv /tmp/reld-soldr
+          /tmp/reld-soldr/bin/pip install --require-hashes -r ci/soldr-linux.txt
+          # The pinned image starts with the minimal profile. Complete the
+          # toolchain before Soldr sets up its managed compile environment.
+          /tmp/reld-soldr/bin/soldr rustup component add --toolchain 1.98.1 rustfmt clippy
+          echo /tmp/reld-soldr/bin >> "$GITHUB_PATH"
 
       - name: Validate immutable corpus lock
         run: >-
@@ -104,10 +114,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --release --package reld --bin reld \
+          soldr cargo build --locked --release --package reld --bin reld \
             --manifest-path "$RUNNER_TEMP/reld-baseline/Cargo.toml" \
             --target-dir "$RUNNER_TEMP/reld-baseline-target"
-          cargo build --locked --release --package reld --bin reld \
+          soldr cargo build --locked --release --package reld --bin reld \
             --manifest-path "$RUNNER_TEMP/reld-candidate/Cargo.toml" \
             --target-dir "$RUNNER_TEMP/reld-candidate-target"
           install -D "$RUNNER_TEMP/reld-baseline-target/release/reld" \

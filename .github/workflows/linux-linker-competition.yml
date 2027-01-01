@@ -64,6 +64,13 @@ jobs:
         with:
           toolchain: 1.98.1
 
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
+
       - name: Sync pinned Python tooling
         shell: bash
         run: uv sync --extra dev
@@ -118,8 +125,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reld-baseline" "$RUNNER_TEMP/reld-candidate" "$EVIDENCE_DIR"
-          rustc -Vv > "$EVIDENCE_DIR/rustc-version.txt"
-          cargo -V > "$EVIDENCE_DIR/cargo-version.txt"
+          soldr rustc -Vv > "$EVIDENCE_DIR/rustc-version.txt"
+          soldr cargo -V > "$EVIDENCE_DIR/cargo-version.txt"
           git archive "$BASELINE_SHA" | tar -xf - -C "$RUNNER_TEMP/reld-baseline"
           git archive HEAD | tar -xf - -C "$RUNNER_TEMP/reld-candidate"
           test ! -e "$RUNNER_TEMP/reld-baseline/.git"
@@ -133,10 +140,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --release --package reld --bin reld \
+          soldr cargo build --locked --release --package reld --bin reld \
             --manifest-path "$RUNNER_TEMP/reld-baseline/Cargo.toml" \
             --target-dir "$RUNNER_TEMP/reld-baseline-target"
-          cargo build --locked --release --package reld --bin reld \
+          soldr cargo build --locked --release --package reld --bin reld \
             --manifest-path "$RUNNER_TEMP/reld-candidate/Cargo.toml" \
             --target-dir "$RUNNER_TEMP/reld-candidate-target"
           install -D "$RUNNER_TEMP/reld-baseline-target/release/reld" "$EVIDENCE_DIR/baseline-reld"

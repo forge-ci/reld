@@ -9,7 +9,12 @@
 # `--cap-add=SYS_PTRACE --security-opt seccomp=unconfined`
 # See https://github.com/rr-debugger/rr/wiki/Docker
 
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS soldr-tool
+COPY ci/soldr-linux.txt /tmp/soldr-linux.txt
+RUN pip install --require-hashes -r /tmp/soldr-linux.txt && soldr --version
+
 FROM archlinux:base-20260628.0.549485 AS chef
+COPY --from=soldr-tool /usr/local/bin/soldr /usr/local/bin/soldr
 
 RUN pacman --noconfirm -Syu \
     wget \
@@ -46,7 +51,7 @@ RUN wget -qO- https://github.com/LukeMathWalker/cargo-chef/releases/download/v0.
 
 RUN wget https://sh.rustup.rs -O rustup-installer && \
     chmod +x rustup-installer && \
-    ./rustup-installer -y --default-toolchain 1.95.0
+    ./rustup-installer -y --default-toolchain 1.98.1
 
 ENV PATH="/root/.cargo/bin:$PATH"
 
@@ -59,9 +64,10 @@ WORKDIR /reld
 
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+RUN soldr cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS builder
 COPY --from=planner /reld/recipe.json recipe.json
-RUN cargo chef cook --all-targets --recipe-path recipe.json
+COPY rust-toolchain.toml ./
+RUN soldr cargo chef cook --all-targets --recipe-path recipe.json
 COPY . .

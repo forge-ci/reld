@@ -9,12 +9,12 @@ cargo-home = { scope = "machine" }
 
 [task.route]
 stack = "linux"
-cmd = "cargo test -p reld-core bridge::tests --no-default-features"
+cmd = "soldr cargo test -p reld-core bridge::tests --no-default-features"
 
 [task.smoke]
 stack = "linux"
-cmd = "python3 ci/linker_modes.py --platform linux --cargo-command cargo --report /tmp/linker-modes-linux.json"
+cmd = "python3 ci/linker_modes.py --platform linux --report /tmp/linker-modes-linux.json"
 
 [task.test]
 stack = "linux"
-cmd = "RELD_TEST_CONFIG=/reld/test-config-ci.toml cargo test --workspace"
+cmd = "RELD_TEST_CONFIG=/reld/test-config-ci.toml soldr cargo test --workspace"

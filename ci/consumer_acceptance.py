@@ -13,9 +13,19 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
+
+if __package__:
+    from ci.benchmark_assets import sha256_file
+    from ci.corpus import extract
+    from ci.rust import fresh_link_args
+else:
+    from benchmark_assets import sha256_file
+    from corpus import extract
+    from rust import fresh_link_args
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CMAKE_LINK_RULES = REPO_ROOT / "ci" / "cmake" / "reld-link-rules.cmake"
@@ -152,38 +162,61 @@ def require_exact_output(
 
 
 def rust_environment(
-    host: Host,
-    linker: Path,
-    target_dir: Path,
-    invocation_log: Path,
+    host: Host, target_dir: Path, invocation_log: Path
 ) -> dict[str, str]:
     env = os.environ.copy()
-    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
-    env.pop("RUSTFLAGS", None)
+    prefix = "CARGO_TARGET_" + host.target.upper().replace("-", "_")
+    for key in ("CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS", prefix + "_RUSTFLAGS"):
+        env.pop(key, None)
     env["CARGO_TARGET_DIR"] = str(target_dir)
-    key = "CARGO_TARGET_" + host.target.upper().replace("-", "_") + "_LINKER"
-    rustflags_key = (
-        "CARGO_TARGET_" + host.target.upper().replace("-", "_") + "_RUSTFLAGS"
-    )
-    if not host.rust_uses_compiler_wrapper:
-        env[key] = str(linker)
-        env.pop(rustflags_key, None)
-    else:
-        # Rust's direct linker flavors bypass the compiler driver, but a Rust consumer also needs
-        # the driver to add the host CRT and SDK inputs. Keep that driver and select the exact
-        # reld binary through clang's stable `-fuse-ld=` route; clang then hands reld raw linker
-        # argv rather than compiler-driver flags such as `-m64` or `-Wl,...`.
-        env[key] = "clang"
-        fuse_ld_flag = f"-Clink-arg=-fuse-ld={linker}"
-        env[rustflags_key] = fuse_ld_flag
-        # Cargo links host build scripts separately from the requested target. On a native host
-        # those scripts need the same compiler-wrapper route, so apply it at Cargo's
-        # highest-precedence environment layer.
-        env["CARGO_ENCODED_RUSTFLAGS"] = fuse_ld_flag
-        env["RUSTFLAGS"] = fuse_ld_flag
     env["RELD_LOG_ENGINE"] = "1"
     env["RELD_INVOCATION_LOG"] = str(invocation_log)
     return env
+
+
+def rust_command(host: Host, linker: Path, target_dir: Path) -> list[str]:
+    # Cargo forwards arguments after -- only to xsv. A fresh cfg forces the
+    # final rustc invocation even when a prior run populated the binary cache.
+    command = [
+        "soldr",
+        "cargo",
+        "rustc",
+        "--locked",
+        "--release",
+        "--bin",
+        RUST_CRATE,
+        "--target",
+        host.target,
+        "--target-dir",
+        str(target_dir),
+        "--",
+        *fresh_link_args(),
+    ]
+    if host.rust_uses_compiler_wrapper:
+        # Keep clang's CRT and SDK inputs while handing raw linker args to reld.
+        return [*command, "-Clinker=clang", f"-Clink-arg=-fuse-ld={linker}"]
+    return [*command, f"-Clinker={linker}"]
+
+
+def rust_source(work_dir: Path) -> Path:
+    # xsv 0.13.0 was published without Cargo.lock. Pin both the archive
+    # and the external fixture's resolution independently of the linker.
+    name = f"{RUST_CRATE}-{RUST_CRATE_VERSION}"
+    archive = work_dir / f"{name}.crate"
+    url = f"https://static.crates.io/crates/{RUST_CRATE}/{archive.name}"
+    with urllib.request.urlopen(url, timeout=120) as response:
+        archive.write_bytes(response.read())
+    if (
+        sha256_file(archive)
+        != "884ad28ba7c2d59ffe64dad30b38d45fadb747f07b465faa519ec25bfac97f5f"
+    ):
+        raise AcceptanceError(f"checksum mismatch for {archive.name}")
+    source = extract(archive, work_dir / "rust-source", name)
+    with (source / "Cargo.toml").open("a", encoding="utf-8") as manifest:
+        manifest.write("\n[workspace]\n")
+    shutil.copyfile(REPO_ROOT / "ci/e2e/xsv.lock", source / "Cargo.lock")
+    shutil.copyfile(REPO_ROOT / "rust-toolchain.toml", source / "rust-toolchain.toml")
+    return source
 
 
 def read_invocations(path: Path) -> list[dict[str, object]]:
@@ -267,7 +300,7 @@ def require_logged_rust_binary(
             candidates.append(output)
     if len(candidates) != 1:
         raise AcceptanceError(
-            f"cargo install {RUST_CRATE} logged {len(candidates)} matching final links; expected 1"
+            f"{RUST_CRATE} logged {len(candidates)} matching final links; expected 1"
         )
     if not candidates[0].is_file():
         raise AcceptanceError(f"logged Rust output is missing: {candidates[0]}")
@@ -276,36 +309,15 @@ def require_logged_rust_binary(
 
 def exercise_rust(host: Host, linker: Path, work_dir: Path) -> None:
     print(f"== Rust consumer: {RUST_CRATE} {RUST_CRATE_VERSION} ==", flush=True)
-    install_root = work_dir / "rust-install"
     target_dir = work_dir / "rust-target"
     invocation_log = work_dir / "rust-invocations.jsonl"
-    env = rust_environment(host, linker, target_dir, invocation_log)
+    env = rust_environment(host, target_dir, invocation_log)
     run_checked(
-        [
-            require_tool("cargo"),
-            "install",
-            RUST_CRATE,
-            "--version",
-            RUST_CRATE_VERSION,
-            "--locked",
-            "--root",
-            install_root,
-            "--target",
-            host.target,
-            "--target-dir",
-            target_dir,
-        ],
-        cwd=REPO_ROOT,
-        env=env,
+        rust_command(host, linker, target_dir), cwd=rust_source(work_dir), env=env
     )
-
-    require_logged_rust_binary(invocation_log, host, target_dir)
-
+    executable = require_logged_rust_binary(invocation_log, host, target_dir)
     sample = work_dir / "sample.csv"
     sample.write_text("name,value\nalpha,1\nbeta,2\n", encoding="utf-8")
-    executable = install_root / "bin" / f"{RUST_CRATE}{host.executable_suffix}"
-    if not executable.is_file():
-        raise AcceptanceError(f"installed Rust executable is missing: {executable}")
     executed = run_checked([executable, "count", sample], cwd=work_dir, env=env)
     require_exact_output(executed, stdout="2\n", description="xsv count")
 

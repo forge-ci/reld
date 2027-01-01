@@ -39,5 +39,6 @@ def test_baseline_builder_uses_isolated_exact_sha_worktree(tmp_path: Path, monke
         ISSUE_74_BASELINE_SHA,
     ]
     assert commands[1][-1] == ISSUE_74_BASELINE_SHA
+    assert commands[2][:3] == ["soldr", "cargo", "build"]
     assert "--locked" in commands[2]
     assert "--release" in commands[2]

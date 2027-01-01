@@ -1,0 +1,5 @@
+# Hash-pinned x86-64 and arm64 wheels for isolated images and native release builds.
+soldr==0.9.70 --hash=sha256:8fbf6517062671b95eedbde7a24f95e859b8d38b3921c3762912739f4277a999 \
+    --hash=sha256:64bbe19003fbfb9ead95d1076dfe48b19edef58610ea8284552132b29afd021d \
+    --hash=sha256:0040815917dc84c82f614d1d2531d1838e3ffb4170d3f1586c66350b513b5645 \
+    --hash=sha256:fc046ca1936045787de09c27b1a2c1a2de436a2763877498e673f8f20a36f0b1

@@ -18,6 +18,7 @@ from ci.consumer_acceptance import (
     require_logged_outputs,
     require_logged_rust_binary,
     require_tool,
+    rust_command,
     rust_environment,
 )
 
@@ -32,49 +33,34 @@ def test_external_consumers_are_immutably_pinned() -> None:
     assert PCRE2_TEST_TOOLS.is_file()
 
 
-def test_rust_environment_selects_exact_linker_and_audit_log(tmp_path: Path) -> None:
-    linker = tmp_path / "reld-link.exe"
-    invocation_log = tmp_path / "rust-invocations.jsonl"
-    target_dir = tmp_path / "target"
-
-    env = rust_environment(HOSTS["windows"], linker, target_dir, invocation_log)
-
-    assert env["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] == str(linker)
-    assert env["CARGO_TARGET_DIR"] == str(target_dir)
-    assert env["RELD_INVOCATION_LOG"] == str(invocation_log)
+@pytest.mark.parametrize("platform", ["linux", "macos", "windows"])
+def test_rust_link_selection_is_final_only(platform, tmp_path, monkeypatch):
+    host = HOSTS[platform]
+    linker = tmp_path / "linker with spaces" / "reld"
+    monkeypatch.setenv("CARGO_ENCODED_RUSTFLAGS", "-Clinker=stale")
+    monkeypatch.setenv("RUSTFLAGS", "-Clinker=stale")
+    env = rust_environment(host, tmp_path, tmp_path / "log.jsonl")
+    assert env["CARGO_TARGET_DIR"] == str(tmp_path)
+    assert env["RELD_INVOCATION_LOG"] == str(tmp_path / "log.jsonl")
     assert "CARGO_ENCODED_RUSTFLAGS" not in env
+    assert "RUSTFLAGS" not in env
+    assert all(str(linker) not in value for value in env.values())
 
-
-def test_linux_rust_environment_uses_clang_to_select_the_exact_linker(
-    tmp_path: Path,
-) -> None:
-    target_dir = tmp_path / "target"
-    linker = tmp_path / "reld"
-    env = rust_environment(HOSTS["linux"], linker, target_dir, tmp_path / "log.jsonl")
-
-    assert env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"] == "clang"
-    assert (
-        env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"]
-        == f"-Clink-arg=-fuse-ld={linker}"
-    )
-    assert env["CARGO_ENCODED_RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
-
-
-def test_macos_rust_environment_applies_direct_flavor_to_host_build_scripts(
-    tmp_path: Path,
-) -> None:
-    linker = tmp_path / "reld"
-    env = rust_environment(
-        HOSTS["macos"], linker, tmp_path / "target", tmp_path / "log.jsonl"
-    )
-
-    assert env["CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER"] == "clang"
-    assert (
-        env["CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"]
-        == f"-Clink-arg=-fuse-ld={linker}"
-    )
-    assert env["CARGO_ENCODED_RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
-    assert env["RUSTFLAGS"] == f"-Clink-arg=-fuse-ld={linker}"
+    command = rust_command(host, linker, tmp_path)
+    repeated = rust_command(host, linker, tmp_path)
+    separator = command.index("--")
+    assert command[:separator] == repeated[:separator]
+    assert command[separator:] != repeated[separator:]
+    assert command[:3] == ["soldr", "cargo", "rustc"]
+    assert "--locked" in command
+    assert command[command.index("--target") + 1] == host.target
+    assert command[command.index("--target-dir") + 1] == str(tmp_path)
+    final = command[command.index("--") + 1 :]
+    if platform == "windows":
+        assert f"-Clinker={linker}" in final
+    else:
+        assert "-Clinker=clang" in final
+        assert f"-Clink-arg=-fuse-ld={linker}" in final
 
 
 def test_tool_lookup_preserves_proxy_executable_name() -> None:
@@ -202,7 +188,12 @@ def test_three_platform_artifact_workflow_runs_consumer_acceptance() -> None:
     assert "runner: ubuntu-24.04" in workflow
     assert "runner: macos-15" in workflow
     assert "runner: windows-2022" in workflow
-    assert "cache: false" in workflow
+    setup = workflow.split("uses: forge-ci/setup-soldr@v0", 1)[1].split("\n      -", 1)[
+        0
+    ]
+    assert "cache: true" in setup
+    assert "cache-preset: full" in setup
+    assert 'built="${CARGO_TARGET_DIR:-target}/' in workflow
     assert "prebuild-deps: none" in workflow
     assert (
         'soldr cargo build --locked --release --target "${{ matrix.target }}" '

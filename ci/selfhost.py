@@ -23,6 +23,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+if __package__:
+    from ci.rust import cargo_argv, fresh_link_args
+else:
+    from rust import cargo_argv, fresh_link_args
+
 #: The linker writes its own version string here, so a generation linked by a different build of
 #: reld legitimately differs in this section and nowhere else.
 IDENTITY_SECTION = b".comment"
@@ -88,14 +93,32 @@ def differs_outside(
     ]
 
 
-def build(linker: Path | None, target_dir: Path, *, cargo: str = "cargo") -> Path:
+def build(linker: Path | None, target_dir: Path, *, cargo: str = "soldr cargo") -> Path:
     """Build release reld into `target_dir`, optionally linking it with `linker`."""
     env = dict(os.environ)
+    command = [
+        *cargo_argv(cargo, SelfHostError),
+        "rustc",
+        "--locked",
+        "--release",
+        "-p",
+        "reld",
+        "--bin",
+        "reld",
+        "--target-dir",
+        str(target_dir),
+    ]
     if linker is not None:
-        # reld is a pure linker, so it is driven by clang rather than named as rustc's linker.
-        env["RUSTFLAGS"] = f"-Clinker=clang -Clink-arg=--ld-path={linker.resolve()}"
+        command.extend(
+            [
+                "--",
+                "-Clinker=clang",
+                f"-Clink-arg=--ld-path={linker.resolve()}",
+                *fresh_link_args(),
+            ]
+        )
     result = subprocess.run(
-        [cargo, "build", "--release", "-p", "reld", "--target-dir", str(target_dir)],
+        command,
         env=env,
         capture_output=True,
         text=True,
@@ -145,7 +168,7 @@ def link_and_run_a_program(linker: Path, workdir: Path, *, cc: str = "clang") ->
 
 
 def run_gate(
-    root: Path, *, cargo: str = "cargo", cc: str = "clang"
+    root: Path, *, cargo: str = "soldr cargo", cc: str = "clang"
 ) -> list[Generation]:
     generations = [
         Generation(0, build(None, root / "gen0", cargo=cargo), "the host toolchain")
@@ -190,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("target/selfhost"),
         help="where to build the generations",
     )
-    parser.add_argument("--cargo", default=os.environ.get("CARGO_COMMAND", "cargo"))
+    parser.add_argument(
+        "--cargo", default=os.environ.get("CARGO_COMMAND", "soldr cargo")
+    )
     parser.add_argument("--cc", default="clang")
     args = parser.parse_args(argv)
 

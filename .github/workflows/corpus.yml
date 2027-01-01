@@ -95,6 +95,12 @@ jobs:
         run: uv sync --extra dev
 
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
 
       - name: Free runner disk
         if: runner.environment == 'github-hosted'
@@ -117,7 +123,7 @@ jobs:
         run: uv run --no-sync python -m pytest ci/tests/test_corpus.py -q
 
       - name: Build reld
-        run: cargo build --release --locked -p reld
+        run: soldr cargo build --release --locked -p reld
 
       # The script exits 0 when projects fail to link (that lowers the published rate) and
       # nonzero only on a missing input or when no project measured reld at all.

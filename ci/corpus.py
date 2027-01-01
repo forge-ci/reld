@@ -62,6 +62,7 @@ if str(_REPO_ROOT) not in sys.path:
 from ci._env import EnvKey, child_env, env_flag, snapshot  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 from ci.benchmark_assets import sha256_file  # noqa: E402
+from ci.rust import fresh_link_args  # noqa: E402
 from ci.selfhost import section_range  # noqa: E402
 
 SCHEMA_VERSION = 1
@@ -539,13 +540,15 @@ def attempt_env(
     ld_flags = ([f"--ld-path={linker}"] if linker else []) + list(project.ldflags)
     env["LDFLAGS"] = " ".join(ld_flags)
     if project.language == "rust":
-        env["RUSTFLAGS"] = (
-            f"-C linker={cc} -C link-arg=--ld-path={linker}"
-            if linker
-            else f"-C linker={cc}"
-        )
+        env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        env.pop("RUSTFLAGS", None)
         env["CARGO_TARGET_DIR"] = str(root / "target")
     return env
+
+
+def rust_link_args(cc: str, linker: Path | None) -> tuple[str, ...]:
+    args = ("--", f"-Clinker={cc}", *fresh_link_args())
+    return (*args, f"-Clink-arg=--ld-path={linker}") if linker else args
 
 
 def linked_by_reld(path: Path) -> bool:
@@ -588,6 +591,8 @@ def attempt(
 
     output_parts: list[str] = []
     for argv in project.build:
+        if project.language == "rust":
+            argv = (*argv, *rust_link_args(cc, linker))
         code, output = runner(argv, source_root, env, project.timeout_seconds)
         output_parts.append(output)
         if code != 0:
@@ -718,7 +723,7 @@ def runner_info(cc: str) -> dict[str, str]:
         "arch": platform.machine(),
         "image": f"{image_os} {image_version}".strip(),
         "cc": _first_line_of_version([cc, "--version"]),
-        "rustc": _first_line_of_version(["rustc", "--version"]),
+        "rustc": _first_line_of_version(["soldr", "rustc", "--version"]),
     }
 
 

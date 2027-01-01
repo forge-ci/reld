@@ -79,6 +79,12 @@ jobs:
         with:
           version: "0.12.3"
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
       - if: matrix.install_llvm
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2
         with:

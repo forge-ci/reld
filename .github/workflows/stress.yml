@@ -99,9 +99,15 @@ jobs:
         run: choco install llvm --no-progress -y
 
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
+      - uses: forge-ci/setup-soldr@v0
+        with:
+          toolchain: "1.98.1"
+          linker: platform-default
+          cache: true
+          prebuild-deps: none
 
       - name: Build stress harness
-        run: cargo build --release --bin reld-stress
+        run: soldr cargo build --release --bin reld-stress
 
       - name: Run stress
         shell: bash
@@ -113,7 +119,7 @@ jobs:
           if [ -n "${{ matrix.linker }}" ]; then
             args+=(--linker "${{ matrix.linker }}")
           fi
-          cargo run --release --bin reld-stress -- "${args[@]}"
+          soldr cargo run --release --bin reld-stress -- "${args[@]}"
 
       - name: Upload failing trees
         if: failure()

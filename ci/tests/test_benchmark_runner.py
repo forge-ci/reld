@@ -51,13 +51,14 @@ def test_profiles_use_default_codegen_units():
 
 def test_cargo_capture_command_builds_the_idiomatic_project_once():
     command = cargo_capture_command(
-        cargo="cargo",
+        cargo="soldr cargo",
         manifest=Path("ci/e2e/link-workload/Cargo.toml"),
         profile="linkbench-thin-lto",
         target_dir=Path("target/link-benchmark"),
     )
 
     assert command == [
+        "soldr",
         "cargo",
         "rustc",
         "--locked",
@@ -79,7 +80,7 @@ def test_cargo_capture_command_builds_the_idiomatic_project_once():
 
 def test_linux_capture_uses_clang_without_gccs_synthetic_lto_plugin():
     command = cargo_capture_command(
-        cargo="cargo",
+        cargo="soldr cargo",
         manifest=Path("ci/e2e/link-workload/Cargo.toml"),
         profile="linkbench-no-lto",
         target_dir=Path("target/link-benchmark"),
@@ -100,7 +101,7 @@ def test_capture_timeout_is_reported_as_benchmark_failure(tmp_path: Path, monkey
     with pytest.raises(BenchmarkError, match="no-LTO compilation/capture exceeded 12s"):
         runner_module.capture_final_link(
             CONFIGURATIONS[0],
-            cargo="cargo",
+            cargo="soldr cargo",
             manifest=tmp_path / "Cargo.toml",
             target_dir=tmp_path / "target",
             environment={},
@@ -164,7 +165,7 @@ def test_each_configuration_is_replayed_then_released_before_the_next_capture(
         manifest=tmp_path / "Cargo.toml",
         workdir=tmp_path / "work",
         target_dir=tmp_path / "target",
-        cargo="cargo",
+        cargo="soldr cargo",
         trials=3,
         warmup=1,
         log=StringIO(),
@@ -372,7 +373,7 @@ def test_linux_output_mode_report_retains_metadata_samples_sizes_and_phases(
             manifest=tmp_path / "Cargo.toml",
             workdir=tmp_path / "work",
             target_dir=tmp_path / "target",
-            cargo="cargo",
+            cargo="soldr cargo",
             trials=3,
             warmup=1,
             log=StringIO(),
@@ -834,7 +835,7 @@ def test_quarantine_cleanup_runs_after_all_timed_links(tmp_path: Path, monkeypat
 
 
 def test_cargo_capture_command_rejects_shell_fragments():
-    with pytest.raises(BenchmarkError, match="must name one executable"):
+    with pytest.raises(BenchmarkError, match="must be soldr cargo"):
         cargo_capture_command(
             cargo="cargo --locked",
             manifest=Path("Cargo.toml"),

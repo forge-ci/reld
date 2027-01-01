@@ -24,6 +24,11 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import TextIO
 
+if __package__:
+    from ci.rust import cargo_argv, fresh_link_args
+else:
+    from rust import cargo_argv, fresh_link_args
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = REPO_ROOT / "ci" / "e2e" / "link-workload" / "Cargo.toml"
 BENCHMARK_PACKAGE = "linkbench-app"
@@ -98,10 +103,8 @@ def cargo_capture_command(
     target_dir: Path,
     linker: str | None = None,
 ) -> list[str]:
-    if not cargo or any(character.isspace() for character in cargo):
-        raise BenchmarkError("CARGO_COMMAND must name one executable")
     command = [
-        cargo,
+        *cargo_argv(cargo, BenchmarkError),
         "rustc",
         "--locked",
         "--manifest-path",
@@ -493,12 +496,13 @@ def capture_final_link(
         target_dir=target_dir,
         linker=linker,
     )
+    command.extend(fresh_link_args())
     print(f"capturing {configuration.label}: {' '.join(command)}", file=log, flush=True)
     try:
         completed = subprocess.run(
             command,
             cwd=manifest.parent,
-            env=environment,
+            env={**environment, "SOLDR_TIMESTAMP_LINES": "0"},
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1211,7 +1215,7 @@ def main(argv: list[str] | None = None) -> int:
                 manifest=args.manifest.resolve(),
                 workdir=args.workdir.resolve(),
                 target_dir=args.target_dir.resolve(),
-                cargo=os.environ.get("CARGO_COMMAND", "cargo"),
+                cargo=os.environ.get("CARGO_COMMAND", "soldr cargo"),
                 trials=args.trials,
                 warmup=args.warmup,
                 log=log,
