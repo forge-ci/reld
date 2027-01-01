@@ -22,6 +22,7 @@ class ReleaseEvent(Enum):
     PUSH = "push"
     PULL_REQUEST = "pull_request"
     WORKFLOW_DISPATCH = "workflow_dispatch"
+    SCHEDULE = "schedule"
     OTHER = "other"
 
 
@@ -120,9 +121,9 @@ def compute_release_plan(
     else:
         tag = input_tag.strip() or f"v{cargo_version}"
         dry_run = input_dry_run.strip().lower() != "false"
-        # A PR validates its own pipeline, so it builds its own commit; a
-        # manual dispatch for an already-tagged version rebuilds that tag.
-        if event is not ReleaseEvent.PULL_REQUEST and tag_exists_locally:
+        # The nightly validates main, so it builds its own commit; a manual
+        # dispatch for an already-tagged version rebuilds that tag.
+        if event is ReleaseEvent.WORKFLOW_DISPATCH and tag_exists_locally:
             checkout_ref = tag
         else:
             checkout_ref = sha
@@ -137,8 +138,9 @@ def compute_release_plan(
     # Authenticode signing needs an OIDC subject Azure Artifact Signing trusts
     # (refs/heads/main, tags, environments). A pull_request run's subject is not
     # one of those (and fork PRs get no secrets), so a PR validates the unsigned
-    # pipeline; every other run signs or fails.
-    sign = event is not ReleaseEvent.PULL_REQUEST
+    # pipeline, and so does the nightly dry run, which publishes nothing; every
+    # other run signs or fails.
+    sign = event not in (ReleaseEvent.PULL_REQUEST, ReleaseEvent.SCHEDULE)
 
     return ReleasePlan(
         version=cargo_version,
@@ -184,10 +186,8 @@ def main(argv: list[str] | None = None) -> int:
         if is_tag_push
         else (args.input_tag.strip() or f"v{version}")
     )
-    tag_exists = (
-        event is not ReleaseEvent.PULL_REQUEST
-        and not is_tag_push
-        and _git_tag_exists(candidate_tag)
+    tag_exists = event is ReleaseEvent.WORKFLOW_DISPATCH and _git_tag_exists(
+        candidate_tag
     )
     try:
         plan = compute_release_plan(

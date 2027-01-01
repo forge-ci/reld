@@ -1,17 +1,12 @@
 name: Linker artifacts
 
-# Cost deferral: not on pull_request. The PR/merge queue is Linux-only (`CI summary`);
-# this lane runs on push to main, nightly/weekly schedule, and workflow_dispatch.
+# Nightly and on dispatch only: never on a pull request, the merge queue or a
+# push, because it starts macOS or Windows runners (GEN-047).
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "agents/**"
-      - "docs/**"
-      - "LICENSE*"
-      - "NOTICE"
   workflow_dispatch:
+  schedule:
+    # Nightly: macOS and Windows runners are never used on pushes (GEN-047).
+    - cron: "13 6 * * *"
 
 # One live run per workflow per ref: a new push to a branch or PR cancels the
 # superseded run instead of queuing behind it in the shared account-wide runner
