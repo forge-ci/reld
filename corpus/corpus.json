@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T17:37:20Z",
+  "generated_at": "2027-01-01T17:43:49Z",
   "reld": {
-    "commit": "2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3",
-    "version": "Reld 0.2.4 2e2f89e2e9afdc6d57c1167fa5c6c732bfea13d3-modified (compatible with GNU linkers)"
+    "commit": "3d698cd655ac48f136bf70ecf7d04a3674e645aa",
+    "version": "Reld 0.2.4 3d698cd655ac48f136bf70ecf7d04a3674e645aa-modified (compatible with GNU linkers)"
   },
   "runner": {
-    "name": "dell-jw09673-dyn-forge-ci-19-jit-4bcd77c780627c22",
+    "name": "dell-jw09673-dyn-forge-ci-19-jit-0fd026b954b2665b",
     "os": "Linux",
     "arch": "x86_64",
     "image": "ubuntu26 20261012.163.1",
@@ -36,7 +36,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 2.2
+      "seconds": 2.3
     },
     {
       "name": "zlib-static",
@@ -68,7 +68,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 20.9
+      "seconds": 20.1
     },
     {
       "name": "fmt",
@@ -118,7 +118,7 @@
       "stage": null,
       "first_line": null,
       "control": "not_run",
-      "seconds": 12.1
+      "seconds": 11.6
     }
   ]
 }
