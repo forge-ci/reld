@@ -303,10 +303,10 @@ jobs:
         run: soldr rustup run nightly-2026-11-13 cargo test
 
   phase1-native:
-    needs: [pool, ci-mode]
+    needs: ci-mode
     name: Phase 1 / ${{ matrix.name }}
     # The x64 fixture needs the pinned Noble LLVM packages and Ubuntu 24.04 sources.
-    runs-on: ${{ matrix.os == 'ubuntu-24.04' && vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
       PHASE1_UPSTREAM_FAILED: "false"
