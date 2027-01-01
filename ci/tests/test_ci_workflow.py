@@ -877,11 +877,11 @@ def test_soldr_checks_drain_stdout_under_pipefail():
 HOSTED_NATIVE_JOBS = ("phase1-cross-build", "phase1-native-run", "cross-release")
 PR_REQUIRED = (
     "CI mode",
-    "Dylint unit and UI tests",
     "Python",
     "Phase 1 / linux-gnu x86_64",
 )
 NATIVE_REQUIRED = (
+    "Dylint unit and UI tests",
     "Phase 1 / linux-gnu aarch64",
     "Phase 1 / windows-gnu x86_64",
     "Phase 1 cross build (linux -> windows-msvc)",
@@ -926,7 +926,7 @@ def test_native_jobs_are_gated_on_the_typed_plan_and_required_names_exist() -> N
     text = WORKFLOW.read_text()
     blocks = _job_blocks(text)
     gate = "if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_native_matrix }}"
-    for job in ("phase1-cross-build", "cross-release"):
+    for job in ("phase1-cross-build", "cross-release", "dylint-tests"):
         assert gate in blocks[job], f"{job} must be planned off PR and queue"
     # Skipped with its producer through the implicit success() condition.
     assert "needs: phase1-cross-build" in blocks["phase1-native-run"]

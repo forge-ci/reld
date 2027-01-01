@@ -35,15 +35,6 @@ on:
   schedule:
     # Nightly, offset off the hour to avoid the Actions rush.
     - cron: "37 6 * * *"
-  push:
-    branches: [main]
-    paths:
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "ci/cross_ship_metrics.py"
-      - "ci/tests/test_cross_ship_metrics.py"
-      - ".github/workflows/cross-ship.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
@@ -300,9 +291,6 @@ jobs:
   host-run:
     name: Host run / ${{ matrix.name }}
     needs: cross-build
-    # Native runners: nightly and dispatch only. Pushes keep the Linux cross
-    # links above, which write and check the PE and Mach-O outputs.
-    if: ${{ github.event_name != 'push' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:

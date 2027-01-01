@@ -146,7 +146,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
+          ref: 9cef2535f7d5a0aff07d9604ea07e2ab6e242c3a
           path: .ci-lint
           persist-credentials: false
 
@@ -184,7 +184,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
+          ref: 9cef2535f7d5a0aff07d9604ea07e2ab6e242c3a
           path: .ci-lint
           sparse-checkout: ci_lint
           persist-credentials: false
@@ -266,6 +266,9 @@ jobs:
   dylint-tests:
     needs: [pool, ci-mode]
     name: Dylint unit and UI tests
+    # GEN-047: `cargo test` compiles and links, so nightly and release only.
+    # Every change path still runs the library itself in `lint`.
+    if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_native_matrix }}
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
@@ -1163,7 +1166,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
-          ref: f89084d7683fd3313f7850b40ba4ee81337d3cd5
+          ref: 9cef2535f7d5a0aff07d9604ea07e2ab6e242c3a
           path: .ci-lint
           persist-credentials: false
           sparse-checkout: ci_lint

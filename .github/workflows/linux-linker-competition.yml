@@ -3,16 +3,10 @@ name: Linux linker competition
 # Dedicated same-run Linux ELF evidence. This workflow neither publishes history nor redefines
 # the cross-platform trend chart: its report is the only source for competitive wall/RSS claims.
 # Cost deferral: not on pull_request. The PR/merge queue is Linux-only (`CI summary`);
-# this lane runs on push to main, nightly/weekly schedule, and workflow_dispatch.
+# this lane builds the product, so it runs nightly and by workflow_dispatch (GEN-047).
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "agents/**"
-      - "docs/**"
-      - "LICENSE*"
-      - "NOTICE"
+  schedule:
+    - cron: "3 7 * * *"
   workflow_dispatch:
     inputs:
       baseline_sha:
@@ -29,9 +23,9 @@ permissions:
 
 jobs:
   replay-linux:
-    # Every push to main is measured against its own parent (`github.event.before`); a
+    # The nightly run measures main against main as it was 24 hours earlier; a
     # dispatch measures against an explicit baseline. Never runs on pull_request.
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # RSS measurement needs a writable delegated cgroup-v2 root on the hosted VM.
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -72,12 +66,10 @@ jobs:
         shell: bash
         env:
           INPUT_BASELINE_SHA: ${{ inputs.baseline_sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            BASELINE_SHA="$PUSH_BEFORE_SHA"
-            test "$BASELINE_SHA" = "$PUSH_BEFORE_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            BASELINE_SHA="$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)"
           else
             BASELINE_SHA="$INPUT_BASELINE_SHA"
           fi
