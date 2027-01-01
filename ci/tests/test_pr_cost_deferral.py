@@ -70,4 +70,6 @@ def test_cross_ship_push_keeps_linux_cross_links_but_starts_no_native_runner() -
     cross = text[text.index("\n  cross-build:\n") : text.index("\n  host-run:\n")]
     assert "runs-on: ubuntu-24.04" in cross
     assert "if:" not in cross.split("steps:")[0]
-    assert re.search(r'cron: "\d+ \d+ \* \* \*"', triggers("cross-ship.yml")), "not nightly"
+    assert re.search(r'cron: "\d+ \d+ \* \* \*"', triggers("cross-ship.yml")), (
+        "not nightly"
+    )
