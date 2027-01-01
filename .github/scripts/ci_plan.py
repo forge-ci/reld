@@ -32,6 +32,13 @@ def parse_ci_event(raw: str) -> CiEvent:
         return CiEvent.OTHER
 
 
+class LegKind(Enum):
+    """Which `phase1-native` steps a leg runs."""
+
+    LINUX_GNU = "linux-gnu"
+    WINDOWS_GNU = "windows-gnu"
+
+
 class Phase1LegWire(TypedDict, total=False):
     """One `phase1-native` matrix entry."""
 
@@ -49,7 +56,7 @@ class Phase1Leg:
     """A native build-and-test leg; `musl_target` and `ubuntu_archive` are Linux only."""
 
     name: str
-    kind: str
+    kind: LegKind
     os: str
     target: str
     arch: str
@@ -59,7 +66,7 @@ class Phase1Leg:
     def to_wire(self) -> Phase1LegWire:
         wire: Phase1LegWire = {
             "name": self.name,
-            "kind": self.kind,
+            "kind": self.kind.value,
             "os": self.os,
             "target": self.target,
             "arch": self.arch,
@@ -75,7 +82,7 @@ class Phase1Leg:
 # linker, so its ELF output is proved by running it, not by lint.
 LINUX_X64_LEG = Phase1Leg(
     name="linux-gnu x86_64",
-    kind="linux-gnu",
+    kind=LegKind.LINUX_GNU,
     os="ubuntu-24.04",
     target="x86_64-unknown-linux-gnu",
     arch="x86_64",
@@ -87,7 +94,7 @@ LINUX_X64_LEG = Phase1Leg(
 NIGHTLY_LEGS = (
     Phase1Leg(
         name="linux-gnu aarch64",
-        kind="linux-gnu",
+        kind=LegKind.LINUX_GNU,
         os="ubuntu-24.04-arm",
         target="aarch64-unknown-linux-gnu",
         arch="aarch64",
@@ -96,7 +103,7 @@ NIGHTLY_LEGS = (
     ),
     Phase1Leg(
         name="windows-gnu x86_64",
-        kind="windows-gnu",
+        kind=LegKind.WINDOWS_GNU,
         os="windows-2022",
         target="x86_64-pc-windows-gnu",
         arch="x86_64",

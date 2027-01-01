@@ -16,7 +16,9 @@ import argparse
 import json
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TypedDict
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -50,7 +52,16 @@ def blockers(jobs: list[dict]) -> list[tuple[str, str]]:
     )
 
 
-def required_jobs(plan: str, *, skip_lint: str) -> tuple[str, ...]:
+class JobWire(TypedDict):
+    """The two fields of a run attempt's job that the gate reads."""
+
+    name: str
+    conclusion: str | None
+
+
+def parse_required_jobs(  # pyrighter: edge
+    plan: str, *, skip_lint: str
+) -> tuple[str, ...]:
     """Job names the plan says must succeed; an unreadable plan raises (fail closed).
 
     `Lint` is required unless `ci-mode` verified an attestation for this tree.
@@ -63,19 +74,19 @@ def required_jobs(plan: str, *, skip_lint: str) -> tuple[str, ...]:
     return required if skip_lint == "true" else (*required, "Lint")
 
 
-def unproven(jobs: list[dict], required: tuple[str, ...]) -> list[str]:
+def unproven(jobs: Sequence[JobWire], required: tuple[str, ...]) -> list[str]:
     """Required names that are missing, skipped or unsuccessful.
 
     A called run prefixes its job names with the caller job's name.
     """
-    missing = []
+    missing: list[str] = []
     for name in required:
         found = [
             job
             for job in jobs
             if job["name"] == name or job["name"].endswith(f" / {name}")
         ]
-        if not found or any(job.get("conclusion") != "success" for job in found):
+        if not found or any(job["conclusion"] != "success" for job in found):
             missing.append(name)
     return missing
 
@@ -119,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-lint", default="")
     args = parser.parse_args(argv)
     try:
-        required = required_jobs(args.plan, skip_lint=args.skip_lint)
+        required = parse_required_jobs(args.plan, skip_lint=args.skip_lint)
     except ValueError as error:
         print(f"::error::{GATE}: unreadable CI plan: {error}")
         return 1

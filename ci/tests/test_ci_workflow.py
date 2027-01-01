@@ -958,11 +958,11 @@ def test_ci_summary_accepts_reusable_workflow_job_names() -> None:
 
 def test_ci_summary_requires_lint_unless_an_attestation_skipped_it() -> None:
     plan = json.dumps({"required_jobs": list(PR_REQUIRED)})
-    assert ci_summary.required_jobs(plan, skip_lint="") == (*PR_REQUIRED, "Lint")
-    assert ci_summary.required_jobs(plan, skip_lint="true") == PR_REQUIRED
+    assert ci_summary.parse_required_jobs(plan, skip_lint="") == (*PR_REQUIRED, "Lint")
+    assert ci_summary.parse_required_jobs(plan, skip_lint="true") == PR_REQUIRED
     for broken in ("", "{}", "not json", '{"required_jobs": []}'):
         with pytest.raises(ValueError):
-            ci_summary.required_jobs(broken, skip_lint="true")
+            ci_summary.parse_required_jobs(broken, skip_lint="true")
 
 
 def test_release_requires_the_full_matrix_for_the_released_commit() -> None:
@@ -998,15 +998,20 @@ def test_release_requires_the_full_matrix_for_the_released_commit() -> None:
     ],
 )
 def test_nightly_report_names_every_job_that_did_not_pass(needs, failed) -> None:
-    assert nightly_report.failed_needs(json.dumps(needs)) == failed
+    assert (
+        nightly_report.failures(nightly_report.parse_needs(json.dumps(needs))) == failed
+    )
 
 
 def test_nightly_report_reads_the_latest_scheduled_run_of_other_lanes() -> None:
     runs = json.dumps([{"conclusion": "timed_out", "url": "https://example/1"}])
-    assert nightly_report.failed_run("a.yml", runs) == [
-        "a.yml: timed_out (https://example/1)"
+    assert nightly_report.failures(nightly_report.parse_runs("a.yml", runs)) == [
+        "a.yml (https://example/1): timed_out"
     ]
-    assert nightly_report.failed_run("a.yml", "[]") == []
+    assert nightly_report.parse_runs("a.yml", "[]") == ()
+    issues = json.dumps([{"number": 7, "title": nightly_report.TITLE}])
+    assert nightly_report.parse_open_issue(issues) == 7
+    assert nightly_report.parse_open_issue("[]") is None
     for name in nightly_report.OTHER_NIGHTLIES:
         assert "schedule:" in (WORKFLOW.parent / name).read_text(), name
 

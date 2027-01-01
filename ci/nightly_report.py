@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 TITLE = "Nightly validation failed"
 OTHER_NIGHTLIES = (
@@ -24,22 +25,43 @@ OTHER_NIGHTLIES = (
 PASSING = frozenset({"success", "skipped"})
 
 
-def failed_needs(needs: str) -> list[str]:
-    """Names of this run's jobs that did not pass."""
-    return sorted(
-        f"release.yml job `{name}`: {job.get('result')}"
-        for name, job in json.loads(needs).items()
-        if job.get("result") not in PASSING
+@dataclass(frozen=True)
+class Outcome:
+    """A job or run that has finished."""
+
+    label: str
+    conclusion: str
+
+    def failed(self) -> bool:
+        return self.conclusion not in PASSING
+
+
+def parse_needs(needs: str) -> tuple[Outcome, ...]:  # pyrighter: edge
+    """This run's jobs, from `toJSON(needs)`."""
+    return tuple(
+        Outcome(f"release.yml job `{name}`", str(job.get("result")))
+        for name, job in sorted(json.loads(needs).items())
     )
 
 
-def failed_run(workflow: str, runs: str) -> list[str]:
-    """The latest completed scheduled run of `workflow`, if it did not pass."""
-    return [
-        f"{workflow}: {run['conclusion']} ({run['url']})"
-        for run in json.loads(runs)[:1]
-        if run["conclusion"] not in PASSING
-    ]
+def parse_runs(workflow: str, runs: str) -> tuple[Outcome, ...]:  # pyrighter: edge
+    """`gh run list --json=conclusion,url` output for `workflow`."""
+    return tuple(
+        Outcome(f"{workflow} ({run['url']})", str(run["conclusion"]))
+        for run in json.loads(runs)
+    )
+
+
+def parse_open_issue(issues: str) -> int | None:  # pyrighter: edge
+    """Number of the open issue this script owns, if there is one."""
+    for issue in json.loads(issues):
+        if issue["title"] == TITLE:
+            return int(issue["number"])
+    return None
+
+
+def failures(outcomes: Sequence[Outcome]) -> list[str]:
+    return [f"{o.label}: {o.conclusion}" for o in outcomes if o.failed()]
 
 
 def _gh(args: Sequence[str]) -> str:
@@ -52,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--needs", required=True)
     args = parser.parse_args(argv)
-    failures = failed_needs(args.needs)
+    found = failures(parse_needs(args.needs))
     for workflow in OTHER_NIGHTLIES:
         runs = _gh(
             [
@@ -65,13 +87,13 @@ def main(argv: list[str] | None = None) -> int:
                 "--json=conclusion,url",
             ]
         )
-        failures += failed_run(workflow, runs)
-    if not failures:
+        found += failures(parse_runs(workflow, runs))
+    if not found:
         print("nightly: nothing failed")
         return 0
-    body = "\n".join(f"- {failure}" for failure in failures)
-    body = f"{body}\n\nReported by {TITLE.lower()} check in release.yml."
-    found = json.loads(
+    lines = "\n".join(f"- {failure}" for failure in found)
+    body = f"{lines}\n\nReported by the nightly dry run in release.yml."
+    existing = parse_open_issue(
         _gh(
             [
                 "issue",
@@ -82,11 +104,10 @@ def main(argv: list[str] | None = None) -> int:
             ]
         )
     )
-    existing = [issue["number"] for issue in found if issue["title"] == TITLE]
-    if existing:
-        print(_gh(["issue", "comment", str(existing[0]), f"--body={body}"]))
-    else:
+    if existing is None:
         print(_gh(["issue", "create", f"--title={TITLE}", f"--body={body}"]))
+    else:
+        print(_gh(["issue", "comment", str(existing), f"--body={body}"]))
     return 0
 
 
