@@ -74,6 +74,14 @@ def parse_required_jobs(  # pyrighter: edge
     return required if skip_lint == "true" else (*required, "Lint")
 
 
+def parse_jobs(items: list[dict]) -> list[JobWire]:  # pyrighter: edge
+    """The API's job objects, narrowed to what `unproven` reads."""
+    return [
+        JobWire(name=str(item["name"]), conclusion=item.get("conclusion"))
+        for item in items
+    ]
+
+
 def unproven(jobs: Sequence[JobWire], required: tuple[str, ...]) -> list[str]:
     """Required names that are missing, skipped or unsuccessful.
 
@@ -153,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         for name, conclusion in blocked:
             print(f"::error::  {name}: {conclusion}")
         return 1
-    missing = unproven(jobs, required)
+    missing = unproven(parse_jobs(jobs), required)
     if missing:
         print(f"::error::{GATE}: planned job(s) did not succeed: {', '.join(missing)}")
         return 1

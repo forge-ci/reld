@@ -942,7 +942,7 @@ def test_native_jobs_are_gated_on_the_typed_plan_and_required_names_exist() -> N
 
 @pytest.mark.parametrize("conclusion", ["skipped", "cancelled", "failure", None])
 def test_ci_summary_requires_every_planned_job_to_succeed(conclusion) -> None:
-    jobs = [{"name": name, "conclusion": "success"} for name in PR_REQUIRED]
+    jobs = [ci_summary.JobWire(name=name, conclusion="success") for name in PR_REQUIRED]
     assert ci_summary.unproven(jobs, PR_REQUIRED) == []
     jobs[-1]["conclusion"] = conclusion
     assert ci_summary.unproven(jobs, PR_REQUIRED) == [PR_REQUIRED[-1]]
@@ -951,7 +951,8 @@ def test_ci_summary_requires_every_planned_job_to_succeed(conclusion) -> None:
 
 def test_ci_summary_accepts_reusable_workflow_job_names() -> None:
     jobs = [
-        {"name": f"Full matrix / {n}", "conclusion": "success"} for n in PR_REQUIRED
+        ci_summary.JobWire(name=f"Full matrix / {n}", conclusion="success")
+        for n in PR_REQUIRED
     ]
     assert ci_summary.unproven(jobs, PR_REQUIRED) == []
 
