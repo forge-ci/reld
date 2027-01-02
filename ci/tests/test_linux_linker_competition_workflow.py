@@ -33,11 +33,12 @@ def test_competition_workflow_requires_exact_pr_or_manual_baseline_sha() -> None
 
     assert "baseline_sha:" in text
     assert "required: true" in text
-    assert "--before='24 hours ago' HEAD" in text
-    assert "^[0-9a-f]{40}$" in text
-    assert 'git rev-parse --verify "$BASELINE_SHA^{commit}"' in text
-    assert 'git archive "$BASELINE_SHA" | tar -xf -' in text
-    assert "git archive HEAD | tar -xf -" in text
+    resolve = text.index("ci.competition_steps baseline")
+    assert '--event "$GITHUB_EVENT_NAME"' in text[resolve:]
+    assert '--requested "$INPUT_BASELINE_SHA"' in text[resolve:]
+    export = text.index("ci.source_pair export")
+    assert resolve < export
+    assert '--baseline "$BASELINE_SHA"' in text[export:]
 
 
 def test_competition_workflow_pins_actions_rust_and_comparator_provisioning() -> None:
@@ -62,9 +63,9 @@ def test_competition_workflow_preflights_a_delegated_cgroup_v2_root() -> None:
 
     assert "CGROUP_ROOT:" in text
     assert "/sys/fs/cgroup" in text
-    assert "cgroup.controllers" in text
-    assert "cgroup.subtree_control" in text
-    assert "+memory +cpu" in text
+    preflight = text.index('ci.competition_steps cgroup-up --root "$CGROUP_ROOT"')
+    assert preflight < text.index("ci.linux_linker_competition self-test")
+    assert 'ci.competition_steps cgroup-down --root "$CGROUP_ROOT"' in text
     assert "VENV_PYTHON: ${{ github.workspace }}/.venv/bin/python" in text
     assert (
         "REPLAY_PROVENANCE_ENV: "
@@ -88,11 +89,8 @@ def test_competition_workflow_preflights_a_delegated_cgroup_v2_root() -> None:
 def test_competition_workflow_builds_non_git_relds_and_replays_exact_contract() -> None:
     text = workflow_text()
 
-    assert text.count("cargo build --locked --release --package reld --bin reld") == 2
-    assert 'test ! -e "$RUNNER_TEMP/reld-baseline/.git"' in text
-    assert 'test ! -e "$RUNNER_TEMP/reld-candidate/.git"' in text
-    assert 'rustc -Vv > "$EVIDENCE_DIR/rustc-version.txt"' in text
-    assert 'cargo -V > "$EVIDENCE_DIR/cargo-version.txt"' in text
+    assert "--record-toolchain" in text
+    assert text.index("ci.source_pair export") < text.index("ci.source_pair build")
     assert "ci.linux_linker_competition replay" in text
     assert 'sudo --non-interactive --preserve-env="$REPLAY_PROVENANCE_ENV"' in text
     assert '"$VENV_PYTHON" -m ci.linux_linker_competition replay' in text
@@ -123,7 +121,8 @@ def test_competition_workflow_renders_and_uploads_same_run_evidence_without_hist
     assert '--report "$REPORT"' in text
     assert '--output-dir "$RENDER_DIR"' in text
     assert '--summary-output "$SUMMARY_OUTPUT"' in text
-    assert 'cat "$SUMMARY_OUTPUT" >> "$GITHUB_STEP_SUMMARY"' in text
+    assert "ci.competition_steps summary" in text
+    assert '--destination "$GITHUB_STEP_SUMMARY"' in text
     assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in text
     assert "if: always()" in text
     assert "if: failure()" in text

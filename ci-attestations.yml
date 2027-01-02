@@ -5,10 +5,10 @@ lanes:
     stage: lint
     # The porcelain adapter stamps individual steps. This aggregate lane
     # attests rust/all/lint only after every hosted lint check succeeds.
-    run: [bash, ci/static_gate.sh, lint]
+    run: [python3, -m, ci.static_gate, lint]
   py-static:
     stage: lint
-    run: [bash, ci/static_gate.sh, py-static]
+    run: [python3, -m, ci.static_gate, py-static]
 gates:
   rust/all/lint: {lane: rust}
   python/all/pyrighter: {lane: py-static}

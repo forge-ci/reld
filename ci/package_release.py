@@ -51,7 +51,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
+def main() -> None:  # noqa: C901
     args = parse_args()
     ext = args.binary_ext
     archive_stem = f"reld-v{args.version}-{args.triple}"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import platform
 import shutil
 import sys
 from pathlib import Path
@@ -12,6 +11,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey, env_flag  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 
@@ -29,7 +29,7 @@ def is_root() -> bool:
 
 def reclaim(paths: tuple[Path, ...] = REMOVABLE_RUNNER_PATHS) -> None:
     if (
-        platform.system() != "Linux"
+        not host_platform.is_linux()
         or not env_flag(EnvKey.GITHUB_ACTIONS)
         or env_get(EnvKey.RUNNER_ENVIRONMENT) != "github-hosted"
     ):

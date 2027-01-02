@@ -13,7 +13,7 @@ def test_cleanup_is_restricted_to_explicit_ephemeral_runner_paths(
         path.mkdir()
         (path / "payload").write_bytes(b"x")
 
-    monkeypatch.setattr(free_disk.platform, "system", lambda: "Linux")
+    monkeypatch.setattr("ci.host_platform.sys.platform", "linux")
     monkeypatch.setattr(free_disk, "is_root", lambda: True)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
@@ -26,7 +26,7 @@ def test_cleanup_is_restricted_to_explicit_ephemeral_runner_paths(
 
 
 def test_cleanup_refuses_non_github_hosts(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(free_disk.platform, "system", lambda: "Linux")
+    monkeypatch.setattr("ci.host_platform.sys.platform", "linux")
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
     try:
@@ -38,7 +38,7 @@ def test_cleanup_refuses_non_github_hosts(tmp_path: Path, monkeypatch):
 
 
 def test_cleanup_refuses_self_hosted_runners(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(free_disk.platform, "system", lambda: "Linux")
+    monkeypatch.setattr("ci.host_platform.sys.platform", "linux")
     monkeypatch.setattr(free_disk, "is_root", lambda: True)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")

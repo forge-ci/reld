@@ -115,6 +115,7 @@ impl RelaxationKind {
 }
 
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 pub const fn relocation_type_from_raw(
     r_type: object::elf::RelocationType,
 ) -> Option<RelocationKindInfo> {

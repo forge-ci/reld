@@ -143,24 +143,53 @@ cache  = "machine"
 
 # ── Allowlists ─────────────────────────────────────────────────────────────────
 [allow]
-workflows         = { "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
-actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login"]
+workflows         = { "allocator-benchmark.yml" = ["schedule", "workflow_dispatch"], "auto-queue.yml" = ["workflow_run", "schedule", "workflow_dispatch"], "benchmark-stats.yml" = ["push", "schedule", "workflow_dispatch"], "clang-link-replay.yml" = ["workflow_dispatch"], "corpus.yml" = ["workflow_run", "workflow_dispatch"], "linux-linker-competition.yml" = ["schedule", "workflow_dispatch"], "release-site.yml" = ["workflow_run", "workflow_dispatch"], "sanitizers.yml" = ["schedule", "workflow_dispatch"], "scale-gate-linux.yml" = ["schedule", "workflow_dispatch"], "selfhost-linux.yml" = ["push:main", "schedule", "workflow_dispatch"], "stress.yml" = ["schedule", "workflow_dispatch"], "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
+actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login", "actions/cache", "actions/setup-python", "actions/upload-pages-artifact", "actions/deploy-pages", "dtolnay/rust-toolchain", "taiki-e/install-action", "KyleMayes/install-llvm-action", "ilammy/msvc-dev-cmd"]
 # Azure Artifact Signing (Authenticode) for the Windows release archives: azure/login is OIDC
 # (no client secret); these are org-level coordinates, not credentials (release.yml build-cross).
 secrets           = ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_SIGNING_PROFILE", "AZURE_SIGN_PUBLISHER"]
-# reld calls `zackees/setup-soldr` directly from workflow steps (no composite
-# wrapper action), so `only-in` stays empty and the wrapper check does not apply.
-setup-soldr       = { only-in = "", require = { solo-toolchain-cache = "false", cook-delta = "false" } }
+# Every workflow goes through this wrapper, which fixes the two settings below.
+setup-soldr       = { only-in = ".github/actions/soldr", require = { solo-toolchain-cache = "false", cook-delta = "false" } }
 setup-uv          = { require = { save-cache = "plan" } }
 tools             = ["soldr", "cargo", "uv", "python3", "git"]
 platform-selector = "crates/reld/src/platform.rs"
-platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**"]
+platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**", "crates/reld-core/src/platforms/**", "ci/host_platform.py", "ci/e2e/link-workload/crates/app/src/platforms/**"]
 # actions: write (SEC-002): cache-maint, plus the merge queue's cancel-superseded
 # and cache-janitor jobs (GEN-022, forge-ci/ci.yml#409/#405).
 # id-token: write: Azure Artifact Signing (release/build-cross) and Forge artifact
 # cache OIDC exchange (phase1-cross-build/phase1-native-run, forge-ci/forge-ci.com#81).
-permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run", "full-matrix"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor", "full-matrix"], "issues: write" = ["nightly-report"] }
+permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run", "full-matrix"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor", "full-matrix"], "issues: write" = ["nightly-report"], "pull-requests: write" = ["auto-queue"], "pull-requests: read" = ["ci-mode", "reuse-decision"], "contents: write" = ["aggregate", "publish"] }
 
 # ── Publish ────────────────────────────────────────────────────────────────────
 # reld ships release binaries and a release site; it publishes nothing to PyPI.
 [publish]
+
+# ── Exceptions ─────────────────────────────────────────────────────────────────
+[[exceptions]]
+rule   = "GEN-005"
+path   = "crates/reld-core/src/save-dir-prelude.sh"
+reason = "Product source, not CI logic: save_dir.rs embeds this text in the run-with script that RELD_SAVE_DIR writes for users to replay a link."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+[[exceptions]]
+rule   = "RUST-005"
+path   = "crates/reld/tests"
+reason = "Listing the test binaries needs a [rust] table, and RUST-011 then requires every feature to be `dep:<private crate>`. reld's features choose the engines and plugins it ships, and the `library` role that allows them is refused for an application."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+# The jobs are phase1-cross-build and phase1-native-run.
+[[exceptions]]
+rule   = "SEC-002"
+path   = ".github/workflows/ci.yml"
+reason = "The cross-built test archive goes to the native runner through the forge-ci artifact service, which authenticates the two jobs with their OIDC token. They publish nothing."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+[[exceptions]]
+rule   = "REL-007"
+path   = ".github/workflows/ci.yml"
+reason = "ci-summary lists the jobs of its own run attempt (GITHUB_RUN_ID) and reads no earlier run. The rule matches the `/actions/runs` URL. The two real cases in this file are limited to main and to pull requests."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"

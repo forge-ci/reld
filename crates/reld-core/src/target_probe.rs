@@ -1090,6 +1090,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn target_probe_picks_engine_before_format() {
         let wrapper_bitcode = {
             let mut bytes = vec![0xDE, 0xC0, 0x17, 0x0B];
@@ -1564,6 +1565,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn foreign_arch_trigger_matches_native_set() {
         struct TriggerCase {
             label: &'static str,

@@ -18,32 +18,28 @@ jobs:
     # Route on forge-quick (isolated from the Dell pool; unset FORGE_QUICK_LABELS falls back to hosted).
     runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       pool-unavailable: ${{ steps.signal.outputs.pool-unavailable }}
     steps:
-      - name: Evaluate pool eligibility
-        id: gate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Check Signal
+        id: signal
         env:
           POOL_LABELS: ${{ vars.FORGE_POOL_LABELS }}
           POOL_MODE: ${{ vars.FORGE_POOL_MODE }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ -n "$POOL_LABELS" ] && [ "$POOL_MODE" != "hosted" ] && [ "$EVENT_NAME" != "pull_request_target" ] && { [ "$EVENT_NAME" != "pull_request" ] || [ "$PR_HEAD_REPO" = "$REPO" ]; }; then
-            printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
-          else
-            printf 'eligible=false\n' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Check Signal
-        id: signal
-        if: ${{ steps.gate.outputs.eligible == 'true' }}
-        env:
-          FLEET_ORG: ${{ github.repository_owner }}
-          FLEET_LABELS: ${{ vars.FORGE_POOL_LABELS }}
-        # Reuse the soldr#4421 availability check. Unknown status keeps jobs on the pool.
-        run: curl --fail --silent --show-error --max-time 10 -o "$RUNNER_TEMP/fleet_route.py" https://raw.githubusercontent.com/forge-ci/soldr/ba0886d12539ce9f98cd41cbe4c9ed86366a187c/.github/scripts/fleet_route.py && python3 "$RUNNER_TEMP/fleet_route.py" || echo '::warning::Dell dispatcher status unknown'
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -m ci.pool_signal
+          --labels "$POOL_LABELS"
+          --mode "$POOL_MODE"
+          --event "${{ github.event_name }}"
+          --repo "${{ github.repository }}"
+          --head-repo "$HEAD_REPO"
+          --github-output "$GITHUB_OUTPUT"
 
   replay-linux:
     needs: pool
@@ -66,73 +62,45 @@ jobs:
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.12.3"
           python-version: "3.12.11"
 
       - name: Install pinned archive decoder
-        shell: bash
-        run: |
-          set -euo pipefail
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            zstd=1.5.4+dfsg2-5
-          rm -rf /var/lib/apt/lists/*
-          zstd --version
+        run: python3 -m ci.apt_install --no-install-recommends zstd=1.5.4+dfsg2-5
 
       - name: Validate immutable corpus lock
         run: >-
           uv run --no-project --python 3.12.11
           python -m ci.clang_link_replay validate-lock --lock "$CORPUS_LOCK"
 
+      - name: Trust the checkout inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Export controlled non-git source trees
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          test "$(git rev-parse "$BASELINE_SHA")" = "$BASELINE_SHA"
-          mkdir -p "$RUNNER_TEMP/reld-baseline" "$RUNNER_TEMP/reld-candidate" "$EVIDENCE_DIR"
-          git archive "$BASELINE_SHA" | tar -xf - -C "$RUNNER_TEMP/reld-baseline"
-          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/reld-candidate"
-          test ! -e "$RUNNER_TEMP/reld-baseline/.git"
-          test ! -e "$RUNNER_TEMP/reld-candidate/.git"
-          git archive --format=tar --output="$EVIDENCE_DIR/baseline-source.tar" "$BASELINE_SHA"
-          git archive --format=tar --output="$EVIDENCE_DIR/candidate-source.tar" HEAD
-          sha256sum "$EVIDENCE_DIR/baseline-source.tar" \
-            "$EVIDENCE_DIR/candidate-source.tar" | tee "$EVIDENCE_DIR/source-archives.sha256"
+        run: >-
+          uv run --no-project --python 3.12.11 python -m ci.source_pair export
+          --baseline "$BASELINE_SHA"
+          --work "$RUNNER_TEMP"
+          --evidence "$EVIDENCE_DIR"
 
       - name: Build baseline and candidate with identical provenance
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build --locked --release --package reld --bin reld \
-            --manifest-path "$RUNNER_TEMP/reld-baseline/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/reld-baseline-target"
-          cargo build --locked --release --package reld --bin reld \
-            --manifest-path "$RUNNER_TEMP/reld-candidate/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/reld-candidate-target"
-          install -D "$RUNNER_TEMP/reld-baseline-target/release/reld" \
-            "$EVIDENCE_DIR/baseline-reld"
-          install -D "$RUNNER_TEMP/reld-candidate-target/release/reld" \
-            "$EVIDENCE_DIR/candidate-reld"
-          "$EVIDENCE_DIR/baseline-reld" --version > "$EVIDENCE_DIR/baseline-version.txt"
-          "$EVIDENCE_DIR/candidate-reld" --version > "$EVIDENCE_DIR/candidate-version.txt"
-          cmp "$EVIDENCE_DIR/baseline-version.txt" "$EVIDENCE_DIR/candidate-version.txt"
-          grep -F "non-git-build" "$EVIDENCE_DIR/baseline-version.txt"
-          sha256sum "$EVIDENCE_DIR/baseline-reld" "$EVIDENCE_DIR/candidate-reld" \
-            | tee "$EVIDENCE_DIR/linkers.sha256"
+        run: >-
+          uv run --no-project --python 3.12.11 python -m ci.source_pair build
+          --work "$RUNNER_TEMP"
+          --evidence "$EVIDENCE_DIR"
+          --checksums linkers.sha256
 
       - name: Acquire, verify, and replay immutable final link
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-project --python 3.12.11 \
-            python -m ci.clang_link_replay replay \
-            --lock "$CORPUS_LOCK" \
-            --baseline "$EVIDENCE_DIR/baseline-reld" \
-            --candidate "$EVIDENCE_DIR/candidate-reld" \
-            --workdir "$REPLAY_WORKDIR" \
-            --report "$EVIDENCE_DIR/replay-report.json" \
-            2>&1 | tee "$EVIDENCE_DIR/replay.log"
+        run: >-
+          uv run --no-project --python 3.12.11 python -m ci.run_logged
+          --log "$EVIDENCE_DIR/replay.log" --
+          python -m ci.clang_link_replay replay
+          --lock "$CORPUS_LOCK"
+          --baseline "$EVIDENCE_DIR/baseline-reld"
+          --candidate "$EVIDENCE_DIR/candidate-reld"
+          --workdir "$REPLAY_WORKDIR"
+          --report "$EVIDENCE_DIR/replay-report.json"
 
       - name: Upload replay and artifact-identity evidence
         if: always()

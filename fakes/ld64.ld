@@ -1,9 +1,11 @@
-#!/usr/bin/env bash
-set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ -x "${repo_root}/target/release/reld" ]]; then
-  reld="${repo_root}/target/release/reld"
-else
-  reld="${repo_root}/target/debug/reld"
-fi
-exec "${reld}" -flavor darwin "$@"
+#!/usr/bin/env python3
+"""Run this checkout's reld as the darwin linker (used through a compiler's `-B`)."""
+
+import os
+import sys
+from pathlib import Path
+
+target = Path(__file__).resolve().parents[1] / "target"
+release = target / "release" / "reld"
+reld = release if os.access(release, os.X_OK) else target / "debug" / "reld"
+os.execv(reld, [str(reld), "-flavor", "darwin", *sys.argv[1:]])

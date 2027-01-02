@@ -56,6 +56,7 @@ fn read_riscv_attributes_fields(object: &crate::Binary) -> Result<FieldValues> {
     Ok(values)
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn parse_riscv_attributes(data: &[u8]) -> Result<ParsedAttributes> {
     ensure!(!data.is_empty(), ".riscv.attributes section is empty");
     ensure!(

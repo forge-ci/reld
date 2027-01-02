@@ -6,7 +6,7 @@ WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "linker-modes.y
 def test_workflow_covers_linux_and_windows_without_hosted_macos() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "runner: ubuntu-24.04" in text
-    assert "runner: windows-2022" in text
+    assert "runner: windows-2025" in text
     for platform in ("linux", "windows"):
         assert f"platform: {platform}" in text
     # A starved hosted macOS queue cancelled this lane unrun (run 41520908436).

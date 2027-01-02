@@ -179,6 +179,7 @@ fn loc_for_global_expr<'data>(
 
 impl<'data> LayoutRulesBuilder<'data> {
     /// Records information about any sections and symbols declared by the linker script.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     pub(crate) fn process_linker_script<P: Platform>(
         &mut self,
         input: &InputLinkerScript<'data>,

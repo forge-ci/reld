@@ -107,6 +107,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 pub fn compute<'data, P: Platform, A: Arch<Platform = P>, F: FileSystem>(
     symbol_db: SymbolDb<'data, A::Platform>,
     mut per_symbol_flags: PerSymbolFlags,
@@ -1876,6 +1877,7 @@ fn compute_symbols_and_layouts<'data, P: Platform>(
         .collect()
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn compute_segment_layout<'data, P: Platform>(
     section_layouts: &OutputSectionMap<OutputRecordLayout>,
     output_sections: &OutputSections<P>,
@@ -3429,6 +3431,7 @@ impl<'data, P: Platform> PreludeLayoutState<'data, P> {
         )
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn determine_header_sizes(
         &mut self,
         total_sizes: &OutputSectionPartMap<u64>,
@@ -5180,6 +5183,7 @@ type RescanCandidates = Vec<Vec<SmallVec<[(usize, u64); 16]>>>;
 /// Run one pass of the relaxation scan across all groups/objects.  Returns the total number of
 /// bytes newly deleted in this pass together with the set of sections that should be rescanned on
 /// the next iteration.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn relaxation_scan_pass<'data, A: Arch>(
     group_states: &mut [GroupState<'data, A::Platform>],
     section_part_layouts: &OutputSectionPartMap<OutputRecordLayout>,
@@ -5414,6 +5418,7 @@ fn perform_iterative_relaxation<'data, A: Arch>(
     Ok(())
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn compute_layout_sections<'data, P: Platform>(
     sizes: &OutputSectionPartMap<u64>,
     output_sections: &OutputSections<'data, P>,
@@ -6088,6 +6093,7 @@ impl<'data, P: Platform> ObjectLayout<'data, P> {
 /// Performs layout of sections and segments then makes sure that the loadable segments don't
 /// overlap and that sections don't overlap.
 #[test]
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn test_no_disallowed_overlaps() {
     use crate::OsFileSystem;
     use crate::elf::Elf64;

@@ -32,6 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import child_env  # noqa: E402
 from ci.benchmark_assets import extract_archive, sha256_file  # noqa: E402
 
@@ -220,7 +221,7 @@ def _require_string_map(value: object, name: str) -> dict[str, str]:
     return result
 
 
-def parse_lock(lock: Mapping[str, object]) -> CorpusLock:
+def parse_lock(lock: Mapping[str, object]) -> CorpusLock:  # noqa: C901
     """Validate and parse the immutable-corpus lock into a frozen :class:`CorpusLock`."""
     if lock.get("schema_version") != LOCK_SCHEMA_VERSION:
         raise ReplayError(f"schema_version must be {LOCK_SCHEMA_VERSION}")
@@ -464,7 +465,7 @@ def _download_archive(url: str, destination: Path) -> None:
         with (
             urllib.request.urlopen(request) as response,
             destination.open("wb") as output,
-        ):  # noqa: S310
+        ):
             shutil.copyfileobj(response, output, length=CHUNK)
     except OSError as error:
         raise ReplayError(
@@ -749,7 +750,7 @@ def run_replay(
 ) -> dict[str, object]:
     """Gate two baseline/two candidate outputs, then time ~30 seconds of candidate links."""
     parsed = parse_lock(lock)
-    if sys.platform != "linux":
+    if not host_platform.is_linux():
         raise ReplayError("the immutable Clang corpus replay is Linux-only")
     for role, linker in (
         (ContenderRole.BASELINE, baseline),

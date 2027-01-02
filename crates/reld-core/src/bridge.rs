@@ -1037,6 +1037,7 @@ fn is_gcc_default_plugin_opt(value: &str) -> bool {
         .is_some_and(|name| name == "lto-wrapper")
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn collect_requested_capabilities(
     args: impl IntoIterator<Item = OsString>,
     requirements: &mut Vec<Requirement>,
@@ -3454,6 +3455,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn reld_only_flags_never_reach_child() {
         // One representative spelling per `Stripped` value kind (see `StrippedValueKind`):
         // `Required` flags use both the `=value` and split `flag value` spellings, `Optional`

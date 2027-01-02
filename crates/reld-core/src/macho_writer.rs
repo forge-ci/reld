@@ -380,6 +380,7 @@ fn split_segment_command_buffer(
     Ok((command, sections))
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_segment_commands(layout: &MachOLayout, load_commands: &mut &mut [u8]) -> Result {
     let load_cmd_err = |()| error!("Invalid LOAD_COMMANDS allocation");
     let pagezero_segment = take_mut(load_commands)?;

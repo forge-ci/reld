@@ -1,6 +1,7 @@
 mod archive;
 mod audit;
 mod model;
+mod platforms;
 mod report;
 mod rules;
 mod store;

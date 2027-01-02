@@ -31,6 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey, EnvSnapshot, child_env, snapshot  # noqa: E402
 from ci.benchmark_assets import sha256_file  # noqa: E402
 from ci.clang_link_replay import (  # noqa: E402
@@ -503,7 +504,7 @@ def _safe_extract(archive_path: Path, destination: Path) -> None:
         ) from error
 
 
-def provision_comparators(
+def provision_comparators(  # noqa: C901
     lock: Mapping[str, object],
     output_dir: Path,
     *,
@@ -1582,8 +1583,8 @@ def write_evidence(report: Mapping[str, object], report_path: Path) -> None:
     _atomic_write(report_path, json.dumps(report, indent=2, sort_keys=True) + "\n")
 
 
-def run_replay(args: argparse.Namespace) -> dict[str, object]:
-    if sys.platform != "linux":
+def run_replay(args: argparse.Namespace) -> dict[str, object]:  # noqa: C901
+    if not host_platform.is_linux():
         raise CompetitionError("Linux competitive replay is Linux-only")
     if (
         args.samples < MIN_SAMPLES

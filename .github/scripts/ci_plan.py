@@ -104,7 +104,7 @@ NIGHTLY_LEGS = (
     Phase1Leg(
         name="windows-gnu x86_64",
         kind=LegKind.WINDOWS_GNU,
-        os="windows-2022",
+        os="windows-2025",
         target="x86_64-pc-windows-gnu",
         arch="x86_64",
     ),
@@ -136,6 +136,8 @@ class CiPlanWire(TypedDict):
     run_native_matrix: bool
     phase1_matrix: list[Phase1LegWire]
     required_jobs: list[str]
+    save_cache: bool
+    cache_key_pr: str
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,8 @@ class CiPlan:
     run_native_matrix: bool
     phase1_matrix: tuple[Phase1Leg, ...]
     required_jobs: tuple[str, ...]
+    save_cache: bool
+    cache_key_pr: str
 
     def to_wire(self) -> CiPlanWire:
         return {
@@ -155,10 +159,18 @@ class CiPlan:
             "run_native_matrix": self.run_native_matrix,
             "phase1_matrix": [leg.to_wire() for leg in self.phase1_matrix],
             "required_jobs": list(self.required_jobs),
+            "save_cache": self.save_cache,
+            "cache_key_pr": self.cache_key_pr,
         }
 
 
-def compute_ci_plan(*, event_name: str, ref: str, full_matrix: bool = False) -> CiPlan:
+def compute_ci_plan(
+    *,
+    event_name: str,
+    ref: str,
+    full_matrix: bool = False,
+    pr_number: int | None = None,
+) -> CiPlan:
     """Compute downstream gating flags for `ci.yml` from raw GitHub event context."""
     event = parse_ci_event(event_name)
     # `full_matrix` is set by release.yml, which calls ci.yml for the exact
@@ -170,6 +182,9 @@ def compute_ci_plan(*, event_name: str, ref: str, full_matrix: bool = False) -> 
         required_jobs=REQUIRED_JOBS + (NATIVE_REQUIRED_JOBS if native else ()),
         run_reuse_decision=event is CiEvent.PUSH and ref == "refs/heads/main",
         run_cache_janitor=event is not CiEvent.PULL_REQUEST and not full_matrix,
+        # ci.toml: main is the only cache writer.
+        save_cache=ref == "refs/heads/main",
+        cache_key_pr=f"pr-{pr_number}" if pr_number is not None else "",
     )
 
 
@@ -183,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--event-name", required=True)
     parser.add_argument("--ref", required=True)
     parser.add_argument("--full-matrix", default="")
+    parser.add_argument("--pr-number", default="")
     parser.add_argument("--github-output", type=Path, default=None)
     args = parser.parse_args(argv)
 
@@ -190,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
         event_name=args.event_name,
         ref=args.ref,
         full_matrix=args.full_matrix == "true",
+        pr_number=int(args.pr_number) if args.pr_number else None,
     )
     payload = json.dumps(plan.to_wire(), separators=(",", ":"), sort_keys=True)
     if args.github_output is not None:

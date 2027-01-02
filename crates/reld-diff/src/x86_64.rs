@@ -65,6 +65,7 @@ impl Arch for X86_64 {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn possible_relaxations_do(
         r_type: Self::RType,
         section_kind: SectionKind,

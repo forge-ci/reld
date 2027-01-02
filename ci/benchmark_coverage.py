@@ -95,7 +95,7 @@ class CoverageResult:
         return not self.violations
 
 
-def check_coverage(
+def check_coverage(  # noqa: C901
     report: Report, target: str, *, require_canonical_scenarios: bool = True
 ) -> CoverageResult:
     result = CoverageResult(target)

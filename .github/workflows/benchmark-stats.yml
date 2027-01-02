@@ -43,7 +43,7 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/benchmark_plan.py::BenchmarkPlan
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
       - name: Compute benchmark plan
@@ -81,13 +81,13 @@ jobs:
         # the typed planner selects which targets it runs for.
         include: ${{ fromJSON(needs.plan.outputs.plan || '{}').cross_drivers }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: recursive
 
       - name: Setup Soldr (prepare cross toolchain)
         id: setup
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
           cross-targets: ${{ matrix.target }}
           linker: fast
@@ -96,29 +96,17 @@ jobs:
           prebuild-deps: soldr-cook
 
       - name: Cross-compile reld front door via blessed front door
-        shell: bash
-        run: |
-          set -euxo pipefail
-          soldr build --package reld --bin ${{ matrix.bin }} --release --locked \
-            --target "${{ matrix.target }}"
-          mkdir -p package
-          built="$(find "target/${{ matrix.target }}/release" -maxdepth 1 -type f \
-            \( -name '${{ matrix.bin }}' -o -name '${{ matrix.bin }}.exe' \) -print -quit)"
-          test -n "$built"
-          cp "$built" "package/${{ matrix.executable }}"
+        run: python3 -m ci.cross_ship build
+          --bin ${{ matrix.bin }}
+          --target "${{ matrix.target }}"
+          --executable "${{ matrix.executable }}"
 
       - name: Verify cross artifact format
-        shell: bash
-        run: |
-          set -euxo pipefail
-          test -s "package/${{ matrix.executable }}"
-          file "package/${{ matrix.executable }}"
-          case "${{ matrix.target }}" in
-            x86_64-pc-windows-msvc) file "package/${{ matrix.executable }}" | grep -q 'PE32' ;;
-            aarch64-apple-darwin)   file "package/${{ matrix.executable }}" | grep -q 'Mach-O' ;;
-          esac
+        run: python3 -m ci.cross_ship verify
+          --target "${{ matrix.target }}"
+          --executable "${{ matrix.executable }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
           path: package/${{ matrix.executable }}
@@ -141,15 +129,16 @@ jobs:
           || 'macos-15' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
           version: "0.12.3"
 
       - name: Sync Python tooling
         shell: bash
-        run: uv sync --extra dev
+        run: uv sync --no-install-project --extra dev
 
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
@@ -170,18 +159,7 @@ jobs:
 
       - name: Install Linux linkers
         if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang lld mold python3-pil
-          # Pinned: wild-linker 0.11.0 (2026-10-24) requires rustc >= 1.99 and broke this
-          # step against the pinned 1.98.1 toolchain. Matches the wild pin in ci/linker_setup.py.
-          cargo install --locked wild-linker --version 0.9.0
-          ln -sf "$(command -v wild)" "$HOME/.cargo/bin/ld.wild"
-          for l in ld.lld ld.mold ld.wild; do
-            command -v "$l" >/dev/null || { echo "::error::$l missing"; exit 1; }
-          done
+        run: uv run --no-sync python -m ci.benchmark_setup linux-linkers
 
       - name: Install Windows linkers
         if: runner.os == 'Windows'
@@ -190,29 +168,22 @@ jobs:
 
       - name: Install macOS linkers
         if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          export HOMEBREW_NO_REQUIRE_TAP_TRUST=1
-          brew untap aws/tap || true
-          brew install llvm lld
-          {
-            echo "$(brew --prefix llvm)/bin"
-            echo "$(brew --prefix lld)/bin"
-          } >> "$GITHUB_PATH"
-          command -v clang
-          command -v ld64.lld
+        run: uv run --no-sync python -m ci.benchmark_setup macos-linkers --github-path "$GITHUB_PATH"
+
+      - name: Setup Soldr
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/soldr
+        with:
+          linker: platform-default
+          prebuild-deps: none
 
       - name: Build Linux native reld shim
         if: runner.os == 'Linux'
-        shell: bash
-        env:
-          CARGO_COMMAND: cargo
-        run: |
-          set -euo pipefail
-          $CARGO_COMMAND build --release -p reld
-          bash ci/install-driver-shims.sh release
+        run: soldr cargo build --locked --release -p reld
+
+      - name: Install Linux linker flavor shims
+        if: runner.os == 'Linux'
+        run: uv run --no-sync python -m ci.install_driver_shims release
 
       - name: Build exact Linux issue baseline
         if: runner.os == 'Linux'
@@ -225,34 +196,25 @@ jobs:
 
       - name: Download Windows COFF reld front door (cross-built)
         if: runner.os == 'Windows'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: benchmark-driver-windows-msvc
           path: target/release
 
       - name: Verify downloaded Windows COFF reld front door
         if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f target/release/reld-link.exe
-          echo "Using cross-built COFF bridge driver: target/release/reld-link.exe"
+        run: uv run --no-sync python -m ci.benchmark_setup verify-driver target/release/reld-link.exe
 
       - name: Download macOS Mach-O reld front door (cross-built)
         if: runner.os == 'macOS'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: benchmark-driver-macos-arm64
           path: target/release
 
       - name: Verify downloaded macOS Mach-O reld front door
         if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x target/release/ld64.reld
-          test -x target/release/ld64.reld
-          echo "Using cross-built Mach-O bridge driver: target/release/ld64.reld"
+        run: uv run --no-sync python -m ci.benchmark_setup verify-driver target/release/ld64.reld
 
       - name: Run benchmark
         shell: bash
@@ -276,32 +238,29 @@ jobs:
           --output-mode-report benchmark-output/output-modes.json
           --trials 3 --warmup 1
 
+      # Fails if an expected linker for this platform reports n/a, or if a linker that is
+      # pending on purpose slipped to a bare n/a. Prints the expected and measured linkers to
+      # the log and the job summary (#63).
       - name: Assert benchmark coverage (no silent n/a for expected linkers)
-        shell: bash
         env:
           TARGET: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          # Fails the build if any expected linker for this platform reports n/a, or if a
-          # pending-by-design linker slipped to a bare n/a. Prints the expected-vs-measured
-          # table to the log and the job step summary (#63).
-          uv run --no-sync python -m ci.benchmark_coverage \
-            --input-log "benchmark-output/benchmark.log" --target "$TARGET"
+        run: >-
+          uv run --no-sync python -m ci.benchmark_coverage
+          --input-log benchmark-output/benchmark.log
+          --target "$TARGET"
 
       - name: Report per-target timings and metadata
         if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f benchmark-output/benchmark.log
-          uv run --no-sync python -m ci.benchmark_stats \
-            --input-log benchmark-output/benchmark.log --summary-only \
-            --metadata-output benchmark-output/metadata.json \
-            --publish-outcome "raw benchmark artifact uploaded; aggregation pending"
+        run: >-
+          uv run --no-sync python -m ci.benchmark_stats
+          --input-log benchmark-output/benchmark.log
+          --summary-only
+          --metadata-output benchmark-output/metadata.json
+          --publish-outcome "raw benchmark artifact uploaded, aggregation pending"
 
       - name: Upload raw benchmark log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: benchmark-log-${{ matrix.target }}
           path: |
@@ -322,14 +281,16 @@ jobs:
     outputs:
       plan: ${{ steps.gate.outputs.plan }} # ci-plan: .github/scripts/benchmark_plan.py::AggregateGatePlan
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
       - name: Compute aggregate gate
         id: gate
+        env:
+          RUN_AGGREGATE: ${{ fromJSON(needs.plan.outputs.plan || '{}').run_aggregate }}
         run: >-
           ./.github/scripts/benchmark_plan.py aggregate-gate
-          --run-aggregate "${{ fromJSON(needs.plan.outputs.plan || '{}').run_aggregate }}"
+          --run-aggregate "$RUN_AGGREGATE"
           --benchmark-result "${{ needs.benchmark.result }}"
           --github-output "$GITHUB_OUTPUT"
 
@@ -344,22 +305,23 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
           version: "0.12.3"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.x"
 
       - name: Sync Python tooling
         shell: bash
-        run: uv sync --extra dev
+        run: uv sync --no-install-project --extra dev
 
       - name: Download benchmark logs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: benchmark-log-*
           path: benchmark-input
@@ -376,18 +338,19 @@ jobs:
           --output-root benchmark-stats
           --history-base-url "https://raw.githubusercontent.com/${{ github.repository }}/benchmark-stats"
 
-      - name: Assert generated README block and artifact freshness
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-sync python -m ci.benchmark_stats --check-readme README.md
-          uv run --no-sync python -m ci.benchmark_stats \
-            --verify-current-outputs benchmark-stats --expected-sha "$GITHUB_SHA" \
-            --max-age-seconds 7200
+      - name: Assert generated README block
+        run: uv run --no-sync python -m ci.benchmark_stats --check-readme README.md
+
+      - name: Assert artifact freshness
+        run: >-
+          uv run --no-sync python -m ci.benchmark_stats
+          --verify-current-outputs benchmark-stats
+          --expected-sha "$GITHUB_SHA"
+          --max-age-seconds 7200
 
       - name: Upload per-target benchmark artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: benchmark-stats
           path: benchmark-stats
@@ -398,45 +361,17 @@ jobs:
         if: ${{ success() && fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          publish_dir="$(mktemp -d)"
-          cp -a benchmark-stats/. "$publish_dir/"
-          git -C "$publish_dir" init -b benchmark-stats
-          git -C "$publish_dir" config user.name "github-actions[bot]"
-          git -C "$publish_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$publish_dir" add .
-          git -C "$publish_dir" commit -m "chore: publish benchmark stats for ${GITHUB_SHA}"
-          git -C "$publish_dir" remote add origin \
-            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$publish_dir" push --force origin benchmark-stats
+        run: uv run --no-sync python -m ci.benchmark_setup publish --source benchmark-stats
 
       - name: Report benchmark publication outcome
         if: always()
-        shell: bash
         env:
           PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
           IS_DEFAULT_BRANCH: ${{ fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
-        run: |
-          set -euo pipefail
-          if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
-            outcome="${PUBLISH_OUTCOME:-not-run}"
-            destination="https://github.com/${GITHUB_REPOSITORY}/tree/benchmark-stats"
-          else
-            outcome="skipped (not default branch)"
-            destination="raw artifacts only"
-          fi
-          {
-            echo "### Benchmark publication"
-            echo
-            echo "| Field | Value |"
-            echo "|:------|:------|"
-            echo "| source SHA | ${GITHUB_SHA} |"
-            echo "| generated timestamp | $(date -u +%Y-%m-%dT%H:%M:%SZ) |"
-            echo "| publish outcome | ${outcome} |"
-            echo "| destination | ${destination} |"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+        run: >-
+          uv run --no-sync python -m ci.benchmark_setup report
+          --outcome "$PUBLISH_OUTCOME"
+          --default-branch "$IS_DEFAULT_BRANCH"
 
   # Deliberately follows the aggregate with !cancelled(): the check must report stale public charts
   # even if a runner or aggregation failed, but waiting avoids racing a successful publish.
@@ -450,27 +385,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.plan.outputs.plan || '{}').is_default_branch }}
           version: "0.12.3"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.x"
 
       - name: Sync Python tooling
         shell: bash
-        run: uv sync --extra dev
+        run: uv sync --no-install-project --extra dev
 
       - name: Check published latest.json age and status
         env:
           RELD_BENCHMARK_RAW_BASE_URL: https://raw.githubusercontent.com/${{ github.repository }}/benchmark-stats
-        run: |
-          set -euo pipefail
-          uv run --no-sync python -m ci.benchmark_stats \
-            --check-remote-freshness \
-            --remote-base-url "$RELD_BENCHMARK_RAW_BASE_URL" \
-            --expected-sha "$GITHUB_SHA" \
-            --max-age-seconds 129600
+        run: >-
+          uv run --no-sync python -m ci.benchmark_stats
+          --check-remote-freshness
+          --remote-base-url "$RELD_BENCHMARK_RAW_BASE_URL"
+          --expected-sha "$GITHUB_SHA"
+          --max-age-seconds 129600

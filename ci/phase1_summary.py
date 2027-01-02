@@ -80,7 +80,7 @@ def _render_skip_reasons(reasons: collections.Counter[str]) -> str:
     return f"Skipped by reason:\n\n| Reason | Tests |\n|---|---:|\n{rows}\n\n"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", required=True)
     parser.add_argument("--log", action="append", type=Path, required=True)

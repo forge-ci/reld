@@ -1769,6 +1769,7 @@ impl PreparedObjectSection<'_> {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_object<'data, A: Arch<Platform = Elf>>(
     object: &ObjectLayout<'data, Elf>,
     buffers: &mut OutputSectionPartMap<&mut [u8]>,
@@ -2505,6 +2506,7 @@ fn populate_section_output<A: Arch<Platform = Elf>>(
 }
 
 /// Writes debug symbols.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_symbols<'data>(
     object: &ObjectLayout<'data, Elf>,
     symbol_writer: &mut SymbolTableWriter,
@@ -3613,6 +3615,7 @@ fn write_eh_frame_data<'data, A: Arch<Platform = Elf>>(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_eh_frame_relocations<'data, A: Arch<Platform = Elf>, R: Relocation<Platform = Elf>>(
     object: &ObjectLayout<'data, Elf>,
     layout: &ElfLayout<'data>,
@@ -4048,6 +4051,7 @@ fn get_pair_subtraction_relocation_value<
 /// Handling For Thread-Local Storage" for details about some of the TLS-related relocations and
 /// transformations that are applied.
 #[inline(always)]
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn apply_relocation<
     'data,
     A: Arch<Platform = Elf>,
@@ -6061,6 +6065,7 @@ fn write_copy_relocation_dynamic_symbol_definition<'data>(
     Ok(())
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_regular_object_dynamic_symbol_definition<'data>(
     sym_def: &crate::layout::DynamicSymbolDefinition<Elf>,
     object: &ObjectLayout<'data, Elf>,
@@ -6716,6 +6721,7 @@ impl<'out> DynamicEntriesWriter<'out> {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_section_headers(out: &mut [u8], layout: &ElfLayout) -> Result {
     let entries: &mut [SectionHeader] = slice_from_all_bytes_mut(out);
     let output_sections = &layout.output_sections;
@@ -6952,6 +6958,7 @@ fn write_internal_symbols_plt_got_entries<'data, A: Arch<Platform = Elf>>(
     Ok(())
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn write_dynamic_file<'data, A: Arch<Platform = Elf>>(
     object: &DynamicLayout<'data, Elf>,
     table_writer: &mut TableWriter,

@@ -14,7 +14,6 @@ this runs on Linux (as a Windows cross-link) and on Windows alike:
 from __future__ import annotations
 
 import argparse
-import platform
 import shutil
 import struct
 import subprocess
@@ -26,6 +25,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey, child_env  # noqa: E402
 
 SOURCE = "int mainCRTStartup(void) { return 42; }\n"
@@ -90,13 +90,13 @@ def run(reld_link: Path, library: Path, clang: str, workdir: Path) -> None:
             "in-process llvm-ld-coff output differs from the lld-link subprocess output"
         )
 
-    if platform.system() == "Windows":
+    if host_platform.is_windows():
         code = subprocess.run([str(in_process)], check=False).returncode
         if code != 42:
             raise E2eError(f"the linked program exited {code}, expected 42")
     print(
         "llvm-ld-coff e2e: linked in-process, byte-identical to lld-link"
-        + (", runs" if platform.system() == "Windows" else "")
+        + (", runs" if host_platform.is_windows() else "")
     )
 
 

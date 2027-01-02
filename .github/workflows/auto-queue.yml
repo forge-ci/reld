@@ -21,8 +21,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  actions: read
 
 concurrency:
   group: auto-queue
@@ -38,7 +36,7 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/auto_queue_plan.py::AutoQueuePlan
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
       - name: Compute auto-queue plan
@@ -59,15 +57,24 @@ jobs:
     # Queue administration can be triggered by CI for fork pull requests.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: .github/scripts
       - name: Enqueue eligible PRs
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          AUTO_QUEUE_ACTORS: ${{ vars.AUTO_QUEUE_ACTORS }}
           DRY_RUN: ${{ fromJSON(needs.plan.outputs.plan || '{}').dry_run }}
           PR: ${{ fromJSON(needs.plan.outputs.plan || '{}').pr_number }}
-          AUTO_QUEUE_ACTORS: ${{ vars.AUTO_QUEUE_ACTORS }}
-        run: .github/scripts/auto-queue.sh
+        run: >-
+          ./.github/scripts/auto_queue.py
+          --repo "${{ github.repository }}"
+          --dry-run "$DRY_RUN"
+          --pr "$PR"
+          --actors "$AUTO_QUEUE_ACTORS"
+          --summary "$GITHUB_STEP_SUMMARY"

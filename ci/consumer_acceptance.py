@@ -17,10 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
+from ci import host_platform
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CMAKE_LINK_RULES = REPO_ROOT / "ci" / "cmake" / "reld-link-rules.cmake"
 CPP_FIXTURE = REPO_ROOT / "ci" / "e2e" / "cpp-name-mangling"
-PCRE2_TEST_TOOLS = REPO_ROOT / "ci" / "pcre2-test-tools.ps1"
+PCRE2_TEST_TOOLS = REPO_ROOT / "ci" / "pcre2_test_tools.py"
 
 RUST_CRATE = "xsv"
 RUST_CRATE_VERSION = "0.13.0"
@@ -80,13 +82,13 @@ def detect_host(value: str) -> Host:
             return HOSTS[value]
         except KeyError as error:
             raise AcceptanceError(f"unsupported platform {value!r}") from error
-    if sys.platform.startswith("linux"):
+    if host_platform.is_linux():
         return HOSTS["linux"]
-    if sys.platform == "win32":
+    if host_platform.is_windows():
         return HOSTS["windows"]
-    if sys.platform == "darwin":
+    if host_platform.is_macos():
         return HOSTS["macos"]
-    raise AcceptanceError(f"unsupported host {sys.platform!r}")
+    raise AcceptanceError(f"unsupported host {host_platform.name()!r}")
 
 
 def command_text(command: Sequence[os.PathLike[str] | str]) -> str:
@@ -220,21 +222,26 @@ def record_output(record: Mapping[str, object]) -> Path | None:
     return path.resolve()
 
 
+def parse_linked_outputs(path: Path, host: Host) -> set[Path]:  # pyrighter: edge
+    """What reld linked, by its own log, through the route this host expects."""
+    return {
+        output
+        for record in read_invocations(path)
+        if record.get("schema") == 1
+        and record.get("status") == "success"
+        and record.get("engine") == host.expected_engine
+        and record.get("route_kind") == host.expected_route_kind
+        and (output := record_output(record)) is not None
+    }
+
+
 def require_logged_outputs(
     invocation_log: Path,
     host: Host,
     expected_outputs: Sequence[Path],
     description: str,
 ) -> None:
-    records = read_invocations(invocation_log)
-    successful_outputs = {
-        record_output(record)
-        for record in records
-        if record.get("schema") == 1
-        and record.get("status") == "success"
-        and record.get("engine") == host.expected_engine
-        and record.get("route_kind") == host.expected_route_kind
-    }
+    successful_outputs = parse_linked_outputs(invocation_log, host)
     missing = [
         str(path.resolve())
         for path in expected_outputs
@@ -247,31 +254,28 @@ def require_logged_outputs(
 
 
 def require_logged_rust_binary(
-    invocation_log: Path, host: Host, target_dir: Path
+    invocation_log: Path, host: Host, installed: Path
 ) -> Path:
-    expected_parent = (target_dir / host.target / "release" / "deps").resolve()
-    prefix = f"{RUST_CRATE}-"
-    candidates = []
-    for record in read_invocations(invocation_log):
-        output = record_output(record)
-        if (
-            record.get("schema") == 1
-            and record.get("status") == "success"
-            and record.get("engine") == host.expected_engine
-            and record.get("route_kind") == host.expected_route_kind
-            and output is not None
-            and output.parent == expected_parent
-            and output.name.startswith(prefix)
-            and output.name.endswith(host.executable_suffix)
-        ):
-            candidates.append(output)
-    if len(candidates) != 1:
+    """Prove that reld linked the program that Cargo installed.
+
+    Cargo's folders and file names for linked programs change between versions,
+    and its JSON messages name a copy that `cargo install` moves away. So compare
+    the contents: exactly one logged link must have produced the installed file.
+    """
+    if not installed.is_file():
+        raise AcceptanceError(f"installed Rust executable is missing: {installed}")
+    expected = installed.read_bytes()
+    outputs = parse_linked_outputs(invocation_log, host)
+    matches = [
+        output
+        for output in sorted(outputs)
+        if output.is_file() and output.read_bytes() == expected
+    ]
+    if len(matches) != 1:
         raise AcceptanceError(
-            f"cargo install {RUST_CRATE} logged {len(candidates)} matching final links; expected 1"
+            f"{len(matches)} of {len(outputs)} logged links produced {installed}; expected 1"
         )
-    if not candidates[0].is_file():
-        raise AcceptanceError(f"logged Rust output is missing: {candidates[0]}")
-    return candidates[0]
+    return matches[0]
 
 
 def exercise_rust(host: Host, linker: Path, work_dir: Path) -> None:
@@ -299,13 +303,11 @@ def exercise_rust(host: Host, linker: Path, work_dir: Path) -> None:
         env=env,
     )
 
-    require_logged_rust_binary(invocation_log, host, target_dir)
+    executable = install_root / "bin" / f"{RUST_CRATE}{host.executable_suffix}"
+    require_logged_rust_binary(invocation_log, host, executable)
 
     sample = work_dir / "sample.csv"
     sample.write_text("name,value\nalpha,1\nbeta,2\n", encoding="utf-8")
-    executable = install_root / "bin" / f"{RUST_CRATE}{host.executable_suffix}"
-    if not executable.is_file():
-        raise AcceptanceError(f"installed Rust executable is missing: {executable}")
     executed = run_checked([executable, "count", sample], cwd=work_dir, env=env)
     require_exact_output(executed, stdout="2\n", description="xsv count")
 
@@ -505,16 +507,16 @@ def prepare_pcre2_tests(host: Host, source: Path) -> None:
         return
     script = source / "RunGrepTest.bat"
     contents = script.read_text(encoding="utf-8")
-    helper = str(PCRE2_TEST_TOOLS)
+    # RunGrepTest.bat also runs the helper in `for /f`. That goes through `cmd /c`,
+    # which removes the quotes of a command that starts with one.
+    if " " in sys.executable:
+        raise AcceptanceError(
+            f"PCRE2's tests need a Python path without spaces: {sys.executable}"
+        )
+    helper = f'{sys.executable} "{PCRE2_TEST_TOOLS}"'
     replacements = {
-        "set printf=cscript //nologo printf.js": (
-            f"set printf=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass "
-            f'-File "{helper}" printf'
-        ),
-        "set trnull=cscript //nologo trnull.js": (
-            f"set trnull=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass "
-            f'-File "{helper}" trnull'
-        ),
+        "set printf=cscript //nologo printf.js": (f"set printf={helper} printf"),
+        "set trnull=cscript //nologo trnull.js": (f"set trnull={helper} trnull"),
     }
     for original, replacement in replacements.items():
         if contents.count(original) != 1:

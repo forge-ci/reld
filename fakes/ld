@@ -1,2 +1,9 @@
-#!/usr/bin/env bash
-exec "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ld" "$@"
+#!/usr/bin/env python3
+"""Pass the link on to the `ld` wrapper in the repository root."""
+
+import os
+import sys
+from pathlib import Path
+
+wrapper = Path(__file__).resolve().parents[1] / "ld"
+os.execv(wrapper, [str(wrapper), *sys.argv[1:]])

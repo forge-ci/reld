@@ -67,6 +67,7 @@ pub enum RelaxationKind {
 }
 
 impl RelaxationKind {
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     pub fn apply(self, section_bytes: &mut [u8], offset_in_section: &mut u64, addend: &mut i64) {
         let offset = *offset_in_section as usize;
         match self {

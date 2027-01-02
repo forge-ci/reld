@@ -38,6 +38,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 
@@ -311,7 +312,7 @@ def _classify(cell: str) -> tuple[float | None, bool]:
     return _to_seconds(cell), False
 
 
-def parse_benchmark_log(text: str) -> Report:
+def parse_benchmark_log(text: str) -> Report:  # noqa: C901
     """Scrape final-link and separate startup tables out of one runner log."""
     report = Report()
     table_kind = TableKind.NONE
@@ -482,7 +483,7 @@ def collect_metadata(report: Report) -> BenchmarkMetadataJson:
             configurations=CANONICAL_SCENARIOS,
         ),
         runner=RunnerInfo(
-            os=target_os(report.label) or platform.system(),
+            os=target_os(report.label) or host_platform.system_name(),
             arch=platform.machine(),
             platform=platform.platform(),
             cpu_count=os.cpu_count(),
@@ -688,7 +689,7 @@ def write_readme_block(path: Path) -> None:
     )
 
 
-def validate_startup_and_significance(
+def validate_startup_and_significance(  # noqa: C901
     payload: Mapping[str, object], target: str
 ) -> list[str]:
     """Validate startup coverage and recompute the public significance invariant."""
@@ -830,7 +831,7 @@ def _fetch_json(url: str) -> dict[str, object]:
     return payload
 
 
-def verify_remote_freshness(
+def verify_remote_freshness(  # noqa: C901
     base_url: str,
     max_age_seconds: int,
     *,
@@ -1196,7 +1197,7 @@ def write_outputs(report: Report, meta: Mapping[str, object], out_dir: Path) -> 
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     p = argparse.ArgumentParser(prog="ci.benchmark_stats")
     p.add_argument("--output-dir", type=Path, default=Path("benchmark-stats"))
     p.add_argument("--log-path", type=Path)

@@ -737,14 +737,9 @@ def test_reld_ci_wires_forge_artifact_oidc_with_fail_open_fallback() -> None:
     assert "contents: read" in cross
     assert "id-token: write" in cross
     assert "https://artifacts.forge-ci.com" in cross
-    assert ".github/scripts/forge_artifact_transfer.py handoff" in cross
-    assert "--oidc" in cross
-    assert "--compress auto" in cross
-    assert "--ttl-secs 21600" in cross
-    assert (
-        'key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"'
-        in cross
-    )
+    # Its keys and options are tested in test_phase1_steps.py.
+    assert "ci.phase1_package handoff" in cross
+    assert "--name ${{ matrix.artifact }}" in cross
     assert "steps.forge_artifact_handoff.outputs.uploaded != 'true'" in cross
     assert "actions/upload-artifact@v4" in cross
 
@@ -752,10 +747,8 @@ def test_reld_ci_wires_forge_artifact_oidc_with_fail_open_fallback() -> None:
     assert "contents: read" in native
     assert "id-token: write" in native
     assert "https://artifacts.forge-ci.com" in native
-    assert ".github/scripts/forge_artifact_transfer.py fetch" in native
-    assert "--oidc" in native
-    assert "--extract" in native
-    assert "--dest phase1-package" in native
+    assert "ci.phase1_package fetch" in native
+    assert '--attempt "$PRODUCER_ATTEMPT"' in native
     # A consumer-only retry on attempt 2 still needs the producer's attempt 1.
     # Each matrix row must expose its own output regardless of completion order.
     artifacts = set(re.findall(r"^ +artifact: (.+)$", cross, re.MULTILINE))
@@ -769,17 +762,12 @@ def test_reld_ci_wires_forge_artifact_oidc_with_fail_open_fallback() -> None:
             + " }}"
         )
         assert expected in cross
-    assert 'echo "${{ matrix.artifact }}=$GITHUB_RUN_ATTEMPT"' in cross
     assert (
         "PRODUCER_ATTEMPT: ${{ needs.phase1-cross-build.outputs[matrix.artifact] }}"
         in native
     )
     assert "if: needs.phase1-cross-build.outputs[matrix.artifact] != ''" in native
     assert "${GITHUB_RUN_ATTEMPT}" not in native
-    assert (
-        'key="reld/${GITHUB_RUN_ID}/${PRODUCER_ATTEMPT}/${{ matrix.artifact }}.tar"'
-        in native
-    )
     assert "steps.forge_artifact_fetch.outputs.fetched != 'true'" in native
     assert "actions/download-artifact@v4" in native
 

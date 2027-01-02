@@ -171,6 +171,7 @@ impl Config {
         Self::parse()
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn apply_reld_defaults(&mut self, arch: ArchKind) {
         // Every inherited default below is tracked independently. Do not add an untyped string:
         // the report validates the typed list before using these patterns.

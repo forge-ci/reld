@@ -106,7 +106,7 @@ def download(pin: Pin, cache_dir: Path) -> Path:
     with (
         urllib.request.urlopen(pin.url, timeout=120) as response,
         partial.open("wb") as out,
-    ):  # noqa: S310 - pinned https URL
+    ):
         shutil.copyfileobj(response, out)
     actual = sha256_of(partial)
     if actual != pin.sha256:

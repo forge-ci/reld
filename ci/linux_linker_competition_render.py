@@ -247,7 +247,7 @@ def _validate_metric_backend(value: object, field: str) -> None:
             raise CompetitionRenderError(f"{field}.{metric} must be a non-empty string")
 
 
-def validate_report(report: object) -> None:
+def validate_report(report: object) -> None:  # noqa: C901
     """Validate the schema required for an aligned two-metric evidence surface."""
     report = _mapping(report, "report")
     _reject_scores(report)

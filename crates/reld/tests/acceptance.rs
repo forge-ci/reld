@@ -474,7 +474,7 @@ fn collect_tests(tests: &mut Vec<Trial>, filter: &Filter) -> Result {
                     ),
                 )?;
 
-                let program_inputs = ProgramInputs::new(primary_source_file.clone())?;
+                let program_inputs = ProgramInputs::new(primary_source_file.clone());
 
                 for config in configs {
                     if config.should_skip(arch) {
@@ -852,11 +852,11 @@ const ALL_ARCHITECTURES: &[Architecture] = &[
 impl Architecture {
     /// Architectures with a native CI acceptance leg (reld#194). The others stay compiled but are
     /// not claimed as supported; see README.md "ELF architecture support".
-    fn is_ci_verified(&self) -> bool {
+    fn is_ci_verified(self) -> bool {
         matches!(self, Architecture::X86_64 | Architecture::AArch64)
     }
 
-    fn emulation_name(&self) -> &'static str {
+    fn emulation_name(self) -> &'static str {
         match self {
             Architecture::X86_64 => "x86_64",
             Architecture::AArch64 => "aarch64elf",
@@ -868,21 +868,21 @@ impl Architecture {
 
     /// The architecture prefix used in target triples / cross-toolchain names. This differs from
     /// the short name (`Display`) for ppc64le, whose triple prefix is `powerpc64le`.
-    fn triple_arch(&self) -> String {
+    fn triple_arch(self) -> String {
         match self {
             Architecture::Ppc64 => "powerpc64le".to_owned(),
             _ => self.to_string(),
         }
     }
 
-    fn darwin_arch_name(&self) -> &'static str {
+    fn darwin_arch_name(self) -> &'static str {
         match self {
             Architecture::AArch64 => "arm64",
             _ => panic!("Unsupported architecture {self} for darwin"),
         }
     }
 
-    fn default_target_triple(&self, platform: PlatformKind) -> String {
+    fn default_target_triple(self, platform: PlatformKind) -> String {
         match platform {
             PlatformKind::Elf => {
                 if host::os() == HostOs::FreeBsd {
@@ -895,14 +895,14 @@ impl Architecture {
         }
     }
 
-    fn default_target_triple_rustc(&self, platform: PlatformKind) -> String {
+    fn default_target_triple_rustc(self, platform: PlatformKind) -> String {
         match (platform, self) {
             (PlatformKind::Elf, Architecture::RiscV64) => "riscv64gc-unknown-linux-gnu".to_string(),
             _ => self.default_target_triple(platform),
         }
     }
 
-    fn cross_triplet(&self) -> String {
+    fn cross_triplet(self) -> String {
         let arch = self.triple_arch();
         let suse_triplet = format!("{arch}-suse-linux");
         if std::path::Path::new(&format!("/usr/{suse_triplet}/sys-root")).exists() {
@@ -911,7 +911,7 @@ impl Architecture {
         format!("{arch}-linux-gnu")
     }
 
-    fn get_cross_sysroot_path(&self) -> String {
+    fn get_cross_sysroot_path(self) -> String {
         let triplet = self.cross_triplet();
         if triplet.ends_with("-suse-linux") {
             format!("/usr/{triplet}/sys-root")
@@ -922,7 +922,7 @@ impl Architecture {
 
     /// Returns extra library directories that should be added to `LD_LIBRARY_PATH` when running
     /// binaries under qemu.
-    fn qemu_extra_lib_paths(&self) -> Vec<String> {
+    fn qemu_extra_lib_paths(self) -> Vec<String> {
         let triplet = self.cross_triplet();
         let gcc_base = format!("/usr/lib64/gcc/{triplet}");
         let Ok(entries) = std::fs::read_dir(&gcc_base) else {
@@ -996,30 +996,17 @@ fn get_dynamic_linker(path: impl AsRef<Path>) -> Option<String> {
     // Remove null terminator.
     interp_data.pop();
 
-    String::from_utf8(interp_data.to_owned()).ok()
+    String::from_utf8(interp_data.clone()).ok()
 }
 
-#[allow(unreachable_code)]
 fn get_host_architecture() -> Architecture {
-    #[cfg(target_arch = "x86_64")]
-    {
-        Architecture::X86_64
-    }
-    #[cfg(target_arch = "aarch64")]
-    {
-        Architecture::AArch64
-    }
-    #[cfg(target_arch = "riscv64")]
-    {
-        Architecture::RiscV64
-    }
-    #[cfg(target_arch = "loongarch64")]
-    {
-        Architecture::LoongArch64
-    }
-    #[cfg(all(target_arch = "powerpc64", target_endian = "little"))]
-    {
-        Architecture::Ppc64
+    match std::env::consts::ARCH {
+        "x86_64" => Architecture::X86_64,
+        "aarch64" => Architecture::AArch64,
+        "riscv64" => Architecture::RiscV64,
+        "loongarch64" => Architecture::LoongArch64,
+        "powerpc64" => Architecture::Ppc64,
+        other => panic!("these tests do not support a {other} host"),
     }
 }
 
@@ -1296,15 +1283,14 @@ fn check_sframe_support_for_arch(arch: Architecture) -> bool {
 ///
 /// TODO: This should be unnecessary once more various distributions have updated glibc.
 fn run_sframe_backtrace_test(arch: Architecture) -> bool {
-    let temp_dir = match tempfile::tempdir() {
-        Ok(d) => d,
-        Err(_) => return false,
+    let Ok(temp_dir) = tempfile::tempdir() else {
+        return false;
     };
 
     let source_path = temp_dir.path().join("sframe_test.c");
     let obj_path = temp_dir.path().join("sframe_test.o");
     let binary_path = temp_dir.path().join("sframe_test");
-    let test_code = r#"
+    let test_code = r"
 #define _GNU_SOURCE
 #include <execinfo.h>
 #include <stdlib.h>
@@ -1326,7 +1312,7 @@ __attribute__((noinline)) int inner(void) {
 int main(void) {
     return inner();
 }
-"#;
+";
 
     if std::fs::write(&source_path, test_code).is_err() {
         return false;
@@ -1354,14 +1340,10 @@ int main(void) {
         .arg(&obj_path);
 
     if let Some(ref sysroot) = sysroot {
-        compile_cmd.arg(format!("--sysroot={}", sysroot));
+        compile_cmd.arg(format!("--sysroot={sysroot}"));
     }
 
-    if !compile_cmd
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
+    if !compile_cmd.output().is_ok_and(|o| o.status.success()) {
         return false;
     }
 
@@ -1369,20 +1351,16 @@ int main(void) {
     link_cmd.arg(&obj_path).arg("-o").arg(&binary_path);
 
     if let Some(ref sysroot) = sysroot {
-        link_cmd.arg(format!("--sysroot={}", sysroot));
+        link_cmd.arg(format!("--sysroot={sysroot}"));
     }
 
-    if !link_cmd
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
+    if !link_cmd.output().is_ok_and(|o| o.status.success()) {
         return false;
     }
 
     // Remove .eh_frame and .eh_frame_hdr sections to force SFrame-only unwinding
     let objcopy = if is_cross {
-        format!("{}-linux-gnu-objcopy", arch)
+        format!("{arch}-linux-gnu-objcopy")
     } else {
         "objcopy".to_string()
     };
@@ -1393,7 +1371,7 @@ int main(void) {
         .arg(&binary_path)
         .output();
 
-    if !objcopy_result.map(|o| o.status.success()).unwrap_or(false) {
+    if !objcopy_result.is_ok_and(|o| o.status.success()) {
         return false;
     }
 
@@ -1461,8 +1439,7 @@ impl Config {
     fn uses_native_save_dir_incompatible_lto_route(&self) -> bool {
         matches!(
             (self.test_name.as_str(), self.config_name.as_str()),
-            ("wrap-lto", "clang")
-                | ("lto-integration", "clang")
+            ("wrap-lto" | "lto-integration", "clang")
                 | ("rust-integration-dynamic", "lto")
                 | ("rust-integration", "linker-plugin-lto")
         )
@@ -1719,14 +1696,14 @@ struct ArgumentSet {
 }
 
 impl ArgumentSet {
-    fn parse(s: &str) -> Result<ArgumentSet> {
-        Ok(ArgumentSet {
+    fn parse(s: &str) -> ArgumentSet {
+        ArgumentSet {
             args: s
                 .split(' ')
                 .map(str::to_owned)
                 .filter(|s| !s.is_empty())
                 .collect(),
-        })
+        }
     }
 
     fn default_for_compiling() -> Self {
@@ -1853,7 +1830,7 @@ fn parse_configs(src_filename: &Path, default_config: &Config) -> Result<Vec<Con
                 &mut configs,
                 is_rust,
             )
-            .with_context(|| format!("problematic directive line: '{}'", rest))
+            .with_context(|| format!("problematic directive line: '{rest}'"))
             .with_context(|| {
                 format!(
                     "Failed to process test directive {}:{}",
@@ -1949,6 +1926,7 @@ fn is_frozen_directive(name: &str) -> bool {
     )
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn process_directive(
     rest: &str,
     config: &mut Config,
@@ -1995,7 +1973,7 @@ fn process_directive(
             config.variant_num = Some(
                 arg.parse()
                     .with_context(|| format!("Failed to parse '{arg}'"))?,
-            )
+            );
         }
         "LinkArgs" => {
             if is_rust {
@@ -2008,9 +1986,9 @@ fn process_directive(
                 config.tracked_files.push(src_path.clone());
                 let with_replaced_path =
                     arg.replace(&format!("./{filename}"), &src_path.display().to_string());
-                config.linker_args = ArgumentSet::parse(&with_replaced_path)?
+                config.linker_args = ArgumentSet::parse(&with_replaced_path);
             } else {
-                config.linker_args = ArgumentSet::parse(&arg)?
+                config.linker_args = ArgumentSet::parse(&arg);
             }
         }
         "PostLinkArgs" => {
@@ -2018,13 +1996,13 @@ fn process_directive(
                 bail!("PostLinkArgs is not used when building Rust code");
             }
             let arg = expand_test_arg_placeholders(arg, config);
-            config.post_linker_args = ArgumentSet::parse(&arg)?
+            config.post_linker_args = ArgumentSet::parse(&arg);
         }
         "LinkSoArgs" => {
             if is_rust {
                 bail!("LinkSoArgs is not used when building Rust code");
             }
-            config.linker_so_args = ArgumentSet::parse(arg)?
+            config.linker_so_args = ArgumentSet::parse(arg);
         }
         "SoSingleLinker" => {
             config.so_single_linker = Some(
@@ -2039,14 +2017,14 @@ fn process_directive(
         "LinkerDriver" => {
             config.linker_driver = LinkerDriver::parse(arg)?;
         }
-        "ReldExtraLinkArgs" => config.reld_extra_linker_args = ArgumentSet::parse(arg)?,
+        "ReldExtraLinkArgs" => config.reld_extra_linker_args = ArgumentSet::parse(arg),
         "CompArgs" => {
             let arg = expand_test_arg_placeholders(arg, config);
-            config.compiler_args = ArgumentSet::parse(&arg)?
+            config.compiler_args = ArgumentSet::parse(&arg);
         }
         "CompSoArgs" => {
             let arg = expand_test_arg_placeholders(arg, config);
-            config.compiler_so_args = ArgumentSet::parse(&arg)?
+            config.compiler_so_args = ArgumentSet::parse(&arg);
         }
         "ExpectSym" => config
             .assertions
@@ -2149,7 +2127,7 @@ fn process_directive(
             .absent_dynamic_entries
             .push(arg.to_owned()),
         "ExpectLoadAlignment" => {
-            let alignment_strs = arg.split(" ").map(str::trim);
+            let alignment_strs = arg.split(' ').map(str::trim);
             let alignments = alignment_strs
                 .map(|alignment_str| parse_number(alignment_str).context("Invalid alignment"));
             config.assertions.expected_load_alignments =
@@ -2198,19 +2176,19 @@ fn process_directive(
             .diff_ignore
             .push(acceptance_policy::TrackedIgnore::parse_directive(arg)?),
         "DiffEnabled" => {
-            config.should_diff = arg.parse().context("Invalid bool for DiffEnabled")?
+            config.should_diff = arg.parse().context("Invalid bool for DiffEnabled")?;
         }
         "DiffMatchAny" => {
-            config.diff_match_any = arg.parse().context("Invalid bool for DiffMatchAny")?
+            config.diff_match_any = arg.parse().context("Invalid bool for DiffMatchAny")?;
         }
         "RunEnabled" => config.should_run = arg.parse().context("Invalid bool for RunEnabled")?,
         "ExpectRunOutputEmpty" => {
             config.expect_run_output_empty = arg
                 .parse()
-                .context("Invalid bool for ExpectRunOutputEmpty")?
+                .context("Invalid bool for ExpectRunOutputEmpty")?;
         }
         "RunDynSym" => {
-            config.run_dyn_sym = Some(arg.parse().context("Invalid string for RunDynSym")?)
+            config.run_dyn_sym = Some(arg.parse().context("Invalid string for RunDynSym")?);
         }
         "ReferenceLinkers" => {
             if !config.skip_linkers.is_empty() || !config.enabled_linkers.is_empty() {
@@ -2316,12 +2294,12 @@ fn process_directive(
             }
 
             let files = arg
-                .split(",")
+                .split(',')
                 .map(|arg| {
-                    let (filename, comp_args) = arg.split_once(":").unwrap_or((arg, ""));
+                    let (filename, comp_args) = arg.split_once(':').unwrap_or((arg, ""));
                     Ok(FilenameArgumentPair::new(
                         &config.source_path(filename),
-                        ArgumentSet::parse(comp_args)?,
+                        ArgumentSet::parse(comp_args),
                     ))
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -2330,7 +2308,7 @@ fn process_directive(
                 files,
                 input_type,
                 template,
-            })
+            });
         }
         "RemoveSection" => config.remove_sections.push(arg.to_owned()),
         "AssertOutputFileMatches" => {
@@ -2343,14 +2321,14 @@ fn process_directive(
         "Arch" => {
             config.support_architectures = arg
                 .trim()
-                .split(",")
+                .split(',')
                 .map(|arch| Architecture::parse(arch.trim()))
                 .collect::<Result<Vec<_>, _>>()?;
         }
         "SkipArch" => {
             let skipped = arg
                 .trim()
-                .split(",")
+                .split(',')
                 .map(|arch| Architecture::parse(arch.trim()))
                 .collect::<Result<Vec<_>, _>>()?;
             config.support_architectures = ALL_ARCHITECTURES
@@ -2362,7 +2340,7 @@ fn process_directive(
         "RequiresGlibc" => config.requires_glibc = arg.parse()?,
         "RequiresGlibcVersion" => {
             config.requires_glibc = true;
-            config.requires_glibc_version = Some(arg.to_owned())
+            config.requires_glibc_version = Some(arg.to_owned());
         }
         "RequiresSFrameBacktrace" => {
             config.requires_sframe_backtrace = arg.parse()?;
@@ -2410,8 +2388,8 @@ fn process_directive(
 }
 
 impl ProgramInputs {
-    fn new(source_file: PathBuf) -> Result<Self> {
-        Ok(Self { source_file })
+    fn new(source_file: PathBuf) -> Self {
+        Self { source_file }
     }
 
     fn build<'a>(
@@ -2554,7 +2532,7 @@ fn remove_sections(
     cross_arch: Option<Architecture>,
 ) -> Result {
     let objcopy = match cross_arch {
-        Some(arch) => format!("{}-linux-gnu-objcopy", arch),
+        Some(arch) => format!("{arch}-linux-gnu-objcopy"),
         None => "objcopy".to_owned(),
     };
 
@@ -2713,12 +2691,9 @@ impl Program<'_> {
                     .context("Failed to read binary stderr")
             });
 
-            let status = match child.wait_timeout(TEST_BINARY_TIMEOUT)? {
-                Some(s) => s,
-                None => {
-                    child.kill()?;
-                    bail!("Binary ran for too long");
-                }
+            let Some(status) = child.wait_timeout(TEST_BINARY_TIMEOUT)? else {
+                child.kill()?;
+                bail!("Binary ran for too long");
             };
 
             stdout_reader
@@ -2884,6 +2859,7 @@ impl BuiltObject {
 }
 
 /// Creates a linker input from a source file. This will be either an object file or an archive.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn build_linker_input(
     dep: &Dep,
     config: &Config,
@@ -3139,6 +3115,7 @@ fn get_c_compiler(
 }
 
 /// Builds some C source and returns the path to the object file.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn build_obj(
     file: &FilenameArgumentPair,
     config: &Config,
@@ -3264,7 +3241,7 @@ fn build_obj(
                         "--target={}",
                         arch.default_target_triple_rustc(config.platform)
                     ));
-                    arch.default_target_triple(config.platform).to_owned()
+                    arch.default_target_triple(config.platform)
                 });
                 let target_underscore = target.replace('-', "_");
                 let target_triple = target.replace("-unknown", "");
@@ -3294,7 +3271,7 @@ fn build_obj(
 
     // If we haven't run previously or we're compiling rust code, there won't be a deps file. In
     // that case, our deps is just the source file.
-    let deps = parse_deps_file(&deps_path).unwrap_or_else(|_| vec![src_path.to_owned()]);
+    let deps = parse_deps_file(&deps_path).unwrap_or_else(|_| vec![src_path.clone()]);
 
     command.arg(&src_path);
 
@@ -3438,8 +3415,8 @@ fn add_cross_args(
 
     if !platform.is_host() || cross_arch.is_some() {
         let arch = cross_arch.unwrap_or_else(get_host_architecture);
-        let target = get_target(compiler_args)
-            .unwrap_or_else(|_| arch.default_target_triple(platform).to_owned());
+        let target =
+            get_target(compiler_args).unwrap_or_else(|_| arch.default_target_triple(platform));
         command.arg(format!("--target={target}"));
 
         // Debian sets sysroot to `/` and uses real paths for libraries in linker scripts.
@@ -3451,7 +3428,7 @@ fn add_cross_args(
 }
 
 impl RustcChannel {
-    fn command(&self) -> Command {
+    fn command(self) -> Command {
         let mut command = Command::new("soldr");
         // Fixtures exercise the linker directly and may suppress its normal output.
         command.args(["--no-cache", "rustc"]);
@@ -3627,15 +3604,13 @@ fn parse_deps_file(depfile: &Path) -> std::io::Result<Vec<PathBuf>> {
         }
         let line = buf.trim_end_matches(['\r', '\n']);
 
-        let frag = if !started {
-            if let Some(i) = line.find(':') {
-                started = true;
-                &line[i + 1..]
-            } else {
-                continue;
-            }
-        } else {
+        let frag = if started {
             line
+        } else if let Some(i) = line.find(':') {
+            started = true;
+            &line[i + 1..]
+        } else {
+            continue;
         };
 
         let (frag, cont) = if frag.ends_with('\\') {
@@ -3766,6 +3741,7 @@ fn make_bsd_archive(archive_path: &Path, objects: &[BuiltObject]) -> Result {
 }
 
 impl LinkCommand {
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn new(
         linker: &Linker,
         inputs: &[LinkerInput],
@@ -3937,7 +3913,7 @@ impl LinkCommand {
             inputs: inputs.to_vec(),
             input_commands: inputs
                 .iter()
-                .filter_map(|input| input.command.as_ref().cloned())
+                .filter_map(|input| input.command.clone())
                 .collect(),
             linker: linker.clone(),
             config: config.clone(),
@@ -4042,6 +4018,7 @@ impl LinkCommand {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn run_save_dir_response(&mut self, config: &Config) -> Result<LinkerMessages> {
         let save_dir = self.output_path.with_extension("save");
         self.command.env("RELD_SAVE_DIR", &save_dir);
@@ -4404,11 +4381,11 @@ impl Assertions {
             "dynsym",
         )?;
         self.verify_elf_entry(&obj)?;
-        self.verify_symbols_absent(&self.no_sym, obj.symbols(), "symtab")?;
+        Self::verify_symbols_absent(&self.no_sym, obj.symbols(), "symtab")?;
         self.verify_expected_sections(&obj)?;
         self.verify_absent_sections(&obj)?;
         self.verify_section_bytes(&obj)?;
-        self.verify_eh_frame_terminator(&obj, linker_used)?;
+        Self::verify_eh_frame_terminator(&obj, linker_used)?;
         self.verify_relr_count(&obj)?;
         self.verify_gdb_index_cu_count(&obj)?;
         self.verify_gdb_index_symbols(&obj)?;
@@ -4422,8 +4399,8 @@ impl Assertions {
                 self.verify_comment_section(&elf_obj, linker_used)?;
                 self.verify_load_alignment(&elf_obj)?;
                 self.verify_dynamic_entries(&elf_obj)?;
-                self.verify_symbols_absent(&self.no_sym, elf_obj.dynamic_symbols(), "dynsym")?;
-                self.verify_symbols_absent(&self.no_dynsym, elf_obj.dynamic_symbols(), "dynsym")?;
+                Self::verify_symbols_absent(&self.no_sym, elf_obj.dynamic_symbols(), "dynsym")?;
+                Self::verify_symbols_absent(&self.no_dynsym, elf_obj.dynamic_symbols(), "dynsym")?;
                 self.verify_program_headers(&elf_obj)?;
                 self.verify_section_max_entries(&elf_obj)?;
             }
@@ -4466,7 +4443,7 @@ impl Assertions {
             "dynsym",
         )?;
         self.verify_macho_entry(obj)?;
-        self.verify_symbols_absent(&self.no_sym, obj.symbols(), "symtab")?;
+        Self::verify_symbols_absent(&self.no_sym, obj.symbols(), "symtab")?;
         self.verify_expected_sections(obj)?;
         self.verify_absent_sections(obj)?;
         self.verify_section_bytes(obj)?;
@@ -4679,7 +4656,7 @@ impl Assertions {
             distinct_cus.len(),
             {
                 let mut v: Vec<_> = distinct_cus.iter().copied().collect();
-                v.sort();
+                v.sort_unstable();
                 v
             }
         );
@@ -4707,7 +4684,7 @@ impl Assertions {
         Ok(())
     }
 
-    fn verify_eh_frame_terminator(&self, obj: &object::File, linker: &Linker) -> Result {
+    fn verify_eh_frame_terminator(obj: &object::File, linker: &Linker) -> Result {
         // BFD fails this check for at least one of our tests.
         if linker.is_bfd() {
             return Ok(());
@@ -4757,7 +4734,7 @@ impl Assertions {
                 count += 1;
             } else {
                 // Bitmap entry — count set bits excluding LSB marker.
-                count += (val >> 1).count_ones() as u64;
+                count += u64::from((val >> 1).count_ones());
             }
             i += 8;
         }
@@ -4855,7 +4832,7 @@ impl Assertions {
             return Ok(());
         }
         let actual_comments = read_comments(obj)?;
-        for expected in self.expected_comments.iter() {
+        for expected in &self.expected_comments {
             if let Some(expected) = expected.strip_suffix('*') {
                 if !actual_comments
                     .iter()
@@ -4913,7 +4890,6 @@ impl Assertions {
     }
 
     fn verify_symbols_absent<'a, I>(
-        &self,
         absent_syms: &HashSet<String>,
         symbols: I,
         table_name: &str,
@@ -5018,7 +4994,7 @@ impl Assertions {
         let mut header_sections = Vec::with_capacity(headers.len());
         let mut header_types = HashSet::new();
         for header in headers {
-            header_sections.push(self.get_sections_in_segment(obj, header));
+            header_sections.push(Self::get_sections_in_segment(obj, header));
             header_types.insert(header.p_type(endian).0);
         }
 
@@ -5059,7 +5035,10 @@ impl Assertions {
                         continue;
                     }
 
-                    if !expected_sections.is_empty() {
+                    if expected_sections.is_empty() {
+                        found = true;
+                        break;
+                    } else {
                         let mut has_wildcard = false;
                         let mut sections_found = 0;
 
@@ -5080,9 +5059,6 @@ impl Assertions {
                             found = true;
                             break;
                         }
-                    } else {
-                        found = true;
-                        break;
                     }
                 }
             }
@@ -5109,7 +5085,6 @@ impl Assertions {
     }
 
     fn get_sections_in_segment<'data>(
-        &self,
         obj: &object::read::elf::ElfFile64<'data, object::Endianness>,
         header: &object::elf::ProgramHeader64<object::Endianness>,
     ) -> HashSet<&'data str> {
@@ -5438,7 +5413,15 @@ fn verify_uuid(obj: &object::File, bytes: &[u8]) -> Result {
 }
 
 fn dynamic_tag_name(tag: object::elf::DynamicTag) -> Option<&'static str> {
-    use object::elf::*;
+    use object::elf::{
+        DT_ANDROID_RELR, DT_ANDROID_RELRENT, DT_ANDROID_RELRSZ, DT_BIND_NOW, DT_DEBUG, DT_FINI,
+        DT_FINI_ARRAY, DT_FINI_ARRAYSZ, DT_FLAGS, DT_FLAGS_1, DT_GNU_HASH, DT_HASH, DT_INIT,
+        DT_INIT_ARRAY, DT_INIT_ARRAYSZ, DT_JMPREL, DT_NEEDED, DT_NULL, DT_PLTGOT, DT_PLTREL,
+        DT_PLTRELSZ, DT_PREINIT_ARRAY, DT_PREINIT_ARRAYSZ, DT_REL, DT_RELA, DT_RELACOUNT,
+        DT_RELAENT, DT_RELASZ, DT_RELCOUNT, DT_RELENT, DT_RELR, DT_RELRENT, DT_RELRSZ, DT_RELSZ,
+        DT_RPATH, DT_RUNPATH, DT_SONAME, DT_STRSZ, DT_STRTAB, DT_SYMBOLIC, DT_SYMENT, DT_SYMTAB,
+        DT_TEXTREL, DT_VERDEF, DT_VERDEFNUM, DT_VERNEED, DT_VERNEEDNUM, DT_VERSYM,
+    };
     Some(match tag {
         DT_NULL => "DT_NULL",
         DT_NEEDED => "DT_NEEDED",
@@ -5495,9 +5478,9 @@ fn dynamic_tag_name(tag: object::elf::DynamicTag) -> Option<&'static str> {
 fn lookup_line_for_symbol(obj: &object::File, sym_address: u64) -> Result<Option<u64>> {
     let load_section = |id: gimli::SectionId| -> Result<std::borrow::Cow<[u8]>> {
         match obj.section_by_name(id.name()) {
-            Some(section) => section.uncompressed_data().map_err(|e| {
-                reld_core::error::Error::from(format!("Failed to read section: {}", e))
-            }),
+            Some(section) => section
+                .uncompressed_data()
+                .map_err(|e| reld_core::error::Error::from(format!("Failed to read section: {e}"))),
             None => Ok(std::borrow::Cow::Borrowed(&[])),
         }
     };
@@ -5532,6 +5515,7 @@ fn lookup_line_for_symbol(obj: &object::File, sym_address: u64) -> Result<Option
     Ok(None)
 }
 
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn verify_symbol_assertions<'a, I>(
     obj: &object::File,
     assertions: &[ExpectedSymtabEntry],
@@ -5676,7 +5660,7 @@ where
             "Missing expected symbol(s) in {context_name}: {}",
             missing.join(", ")
         );
-    };
+    }
 
     Ok(())
 }
@@ -5739,9 +5723,9 @@ impl Compiler {
         }
     }
 
-    fn c_language(&self) -> CLanguage {
+    fn c_language(self) -> CLanguage {
         match self {
-            Compiler::Gcc(lang) | Compiler::Clang(lang) => *lang,
+            Compiler::Gcc(lang) | Compiler::Clang(lang) => lang,
         }
     }
 }
@@ -5879,7 +5863,7 @@ impl Clone for LinkCommand {
     fn clone(&self) -> Self {
         Self {
             command: clone_command(&self.command),
-            input_commands: self.input_commands.to_vec(),
+            input_commands: self.input_commands.clone(),
             linker: self.linker.clone(),
             invocation_mode: self.invocation_mode,
             opt_save_dir: self.opt_save_dir.clone(),
@@ -6146,7 +6130,7 @@ fn create_diff_config(config: &Config, files: Vec<PathBuf>) -> Result<reld_diff:
         .equiv
         .extend(config.section_equiv.iter().cloned());
     diff_config.match_any = config.diff_match_any;
-    diff_config.references = files.clone();
+    diff_config.references = files;
     diff_config.file = diff_config
         .references
         .pop()
@@ -6182,7 +6166,7 @@ fn setup_reld_ld_symlink() -> Result {
                 reld_ld_path.display(),
                 reld.display()
             )
-        })?
+        })?;
     }
     Ok(())
 }
@@ -6233,7 +6217,7 @@ fn should_print_timing() -> bool {
 }
 
 impl LinkerInvocationMode {
-    fn format_arg(&self, arg: &str) -> String {
+    fn format_arg(self, arg: &str) -> String {
         match self {
             LinkerInvocationMode::Direct | LinkerInvocationMode::Script => arg.to_owned(),
             LinkerInvocationMode::Cc => {
@@ -6333,7 +6317,7 @@ fn available_linkers_for_linux() -> Result<Vec<Linker>> {
     Ok(linkers)
 }
 
-fn available_linkers_for_mac() -> Result<Vec<Linker>> {
+fn available_linkers_for_mac() -> Vec<Linker> {
     let mut linkers = Vec::new();
 
     if let Ok(path) = find_bin(&["ld64.lld"]) {
@@ -6348,7 +6332,7 @@ fn available_linkers_for_mac() -> Result<Vec<Linker>> {
 
     linkers.push(Linker::Reld);
 
-    Ok(linkers)
+    linkers
 }
 
 fn run_with_config(
@@ -6846,9 +6830,10 @@ fn get_reld_test_cross() -> Result<Option<Vec<Architecture>>> {
 fn read_test_config() -> Result<TestConfig> {
     let config_default_path = base_dir().parent().unwrap().join("test-config.toml");
 
-    let config_path = std::env::var("RELD_TEST_CONFIG")
-        .map(|config_path| base_dir().parent().unwrap().join(config_path))
-        .unwrap_or_else(|_| config_default_path.clone());
+    let config_path = std::env::var("RELD_TEST_CONFIG").map_or_else(
+        |_| config_default_path.clone(),
+        |config_path| base_dir().parent().unwrap().join(config_path),
+    );
 
     let mut config = if config_path.exists() {
         let config_content = std::fs::read_to_string(&config_path).with_context(|| {
@@ -6859,7 +6844,7 @@ fn read_test_config() -> Result<TestConfig> {
         })?;
 
         toml::from_str(&config_content)
-            .with_context(|| format!("Unable to load config from {config_path:?}"))?
+            .with_context(|| format!("Unable to load config from {}", config_path.display()))?
     } else if config_path == config_default_path {
         TestConfig::default()
     } else {
@@ -6917,7 +6902,7 @@ impl PlatformKind {
     fn available_linkers(self) -> Result<Vec<Linker>> {
         match self {
             PlatformKind::Elf => available_linkers_for_linux(),
-            PlatformKind::MachO => available_linkers_for_mac(),
+            PlatformKind::MachO => Ok(available_linkers_for_mac()),
         }
     }
 
@@ -6954,7 +6939,7 @@ impl PlatformKind {
         })
     }
 
-    fn intermediate_extension(&self, kind: IntermediateKind) -> Result<&'static str> {
+    fn intermediate_extension(self, kind: IntermediateKind) -> Result<&'static str> {
         Ok(match (self, kind) {
             (PlatformKind::Elf, IntermediateKind::Shared) => "so",
             (PlatformKind::Elf, IntermediateKind::Partial) => "o",
@@ -6988,11 +6973,7 @@ impl Filter {
             return false;
         };
 
-        if self.exact {
-            !filter.starts_with(prefix) && !prefix.starts_with(filter)
-        } else {
-            false
-        }
+        self.exact && !filter.starts_with(prefix) && !prefix.starts_with(filter)
     }
 }
 

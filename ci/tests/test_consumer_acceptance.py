@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,8 +103,12 @@ def test_windows_pcre2_suite_uses_committed_binary_safe_helpers(tmp_path: Path) 
     prepare_pcre2_tests(HOSTS["windows"], tmp_path)
 
     updated = script.read_text(encoding="utf-8")
-    assert "powershell.exe" in updated
-    assert str(PCRE2_TEST_TOOLS) in updated
+    # No quote in front: `for /f` loses it on the way through `cmd /c`.
+    helper = f'{sys.executable} "{PCRE2_TEST_TOOLS}"'
+    assert updated.splitlines() == [
+        f"set printf={helper} printf",
+        f"set trnull={helper} trnull",
+    ]
 
 
 def test_invocation_log_must_match_expected_output_and_route(tmp_path: Path) -> None:
@@ -144,31 +149,58 @@ def test_missing_invocation_log_is_a_hard_failure(tmp_path: Path) -> None:
         )
 
 
-def test_rust_link_proof_matches_the_hashed_output_cargo_requested(
+def test_pcre2_helpers_keep_binary_data() -> None:
+    def helper(*arguments: str, data: bytes = b"") -> bytes:
+        command = [sys.executable, str(PCRE2_TEST_TOOLS), *arguments]
+        return subprocess.run(
+            command, input=data, check=True, capture_output=True
+        ).stdout
+
+    assert helper("printf", r"a\r\nb\0%s", "c") == b"a\r\nb\0c"
+    assert helper("printf", "-v%s") == b"-v%s"
+    assert helper("trnull", data=b"a\0b\r\n\xff") == b"a@b\r\n\xff"
+
+
+def test_rust_link_proof_needs_one_logged_link_of_the_installed_program(
     tmp_path: Path,
 ) -> None:
     host = HOSTS["windows"]
-    target_dir = tmp_path / "target"
-    output = target_dir / host.target / "release" / "deps" / "xsv-deadbeef.exe"
-    output.parent.mkdir(parents=True)
-    output.write_bytes(b"linked")
+    installed = tmp_path / "bin/xsv.exe"
+    linked = tmp_path / "target/release/build/xsv/deadbeef/out/xsv.exe"
+    build_script = tmp_path / "target/release/build/script.exe"
     log = tmp_path / "rust-invocations.jsonl"
-    log.write_text(
-        json.dumps(
+    for path, content in (
+        (installed, b"xsv"),
+        (linked, b"xsv"),
+        (build_script, b"script"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def check(*links: tuple[Path, str]) -> Path:
+        records = [
             {
                 "schema": 1,
-                "status": "success",
+                "status": status,
                 "engine": "lld-link",
                 "route_kind": "bridge",
                 "working_directory": str(tmp_path),
                 "output": str(output),
             }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+            for output, status in links
+        ]
+        log.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+        return require_logged_rust_binary(log, host, installed)
 
-    assert require_logged_rust_binary(log, host, target_dir) == output.resolve()
+    others = [(build_script, "success"), (tmp_path / "gone.exe", "success")]
+    assert check((linked, "success"), *others) == linked.resolve()
+    with pytest.raises(AcceptanceError, match="0 of 2 logged links"):
+        check(*others)
+    with pytest.raises(AcceptanceError, match="0 of 0 logged links"):
+        check((linked, "failure"))
+    installed.unlink()
+    with pytest.raises(AcceptanceError, match="is missing"):
+        check((linked, "success"))
 
 
 def test_cmake_override_puts_reld_selection_last() -> None:

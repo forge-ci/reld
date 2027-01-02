@@ -15,7 +15,7 @@ use std::time::Duration;
 use super::external_process;
 use super::external_process::TimedOutput;
 
-const EXTERNAL_TEST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const EXTERNAL_TEST_TIMEOUT: Duration = Duration::from_mins(5);
 
 pub(super) fn collect_tests(tests: &mut Vec<Trial>, filter: &Filter) -> Result {
     mold_tests::collect_tests(tests, filter)

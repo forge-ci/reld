@@ -13,7 +13,7 @@ from ci import (
     nightly_report,
     release_manifest,
     sign_windows_release,
-    windows_ci,
+    static_gate,
 )
 
 WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml"
@@ -250,7 +250,7 @@ def test_toolchains_pin_the_msrv_and_the_fleet_nightly():
     manifest = (REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
     workflow_texts = [
         (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        for name in ("ci.yml", "linker-modes.yml", "stress.yml", "benchmark-stats.yml")
+        for name in ("ci.yml", "linker-modes.yml", "benchmark-stats.yml")
     ]
 
     assert 'rust-version = "1.98.1"' in manifest
@@ -265,8 +265,11 @@ def test_toolchains_pin_the_msrv_and_the_fleet_nightly():
 def test_ci_caches_linux_reference_linkers():
     text = WORKFLOW.read_text()
 
-    # Linker downloads are cache-gated via actions/cache keyed on pinned versions.
-    assert "actions/cache@v4" in text
+    # Linker downloads are cache-gated, keyed on pinned versions. Only main saves.
+    assert "actions/cache" not in text.replace("./.github/actions/cache", "")
+    assert text.count("uses: ./.github/actions/cache") == 3
+    save = "save: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}"
+    assert text.count(save) == 3
     assert "reld-linker-cache" in text
     assert (
         "key: linkers-${{ runner.os }}-${{ runner.arch }}-mold${{ env.MOLD_VERSION }}"
@@ -287,11 +290,9 @@ def test_ci_cross_compiles_release_on_linux():
     # Release cross-compile of the Windows target on a Linux runner, via the
     # blessed soldr front door (matches cross-ship.yml's proven shape).
     assert "cross-release:" in text
-    assert "forge-ci/setup-soldr@v0" in text
+    assert "./.github/actions/soldr" in text
     assert "cross-targets: ${{ matrix.target }}" in text
-    assert "bash ci/static_gate.sh cross-release" in text
-    static_gate = (REPO_ROOT / "ci" / "static_gate.sh").read_text()
-    assert "soldr build --package reld --bin reld --release --locked" in static_gate
+    assert "run: python3 -m ci.static_gate cross-release" in text
     assert "x86_64-pc-windows-gnu" in text
 
     # The mingw-w64 toolchain is no longer hand-provisioned on the runner --
@@ -339,11 +340,13 @@ def test_ci_provisions_uv_and_has_no_bare_python_script_invocations():
 
     # Hygiene and each Python test consumer provision their own uv.
     assert text.count("astral-sh/setup-uv@") == 4
-    assert text.count("uv sync --extra dev") == 3
+    assert text.count("uv sync --no-install-project --extra dev") == 3
     assert "uv run --no-project" not in text
     for line in text.splitlines():
         stripped = line.strip()
-        assert not stripped.startswith(("python ", "python3 "))
+        # `python3 -m ci.X` needs only the standard library.
+        assert not stripped.startswith("python ")
+        assert not re.match(r"python3 (?!-m ci\.)", stripped)
 
 
 def _job_blocks(text: str) -> dict[str, str]:
@@ -370,20 +373,19 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
 
     cross_build = blocks["phase1-cross-build"]
     assert "runs-on: ubuntu-24.04" in cross_build
-    assert "forge-ci/setup-soldr@v0" in cross_build
+    assert "./.github/actions/soldr" in cross_build
     # soldr pin policy: setup-soldr's default is the only soldr pin.
     assert "\n          version:" not in cross_build
-    assert "soldr cargo nextest archive" in cross_build
+    assert "ci.phase1_package build" in cross_build
     assert "x86_64-pc-windows-msvc" in cross_build
     assert "aarch64-apple-darwin" in cross_build
     assert "x86_64-pc-windows-gnu" not in cross_build
 
     native_run = blocks["phase1-native-run"]
-    assert "needs: phase1-cross-build" in native_run
+    assert "needs: [ci-mode, phase1-cross-build]" in native_run
     assert "name: Phase 1 / ${{ matrix.name }}" in native_run
-    assert "actions/download-artifact@v4" in native_run
-    assert "cargo nextest run --archive-file" in native_run
-    assert "--workspace-remap" in native_run
+    assert "actions/download-artifact@" in native_run
+    assert "ci.phase1_macos tests" in native_run
     assert "ci.windows_ci native-tests" in native_run
     assert "os: macos-15" in native_run, (
         "macos-14 is retired 2026-11-02; phase1-native-run must not use it"
@@ -400,12 +402,11 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
     names = [leg.name for leg in plan.phase1_matrix]
     assert "windows-gnu x86_64" in names
     assert "linux-gnu x86_64" in names
-    assert "$CARGO_COMMAND build --workspace --all-targets --target" in native
+    assert "ci.phase1_mingw tests --target ${{ matrix.target }}" in native
     assert "windows-msvc" not in native
     assert "macos-14" not in native
 
     assert 'NEXTEST_VERSION: "0.9.140"' in text
-    assert f'PHASE1_NATIVE_FILTER: "{windows_ci.PHASE1_NATIVE_FILTER}"' in text
 
 
 def test_phase1_native_runs_aarch64_acceptance_on_a_native_arm_runner():
@@ -428,11 +429,10 @@ def test_phase1_native_runs_aarch64_acceptance_on_a_native_arm_runner():
     # reference fixtures, parameterized on matrix.arch rather than hard-coded
     # to x86_64.
     assert (
-        "$CARGO_COMMAND test -p reld --test acceptance 2>&1 | tee acceptance-tests.log"
-        in native
-    )
-    assert "elf/${{ matrix.arch }}/wrap-lto/clang" in native
-    assert "elf/x86_64/wrap-lto/clang" not in native
+        "ci.run_logged --log acceptance-tests.log --\n"
+        "          $CARGO_COMMAND test -p reld --test acceptance\n"
+    ) in native
+    assert "ci.phase1_linux lto --arch ${{ matrix.arch }}" in native
 
 
 def test_phase1_x86_64_linux_summary_is_unchanged():
@@ -464,25 +464,28 @@ def test_phase1_summary_only_relaxes_missing_log_validation_after_failure():
     assert text.count("--upstream-failed") == 5
 
 
-def test_lint_job_consolidates_soldr_lint_and_skips_the_registry_layer():
+def test_lint_job_consolidates_soldr_lint_and_skips_the_registry_layer(monkeypatch):
     blocks = _job_blocks(WORKFLOW.read_text())
     lint = blocks["lint"]
-    assert "forge-ci/setup-soldr@v0" in lint
+    assert "./.github/actions/soldr" in lint
     assert "soldr lint --check --locked" in lint
     assert "needs.ci-mode.outputs.skip_lint != 'true'" in lint
     assert 'cargo-registry-cache: "false"' in lint
     policy = (REPO_ROOT / "ci-attestations.yml").read_text()
-    assert "run: [bash, ci/static_gate.sh, lint]" in policy
+    assert "run: [python3, -m, ci.static_gate, lint]" in policy
     assert "rust/all/lint: {lane: rust}" in policy
-    script = (REPO_ROOT / "ci/static_gate.sh").read_text()
-    attested = script.split("  lint)", 1)[1].split(";;", 1)[0]
-    assert 'bash "$0" dependencies' in attested
-    assert 'bash "$0" hygiene' in attested
-    for command in (
-        "soldr lint --check --only fmt",
-        "soldr lint --check --only dylint --locked --no-default-features",
-    ):
-        assert command in attested and command in lint
+    commands: list[str] = []
+    monkeypatch.setattr(
+        static_gate,
+        "run",
+        lambda command, *remove, **options: commands.append(" ".join(command)),
+    )
+    static_gate.lint()
+    assert len(commands) == 5
+    assert commands[0].endswith("ci/check_dependencies.py")
+    assert "ci.static_gate dependencies" in lint
+    for command in commands[1:]:
+        assert f"run: {command}\n" in lint, command
     for retired in ("hygiene", "dylint", "compile"):
         assert retired not in blocks, (
             f"legacy sharded lint job {retired!r} must stay collapsed into lint"
@@ -858,20 +861,6 @@ def test_release_plan_rejects_tag_version_mismatch_and_writes_output(
     }
 
 
-def test_soldr_checks_drain_stdout_under_pipefail():
-    # grep -q can close a live Soldr pipe on its first match. On Linux arm64
-    # the rustup passthrough then failed with EPIPE despite a matching version.
-    checks = [
-        line.strip()
-        for line in WORKFLOW.read_text(encoding="utf-8").splitlines()
-        if line.lstrip().startswith("soldr ") and "| grep " in line
-    ]
-    assert any(line.startswith("soldr rustup toolchain list ") for line in checks)
-    for line in checks:
-        assert "grep -q" not in line and "--quiet" not in line, line
-        assert line.endswith(">/dev/null"), line
-
-
 # --- GEN-047: product builds and native matrices leave PR and merge queue ------------------
 
 HOSTED_NATIVE_JOBS = ("phase1-cross-build", "phase1-native-run", "cross-release")
@@ -917,7 +906,7 @@ def test_no_hosted_native_matrix_job_is_planned_for_pr_or_queue(
     legs = [leg.os for leg in plan.phase1_matrix]
     expected = ["ubuntu-24.04"]
     if native:
-        expected += ["ubuntu-24.04-arm", "windows-2022"]
+        expected += ["ubuntu-24.04-arm", "windows-2025"]
     assert legs == expected
     assert plan.required_jobs == PR_REQUIRED + (NATIVE_REQUIRED if native else ())
 
@@ -929,7 +918,7 @@ def test_native_jobs_are_gated_on_the_typed_plan_and_required_names_exist() -> N
     for job in ("phase1-cross-build", "cross-release", "dylint-tests"):
         assert gate in blocks[job], f"{job} must be planned off PR and queue"
     # Skipped with its producer through the implicit success() condition.
-    assert "needs: phase1-cross-build" in blocks["phase1-native-run"]
+    assert "needs: [ci-mode, phase1-cross-build]" in blocks["phase1-native-run"]
     assert (
         "include: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').phase1_matrix }}"
         in (blocks["phase1-native"])
@@ -979,9 +968,9 @@ def test_release_requires_the_full_matrix_for_the_released_commit() -> None:
     assert "full-matrix" in jobs["publish"].split("steps:")[0]
     checkouts = WORKFLOW.read_text().count("uses: actions/checkout@")
     pinned = WORKFLOW.read_text().count("ref: ${{ inputs.ref")
-    # The three forge-ci/ci.yml checkouts pin their own commit; the gate and the
-    # two maintenance jobs run the scripts that match the workflow itself.
-    assert pinned == checkouts - 6
+    # The three forge-ci/ci.yml checkouts pin their own commit; the gate, the pool
+    # check and the two maintenance jobs run the scripts that match the workflow.
+    assert pinned == checkouts - 7
 
 
 @pytest.mark.parametrize(

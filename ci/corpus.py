@@ -59,6 +59,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey, child_env, env_flag, snapshot  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 from ci.benchmark_assets import sha256_file  # noqa: E402
@@ -178,7 +179,7 @@ def _require_argv_list(
     return tuple(argvs)
 
 
-def load_manifest(path: Path, *, allow_unpinned: bool = False) -> list[Project]:
+def load_manifest(path: Path, *, allow_unpinned: bool = False) -> list[Project]:  # noqa: C901
     """Parse and validate `corpus.lock.json`, naming the offending project in every error."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -468,7 +469,7 @@ def fetch(
 
 def _safe_extract_tar(tar: tarfile.TarFile, dest: Path) -> None:
     try:
-        tar.extractall(dest, filter="data")  # noqa: S202 - "data" filter rejects unsafe members
+        tar.extractall(dest, filter="data")
         return
     except TypeError:
         pass  # Python < 3.12: no `filter` kwarg; fall back to a manual check below.
@@ -476,7 +477,7 @@ def _safe_extract_tar(tar: tarfile.TarFile, dest: Path) -> None:
         parts = PurePosixPath(member.name)
         if parts.is_absolute() or ".." in parts.parts:
             raise FetchError(f"unsafe path in archive: {member.name}")
-    tar.extractall(dest)  # noqa: S202 - members validated above
+    tar.extractall(dest)
 
 
 def extract(archive: Path, dest: Path, archive_root: str) -> Path:
@@ -687,7 +688,7 @@ def run_project(
                 runner=runner,
             )
             control = PASS if control_outcome.ok else FAIL
-    except Exception as error:  # noqa: BLE001 - one project's bug must not fail the whole run
+    except Exception as error:
         reld_outcome = Outcome(False, "harness", f"{type(error).__name__}: {error}")
         control_outcome = None
         control = "not_run"
@@ -714,7 +715,7 @@ def runner_info(cc: str) -> dict[str, str]:
     image_version = env_get(EnvKey.IMAGE_VERSION, "")
     return {
         "name": env_get(EnvKey.RUNNER_NAME) or platform.node(),
-        "os": platform.system(),
+        "os": host_platform.system_name(),
         "arch": platform.machine(),
         "image": f"{image_os} {image_version}".strip(),
         "cc": _first_line_of_version([cc, "--version"]),
@@ -778,7 +779,7 @@ def pin(manifest: Path, downloads: Path, *, opener: Any = urlopen) -> list[str]:
     return notes
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

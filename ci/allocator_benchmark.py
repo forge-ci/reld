@@ -1,7 +1,7 @@
 """Correctness-gated Linux allocator A/B benchmark for issue #93.
 
 This runner consumes two already-built ``reld`` executables.  Build provenance is supplied by
-``ci/allocator_benchmark.sh``; keeping build and replay separate makes the timed environment small
+``ci/allocator_pipeline.py``; keeping build and replay separate makes the timed environment small
 and auditable.  Diagnostic profiler builds are intentionally outside this timing program.
 """
 
@@ -26,6 +26,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci.benchmark_runner import (  # noqa: E402
     CONFIGURATIONS,
     DEFAULT_MANIFEST,
@@ -411,8 +412,8 @@ def _profile_improvements(
     return metric_improvements
 
 
-def run(args: argparse.Namespace) -> dict[str, object]:
-    if sys.platform != "linux":
+def run(args: argparse.Namespace) -> dict[str, object]:  # noqa: C901
+    if not host_platform.is_linux():
         raise BenchmarkFailure("allocator timing is authoritative only on Linux")
     if args.trials < MIN_SAMPLES or args.warmup < 0:
         raise BenchmarkFailure(

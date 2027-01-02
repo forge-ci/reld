@@ -127,6 +127,7 @@ fn write_i32(data: &mut [u8], offset: usize, value: i32) {
 ///
 /// The SFrame header will be updated to mark the array as sorted. The FRE data is left untouched
 /// as the descriptor entries reference it by offset.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 pub(crate) fn sort_sframe_section(
     section: &mut [u8],
     section_base_address: u64,
