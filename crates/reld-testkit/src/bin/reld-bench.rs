@@ -236,7 +236,7 @@ fn resolve_fuse_ld(token: &str, lookup: impl Fn(&str) -> Option<PathBuf>) -> Str
 ///
 /// Returns `None` if neither location has a file, so the caller can report reld as `n/a`
 /// honestly rather than pass a bogus path to `-fuse-ld=`.
-fn discover_reld(explicit: &Option<PathBuf>) -> Option<PathBuf> {
+fn discover_reld(explicit: Option<&Path>) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok();
     discover_reld_in(explicit, exe.as_deref().and_then(Path::parent))
 }
@@ -244,11 +244,11 @@ fn discover_reld(explicit: &Option<PathBuf>) -> Option<PathBuf> {
 /// Core of [`discover_reld`], with the "next to the bench binary" directory injected so tests can
 /// exercise the resolution logic hermetically against a temp dir instead of the real executable
 /// directory (which parallel tests would otherwise race on).
-fn discover_reld_in(explicit: &Option<PathBuf>, sibling_dir: Option<&Path>) -> Option<PathBuf> {
+fn discover_reld_in(explicit: Option<&Path>, sibling_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = explicit
         && p.exists()
     {
-        return Some(p.clone());
+        return Some(p.to_path_buf());
     }
 
     let dir = sibling_dir?;
@@ -259,6 +259,7 @@ fn discover_reld_in(explicit: &Option<PathBuf>, sibling_dir: Option<&Path>) -> O
     None
 }
 
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn main() -> Result<()> {
     let args = Args::parse();
 
@@ -295,7 +296,8 @@ fn main() -> Result<()> {
     // reld is measured through its `ld.reld` driver shim, invoked via `-fuse-ld=<abs-path>`.
     // The column's display label ("reld") is decoupled from the `-fuse-ld` value (the shim's
     // absolute path) so the table stays honest about what's actually being run.
-    let reld_shim = discover_reld(&args.reld).and_then(|p| std::fs::canonicalize(&p).ok());
+    let reld_shim =
+        discover_reld(args.reld.as_deref()).and_then(|p| std::fs::canonicalize(&p).ok());
     let reld_shim_str = reld_shim.as_ref().map(|p| p.to_string_lossy().into_owned());
     let reld_unavailable_reason = if reld_shim_str.is_none() {
         Some("no ld.reld shim discovered (run ci/install-driver-shims.sh)")
@@ -378,7 +380,7 @@ fn main() -> Result<()> {
             }) {
                 Ok(d) => println!(" {:.4} |", d.as_secs_f64()),
                 Err(e) => {
-                    failures.push(("reld".to_string(), name.clone(), format!("{e:#}")));
+                    failures.push(("reld".to_string(), name, format!("{e:#}")));
                     println!(" n/a |");
                 }
             }
@@ -672,8 +674,7 @@ fn probe_linker(cc: &str, target: CompilerTarget, linker: &str, root: &Path) -> 
         .arg("-o")
         .arg(&obj)
         .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
+        .is_ok_and(|o| o.status.success());
     if !ok {
         return Ok(false);
     }
@@ -681,7 +682,7 @@ fn probe_linker(cc: &str, target: CompilerTarget, linker: &str, root: &Path) -> 
     let mut cmd = Command::new(cc);
     cmd.arg(&obj).arg("-o").arg(&exe);
     select_compiler_driver_linker(&mut cmd, linker, target.is_windows())?;
-    Ok(cmd.output().map(|o| o.status.success()).unwrap_or(false))
+    Ok(cmd.output().is_ok_and(|o| o.status.success()))
 }
 
 /// Build a filesystem-safe output filename for a linker's benchmark artifact. `linker` is the
@@ -861,6 +862,7 @@ fn time_link_replay(
 /// Replay a frozen link corpus: read `<dir>/corpus.json`, then time the link of its objects
 /// across every available linker (and reld's shim), emitting the same markdown table as the
 /// synthetic path. No compilation happens — only linking is measured.
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
     let recipe = corpus_dir.join("corpus.json");
     let text = std::fs::read_to_string(&recipe)
@@ -900,7 +902,8 @@ fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
         ));
     }
 
-    let reld_shim = discover_reld(&args.reld).and_then(|p| std::fs::canonicalize(&p).ok());
+    let reld_shim =
+        discover_reld(args.reld.as_deref()).and_then(|p| std::fs::canonicalize(&p).ok());
     let reld_shim_str = reld_shim.as_ref().map(|p| p.to_string_lossy().into_owned());
     let reld_ok = match &reld_shim_str {
         Some(linker) => probe_linker(&cc, target, linker, &root).unwrap_or(false),
@@ -979,7 +982,7 @@ fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
         }) {
             Ok(d) => println!(" {:.4} |", d.as_secs_f64()),
             Err(e) => {
-                failures.push(("reld".to_string(), scenario.clone(), format!("{e:#}")));
+                failures.push(("reld".to_string(), scenario, format!("{e:#}")));
                 println!(" n/a |");
             }
         }
@@ -1143,7 +1146,7 @@ mod tests {
         let corpus: Corpus =
             serde_json::from_str(r#"{"objects":["a.o"],"unknown":"ignored"}"#).unwrap();
         assert!(corpus.cc.is_none());
-        assert!(corpus.extra_link_args.is_empty());
+        assert_eq!(corpus.extra_link_args, [] as [std::string::String; 0]);
         assert!(corpus.configuration.is_none());
         assert!(corpus.expected_exit_code.is_none());
         assert_eq!(corpus.objects, vec!["a.o".to_string()]);
@@ -1227,7 +1230,7 @@ mod tests {
         std::fs::write(&shim, "#!/bin/sh\n").unwrap();
 
         // Explicit takes precedence even when a sibling dir would also match.
-        let found = discover_reld_in(&Some(shim.clone()), Some(&dir));
+        let found = discover_reld_in(Some(&shim), Some(&dir));
         assert_eq!(found, Some(shim));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1238,7 +1241,7 @@ mod tests {
         let dir = unique_tmp_dir("missing");
         let missing = dir.join("ld.reld"); // never created
         // Explicit does not exist and the sibling dir has no shim → None.
-        let found = discover_reld_in(&Some(missing), Some(&dir));
+        let found = discover_reld_in(Some(&missing), Some(&dir));
         assert_eq!(found, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1246,7 +1249,7 @@ mod tests {
     #[test]
     fn discover_reld_falls_back_to_none_without_explicit_or_sibling_shim() {
         let dir = unique_tmp_dir("empty");
-        let found = discover_reld_in(&None, Some(&dir));
+        let found = discover_reld_in(None, Some(&dir));
         assert_eq!(found, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1257,7 +1260,7 @@ mod tests {
         let shim = dir.join(shim_name());
         std::fs::write(&shim, "#!/bin/sh\n").unwrap();
 
-        let found = discover_reld_in(&None, Some(&dir));
+        let found = discover_reld_in(None, Some(&dir));
         assert_eq!(found, Some(shim));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1266,7 +1269,7 @@ mod tests {
     #[test]
     fn discover_reld_returns_none_when_no_sibling_dir() {
         // `current_exe()` failing (sibling dir = None) must degrade to None, not panic.
-        assert_eq!(discover_reld_in(&None, None), None);
+        assert_eq!(discover_reld_in(None, None), None);
     }
 
     #[test]

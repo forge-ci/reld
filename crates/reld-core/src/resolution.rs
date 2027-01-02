@@ -250,6 +250,7 @@ fn resolve_symbols_and_select_archive_entries<'data, P: Platform>(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn resolve_group<'data, 'definitions, P: Platform>(
     group: &Group<'data, P>,
     initial_work_out: &mut Vec<LoadObjectSymbolsRequest<'definitions>>,
@@ -1288,6 +1289,7 @@ fn resolve_sections_for_object<'data, P: Platform>(
 }
 
 #[inline(always)]
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn resolve_section<'data, P: Platform>(
     input_section_index: SectionIndex,
     input_section: &'data P::SectionHeader,

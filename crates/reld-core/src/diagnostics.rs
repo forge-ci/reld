@@ -72,6 +72,7 @@ impl SymbolInfoPrinter {
         }))
     }
 
+    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
     pub(crate) fn update<'data, P: Platform>(
         &mut self,
         symbol_db: &SymbolDb<'data, P>,

@@ -29,18 +29,15 @@ pub(crate) fn output_with_timeout(
     let stdout = read_in_background(child.stdout.take().expect("stdout was piped"));
     let stderr = read_in_background(child.stderr.take().expect("stderr was piped"));
 
-    let outcome = match child.wait_timeout(timeout)? {
-        Some(status) => {
-            reap_process_group(&child)?;
-            TimedOutput::Completed(output(status, stdout, stderr)?)
-        }
-        None => {
-            kill_process_tree(&mut child)?;
-            child.wait()?;
-            join_reader(stdout)?;
-            join_reader(stderr)?;
-            TimedOutput::TimedOut
-        }
+    let outcome = if let Some(status) = child.wait_timeout(timeout)? {
+        reap_process_group(&child)?;
+        TimedOutput::Completed(output(status, stdout, stderr)?)
+    } else {
+        kill_process_tree(&mut child)?;
+        child.wait()?;
+        join_reader(stdout)?;
+        join_reader(stderr)?;
+        TimedOutput::TimedOut
     };
 
     Ok(outcome)

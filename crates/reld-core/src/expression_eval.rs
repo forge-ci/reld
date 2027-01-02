@@ -172,6 +172,7 @@ pub(crate) fn evaluate_expression<'data, P: Platform>(
     Ok(value + offset)
 }
 
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn evaluate_expression_value<'data, P: Platform>(
     expr: &Expression<'data>,
     expr_loc: &SymbolLoc,
@@ -546,6 +547,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
     fn test_comparisons() {
         // LessThan
         assert_eq!(

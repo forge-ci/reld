@@ -553,6 +553,7 @@ pub(crate) fn parse<S: AsRef<str>, I: Iterator<Item = S>>(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
     let mut parser = ArgumentParser::<ElfArgs>::new();
 

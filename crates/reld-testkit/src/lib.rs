@@ -216,6 +216,7 @@ impl CompilerTarget {
         Ok(Self::from_triple(triple))
     }
 
+    #[must_use]
     pub fn is_windows(self) -> bool {
         self == Self::Windows
     }
@@ -259,6 +260,7 @@ impl Default for WorkloadSpec {
 
 impl WorkloadSpec {
     /// A small workload — fast enough for per-commit CI.
+    #[must_use]
     pub fn small(seed: u64) -> Self {
         Self {
             seed,
@@ -270,6 +272,7 @@ impl WorkloadSpec {
     }
 
     /// A large workload — for benchmarking and nightly stress.
+    #[must_use]
     pub fn large(seed: u64) -> Self {
         Self {
             seed,
@@ -282,6 +285,7 @@ impl WorkloadSpec {
 
     /// Derive a randomized spec from a seed. Used by stress runs so that the *shape* varies,
     /// not just the contents — the bugs that matter tend to live in unusual shapes.
+    #[must_use]
     pub fn random(seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         Self {
@@ -296,6 +300,7 @@ impl WorkloadSpec {
     }
 
     /// Total defined function symbols, excluding the COMDAT set and `main`.
+    #[must_use]
     pub fn total_symbols(&self) -> usize {
         self.units * self.symbols_per_unit
     }
@@ -316,6 +321,7 @@ impl Workload {
     /// This is the differential-test oracle: a linker that resolves symbols incorrectly
     /// produces a binary that runs and returns the wrong number, which a crash-only test
     /// would miss entirely.
+    #[must_use]
     pub fn expected_exit_code(&self) -> i32 {
         (self.spec.units % 256) as i32
     }

@@ -98,10 +98,9 @@ fn tracked_ignores_are_scoped_by_architecture_markers() {
 fn tracked_ignore_can_scope_a_generic_key_to_architectures() {
     let tracked = TrackedIgnore::parse_directive("section.got #13 arch=aarch64,riscv64").unwrap();
 
-    assert!(
-        ignore_patterns_for_arch(std::slice::from_ref(&tracked), "x86_64")
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        ignore_patterns_for_arch(std::slice::from_ref(&tracked), "x86_64").unwrap(),
+        [] as [std::string::String; 0]
     );
     assert_eq!(
         ignore_patterns_for_arch(&[tracked], "aarch64").unwrap(),
@@ -152,7 +151,7 @@ fn relocation_coverage_distinguishes_no_format_from_zero_denominator() {
             .to_string()
             .contains("no semantic oracle reports were recorded")
     );
-    assert!(coverage.summaries(50).is_empty());
+    assert_eq!(coverage.summaries(50), [] as [std::string::String; 0]);
 
     coverage.record(OracleFormat::Elf, 0, 0);
     let error = coverage.verify(50).unwrap_err();
@@ -201,7 +200,7 @@ fn every_default_ignore_observed_passes_and_says_so() {
         vec!["section.plt".to_owned()],
         &HashSet::from(["section.plt".to_owned()]),
     );
-    assert!(aggregate.unobserved().is_empty());
+    assert_eq!(aggregate.unobserved(), [] as [&str; 0]);
     assert!(aggregate.summary().contains("all 1"));
     aggregate.verify().unwrap();
 }

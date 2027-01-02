@@ -236,6 +236,7 @@ impl EnvKey {
 
     /// The exact environment variable name as read from the OS.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
     pub const fn name(self) -> &'static str {
         match self {
             Self::ActionsIdTokenRequestToken => "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
@@ -345,6 +346,7 @@ impl EnvKey {
 
     /// The canonical PascalCase symbol name matching `docs/env.json`.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
     pub const fn symbol(self) -> &'static str {
         match self {
             Self::ActionsIdTokenRequestToken => "ActionsIdTokenRequestToken",

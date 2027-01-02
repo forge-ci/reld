@@ -204,6 +204,7 @@ pub(crate) fn parse<S: AsRef<str>, I: Iterator<Item = S>>(
 
 // TODO: apparently the Mach-O system linker support neither long variants nor the prefixed
 // variants.
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn setup_argument_parser() -> ArgumentParser<MachOArgs> {
     let mut parser = ArgumentParser::<MachOArgs>::new();
 

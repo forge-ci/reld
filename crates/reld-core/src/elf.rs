@@ -2300,6 +2300,8 @@ impl platform::Platform for Elf {
         builder.build()
     }
 
+    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[allow(clippy::cognitive_complexity)] // Over the limit before the limit applied.
     fn build_custom_output_order_and_program_segments<'data>(
         custom: &CustomSectionIds,
         output_kind: OutputKind,
@@ -4130,6 +4132,7 @@ fn merge_eflags<'files, 'data: 'files, A: Arch<Platform = Elf>>(
     A::merge_eflags(objects.map(|object| object.eflags))
 }
 
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn merge_riscv_attributes<'groups, 'data: 'groups, A: Arch>(
     states: impl Iterator<Item = &'groups ObjectLayoutStateExt<'data>>,
 ) -> Result<RiscVAttributes> {

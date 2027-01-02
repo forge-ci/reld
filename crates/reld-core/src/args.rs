@@ -763,6 +763,7 @@ impl<T: platform::Args> ArgumentParser<T> {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
     fn handle_argument<S: AsRef<str>, I: Iterator<Item = S>>(
         &self,
         args: &mut T,
@@ -1357,6 +1358,7 @@ impl std::str::FromStr for CounterKind {
     }
 }
 
+#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
 fn declare_common_args<T: platform::Args>(parser: &mut ArgumentParser<T>) {
     // Routing consumes this option before native argument parsing. Declaring it here prevents a
     // forced native route (`--engine=reld`) from being reported as an unknown linker option.
