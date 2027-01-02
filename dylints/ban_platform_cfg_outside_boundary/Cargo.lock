@@ -232,9 +232,9 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dylint"
-version = "6.6.0"
+version = "6.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ac752196af0ad428907cd1728063bb7b5a83d740bc2b80a7008975e3488ca72"
+checksum = "b757c56458e23ff638e85bf3d43ed0d9967b2d253070b708502b9c15aa5f8163"
 dependencies = [
  "anstyle",
  "anyhow",
@@ -254,9 +254,9 @@ dependencies = [
 
 [[package]]
 name = "dylint_internal"
-version = "6.6.0"
+version = "6.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90467ae6b800f0de387561d408b1efd8f5bc823164bc44837f6667fb839172bd"
+checksum = "76fd2a921339035befb400e7047e99b56d74372a1aee7a9a59773bde5c3fa817"
 dependencies = [
  "anstyle",
  "anyhow",
@@ -278,13 +278,13 @@ dependencies = [
 
 [[package]]
 name = "dylint_linting"
-version = "6.6.0"
+version = "6.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3c817ce1d630511f40ed52982013fd28feb9b5ec20700a5d1e10dbeb4225172"
+checksum = "1d1ce0c54006317d31ffe3f206d76ed13cef54a8f5cd592aed61987187a65a38"
 dependencies = [
  "cargo_metadata",
  "dylint_internal",
- "paste",
+ "pastey",
  "rustversion",
  "serde",
  "thiserror 2.0.20",
@@ -293,9 +293,9 @@ dependencies = [
 
 [[package]]
 name = "dylint_testing"
-version = "6.6.0"
+version = "6.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9657342500dc7fd4e2f0166427c633aa7053a41d45290aa07978ec0895757b6"
+checksum = "f3cc3f6d85c9de429a5103ef3d87be4da922544acef282c6efba22bb790d026d"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -402,14 +402,13 @@ dependencies = [
 
 [[package]]
 name = "git2"
-version = "0.21.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddddbf932745a6be37109b6112d3ee09696106f848449069d3a57bba937ab82e"
+checksum = "c497be5cd0f0d090cea6eb2dfc4a241900a884379509ab78d7cca2a30f5b8150"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
  "libgit2-sys",
- "log",
 ]
 
 [[package]]
@@ -507,9 +506,9 @@ checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
 name = "libgit2-sys"
-version = "0.18.8+1.9.7"
+version = "0.19.0+2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f7c568b25d7489bc3fb2988ed69ab111d2944d2f5fec3d5c987fe545ea97b50"
+checksum = "0124c60fca92c1c21f68e342143c8f40e8731af94856c6bfde41ef0ee2de0750"
 dependencies = [
  "cc",
  "libc",
@@ -586,12 +585,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "paste"
-version = "1.0.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pastey"
