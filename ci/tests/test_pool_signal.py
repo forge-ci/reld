@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,8 @@ def lane(**changes: Any) -> dict[str, Any]:
     ],
 )
 def test_pool_status(document: object, unavailable: bool | None) -> None:
-    assert pool_signal.decide(PUSH, LABELS, "", lambda _org: document) is unavailable
+    text = json.dumps(document)
+    assert pool_signal.decide(PUSH, LABELS, "", lambda _org: text) is unavailable
 
 
 @pytest.mark.parametrize(
@@ -61,7 +63,7 @@ def test_pool_status(document: object, unavailable: bool | None) -> None:
 def test_ineligible_run_does_not_read_the_status(
     run: Run, labels: str, mode: str
 ) -> None:
-    def fail(_org: str) -> object:
+    def fail(_org: str) -> str:
         raise AssertionError("must not be read")
 
     assert pool_signal.decide(run, labels, mode, fail) is False
@@ -69,7 +71,9 @@ def test_ineligible_run_does_not_read_the_status(
 
 def test_same_repository_pull_request_is_eligible() -> None:
     run = Run("pull_request", "org/r", "org/r")
-    assert pool_signal.decide(run, LABELS, "", lambda _org: status()) is True
+    assert (
+        pool_signal.decide(run, LABELS, "", lambda _org: json.dumps(status())) is True
+    )
 
 
 def test_network_error_keeps_jobs_on_the_pool(
@@ -86,4 +90,4 @@ def test_network_error_keeps_jobs_on_the_pool(
 
 
 def test_malformed_labels_are_reported_as_unknown() -> None:
-    assert pool_signal.decide(PUSH, "{}", "", lambda _org: status()) is None
+    assert pool_signal.decide(PUSH, "{}", "", lambda _org: json.dumps(status())) is None

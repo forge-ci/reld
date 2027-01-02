@@ -17,6 +17,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, cast
 
@@ -70,13 +71,19 @@ mutation($id:ID!){
   enqueuePullRequest(input:{pullRequestId:$id}){ mergeQueueEntry { position } } }"""
 
 
+class PrState(Enum):
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+    MERGED = "MERGED"
+
+
 @dataclass(frozen=True)
 class PullRequest:
     """The fields of one PR that decide whether it may be queued."""
 
     node_id: str
     number: int
-    state: str
+    state: PrState
     draft: bool
     base: str
     mergeable: str
@@ -122,7 +129,7 @@ def parse_pr(raw: dict[str, Any]) -> PullRequest:
     return PullRequest(
         node_id=raw["id"],
         number=raw["number"],
-        state=raw["state"],
+        state=PrState(raw["state"]),
         draft=raw["isDraft"],
         base=raw["baseRefName"],
         mergeable=raw["mergeable"],
@@ -133,6 +140,12 @@ def parse_pr(raw: dict[str, Any]) -> PullRequest:
         labels=tuple(label["name"].lower() for label in raw["labels"]["nodes"]),
         required_check=tuple(checks),
     )
+
+
+def parse_prs(lines: str) -> list[PullRequest]:  # pyrighter: edge
+    """One PR per line, as `gh --jq` prints them. A missing PR is `null`."""
+    nodes = (json.loads(line) for line in lines.splitlines() if line)
+    return [parse_pr(cast("dict[str, Any]", node)) for node in nodes if node]
 
 
 def block_reason(pr: PullRequest, trusted: frozenset[str]) -> str | None:
@@ -153,8 +166,8 @@ def block_reason(pr: PullRequest, trusted: frozenset[str]) -> str | None:
 
 
 def decide(pr: PullRequest, trusted: frozenset[str]) -> str:
-    if pr.state != "OPEN":
-        return f"skip:state-{pr.state.lower()}"
+    if pr.state is not PrState.OPEN:
+        return "skip:not-open"
     if pr.queued:
         return "queued-already"
     if pr.auto_merge is not None:
@@ -188,8 +201,7 @@ class AutoQueue:
         result = self.gh(args)
         if not result.ok:
             raise RuntimeError(f"could not read pull requests: {result.output}")
-        nodes = (json.loads(line) for line in result.output.splitlines() if line)
-        return [parse_pr(cast("dict[str, Any]", node)) for node in nodes if node]
+        return parse_prs(result.output)
 
     def one(self, number: int) -> list[PullRequest]:
         selector = ".data.repository.pullRequest"

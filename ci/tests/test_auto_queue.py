@@ -63,7 +63,7 @@ def node(**changes: Any) -> dict[str, Any]:
             {"check": {"context": "CI summary", "state": "ERROR"}},
             "skip:ci-summary-error",
         ),
-        ({"state": "MERGED"}, "skip:state-merged"),
+        ({"state": "MERGED"}, "skip:not-open"),
         ({"isInMergeQueue": True}, "queued-already"),
         (
             {"autoMergeRequest": {"mergeMethod": "MERGE"}},

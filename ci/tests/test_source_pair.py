@@ -6,6 +6,7 @@ import hashlib
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,6 +18,7 @@ from ci import (
     run_logged,
     source_pair,
 )
+from ci.competition_steps import Trigger
 
 
 def git(repo: Path, *args: str) -> str:
@@ -68,7 +70,7 @@ def fake_builds(
     commands: list[list[str]] = []
     real = subprocess.run
 
-    def run(command: list[str], **kwargs: object) -> object:
+    def run(command: list[str], **kwargs: Any) -> object:
         if command[0] != "cargo":
             return real(command, **kwargs)
         commands.append(command)
@@ -122,10 +124,10 @@ def test_build_refuses_binaries_that_cannot_be_compared(
 
 def test_competition_baseline(repo: Path) -> None:
     old = git(repo, "rev-parse", "HEAD~1")
-    assert competition_steps.baseline("workflow_dispatch", old) == old
+    assert competition_steps.baseline(Trigger.DISPATCH, old) == old
     # Nothing in this repository is older than a day.
     with pytest.raises(source_pair.SourcePairError):
-        competition_steps.baseline("schedule", old)
+        competition_steps.baseline(Trigger.SCHEDULE, old)
 
 
 def test_nightly_baseline_is_main_as_it_was_a_day_ago(
@@ -138,7 +140,7 @@ def test_nightly_baseline_is_main_as_it_was_a_day_ago(
     monkeypatch.delenv("GIT_COMMITTER_DATE")
     (repo / "file").write_text("today", encoding="utf-8")
     git(repo, "commit", "-qam", "today")
-    assert competition_steps.baseline("schedule", "") == dated
+    assert competition_steps.baseline(Trigger.SCHEDULE, "") == dated
 
 
 def test_cgroup_needs_both_controllers_and_enables_them(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from enum import Enum
 from pathlib import Path
 
 from ci.source_pair import SourcePairError, output, resolve_commit
@@ -19,9 +20,16 @@ NO_REPORT = (
 )
 
 
-def baseline(event: str, requested: str) -> str:
+class Trigger(Enum):
+    """What started the run. A schedule names no baseline of its own."""
+
+    SCHEDULE = "schedule"
+    DISPATCH = "workflow_dispatch"
+
+
+def baseline(event: Trigger, requested: str) -> str:
     """The commit to compare with: yesterday's main, or the one that was asked for."""
-    if event == "schedule":
+    if event is Trigger.SCHEDULE:
         arguments = ("--first-parent", "--before=24 hours ago", "HEAD")
         requested = output("git", "rev-list", "-1", *arguments).strip()
     return resolve_commit(requested)
@@ -64,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("baseline")
-    command.add_argument("--event", required=True)
+    command.add_argument("--event", type=Trigger, required=True)
     command.add_argument("--requested", default="", help="full commit id")
     command.add_argument("--github-env", type=Path, required=True)
     for name in ("cgroup-up", "cgroup-down"):
