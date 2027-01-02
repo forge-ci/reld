@@ -158,7 +158,7 @@ platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platf
 # and cache-janitor jobs (GEN-022, forge-ci/ci.yml#409/#405).
 # id-token: write: Azure Artifact Signing (release/build-cross) and Forge artifact
 # cache OIDC exchange (phase1-cross-build/phase1-native-run, forge-ci/forge-ci.com#81).
-permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run", "full-matrix"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor", "full-matrix"], "issues: write" = ["nightly-report"] }
+permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run", "full-matrix"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor", "full-matrix"], "issues: write" = ["nightly-report"], "pull-requests: write" = ["auto-queue"], "pull-requests: read" = ["ci-mode", "reuse-decision"], "contents: write" = ["aggregate", "publish"] }
 
 # ── Publish ────────────────────────────────────────────────────────────────────
 # reld ships release binaries and a release site; it publishes nothing to PyPI.
@@ -176,5 +176,13 @@ expires = "2027-06-30"
 rule   = "RUST-005"
 path   = "crates/reld/tests"
 reason = "Listing the test binaries needs a [rust] table, and RUST-011 then requires every feature to be `dep:<private crate>`. reld's features choose the engines and plugins it ships, and the `library` role that allows them is refused for an application."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+# The jobs are phase1-cross-build and phase1-native-run.
+[[exceptions]]
+rule   = "SEC-002"
+path   = ".github/workflows/ci.yml"
+reason = "The cross-built test archive goes to the native runner through the forge-ci artifact service, which authenticates the two jobs with their OIDC token. They publish nothing."
 issue  = "https://github.com/forge-ci/reld/issues/272"
 expires = "2027-06-30"

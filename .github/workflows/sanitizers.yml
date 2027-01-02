@@ -28,32 +28,28 @@ jobs:
     # Route on forge-quick (isolated from the Dell pool; unset FORGE_QUICK_LABELS falls back to hosted).
     runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       pool-unavailable: ${{ steps.signal.outputs.pool-unavailable }}
     steps:
-      - name: Evaluate pool eligibility
-        id: gate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Check Signal
+        id: signal
         env:
           POOL_LABELS: ${{ vars.FORGE_POOL_LABELS }}
           POOL_MODE: ${{ vars.FORGE_POOL_MODE }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ -n "$POOL_LABELS" ] && [ "$POOL_MODE" != "hosted" ] && [ "$EVENT_NAME" != "pull_request_target" ] && { [ "$EVENT_NAME" != "pull_request" ] || [ "$PR_HEAD_REPO" = "$REPO" ]; }; then
-            printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
-          else
-            printf 'eligible=false\n' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Check Signal
-        id: signal
-        if: ${{ steps.gate.outputs.eligible == 'true' }}
-        env:
-          FLEET_ORG: ${{ github.repository_owner }}
-          FLEET_LABELS: ${{ vars.FORGE_POOL_LABELS }}
-        # Reuse the soldr#4421 availability check. Unknown status keeps jobs on the pool.
-        run: curl --fail --silent --show-error --max-time 10 -o "$RUNNER_TEMP/fleet_route.py" https://raw.githubusercontent.com/forge-ci/soldr/ba0886d12539ce9f98cd41cbe4c9ed86366a187c/.github/scripts/fleet_route.py && python3 "$RUNNER_TEMP/fleet_route.py" || echo '::warning::Dell dispatcher status unknown'
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -m ci.pool_signal
+          --labels "$POOL_LABELS"
+          --mode "$POOL_MODE"
+          --event "${{ github.event_name }}"
+          --repo "${{ github.repository }}"
+          --head-repo "$HEAD_REPO"
+          --github-output "$GITHUB_OUTPUT"
 
   asan:
     needs: pool
@@ -65,11 +61,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           components: rust-src
+      - name: Setup Soldr
+        uses: ./.github/actions/soldr
       - name: Install clang/lld
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang lld
+        run: python3 -m ci.apt_install clang lld
 
       - name: cargo test under ASAN
         env:
@@ -78,11 +73,12 @@ jobs:
           RUSTFLAGS: "-Zsanitizer=address -Cdebuginfo=1"
           RUSTDOCFLAGS: "-Zsanitizer=address"
           ASAN_OPTIONS: "detect_leaks=1:detect_stack_use_after_return=1:abort_on_error=1"
-        run: |
-          cargo +nightly test \
-            -Zbuild-std \
-            -p reld-testkit \
-            --target x86_64-unknown-linux-gnu
+        run: >-
+          soldr rustup run nightly cargo test
+          --locked
+          -Zbuild-std
+          -p reld-testkit
+          --target x86_64-unknown-linux-gnu
 
   lsan:
     needs: pool
@@ -94,16 +90,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           components: rust-src
-      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Setup Soldr
+        uses: ./.github/actions/soldr
+      - name: Install clang/lld
+        run: python3 -m ci.apt_install clang lld
       - name: cargo test under LSAN
         env:
           RUSTFLAGS: "-Zsanitizer=leak -Cdebuginfo=1"
           LSAN_OPTIONS: "verbosity=1:log_threads=1:exitcode=23"
-        run: |
-          cargo +nightly test \
-            -Zbuild-std \
-            -p reld-testkit \
-            --target x86_64-unknown-linux-gnu
+        run: >-
+          soldr rustup run nightly cargo test
+          --locked
+          -Zbuild-std
+          -p reld-testkit
+          --target x86_64-unknown-linux-gnu
 
   miri:
     needs: pool
@@ -115,6 +115,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           components: miri
+      - name: Setup Soldr
+        uses: ./.github/actions/soldr
       - name: cargo miri test
         env:
           # Miri cannot run subprocesses, so the stress harness (which shells out to a
@@ -122,4 +124,4 @@ jobs:
           # symbol tables, arenas, section graphs — which is exactly where it is
           # strongest and where ASAN is weakest.
           MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-disable-isolation"
-        run: cargo +nightly miri test -p reld-testkit --lib
+        run: soldr rustup run nightly cargo miri test --locked -p reld-testkit --lib

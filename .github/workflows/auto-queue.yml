@@ -21,8 +21,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  actions: read
 
 concurrency:
   group: auto-queue
@@ -59,6 +57,10 @@ jobs:
     # Queue administration can be triggered by CI for fork pull requests.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -67,10 +69,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUTO_QUEUE_ACTORS: ${{ vars.AUTO_QUEUE_ACTORS }}
+          DRY_RUN: ${{ fromJSON(needs.plan.outputs.plan || '{}').dry_run }}
+          PR: ${{ fromJSON(needs.plan.outputs.plan || '{}').pr_number }}
         run: >-
           ./.github/scripts/auto_queue.py
           --repo "${{ github.repository }}"
-          --dry-run "${{ fromJSON(needs.plan.outputs.plan || '{}').dry_run }}"
-          --pr "${{ fromJSON(needs.plan.outputs.plan || '{}').pr_number }}"
+          --dry-run "$DRY_RUN"
+          --pr "$PR"
           --actors "$AUTO_QUEUE_ACTORS"
           --summary "$GITHUB_STEP_SUMMARY"

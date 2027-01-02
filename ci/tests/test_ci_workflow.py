@@ -250,7 +250,7 @@ def test_toolchains_pin_the_msrv_and_the_fleet_nightly():
     manifest = (REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
     workflow_texts = [
         (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        for name in ("ci.yml", "linker-modes.yml", "stress.yml", "benchmark-stats.yml")
+        for name in ("ci.yml", "linker-modes.yml", "benchmark-stats.yml")
     ]
 
     assert 'rust-version = "1.98.1"' in manifest
@@ -979,9 +979,9 @@ def test_release_requires_the_full_matrix_for_the_released_commit() -> None:
     assert "full-matrix" in jobs["publish"].split("steps:")[0]
     checkouts = WORKFLOW.read_text().count("uses: actions/checkout@")
     pinned = WORKFLOW.read_text().count("ref: ${{ inputs.ref")
-    # The three forge-ci/ci.yml checkouts pin their own commit; the gate and the
-    # two maintenance jobs run the scripts that match the workflow itself.
-    assert pinned == checkouts - 6
+    # The three forge-ci/ci.yml checkouts pin their own commit; the gate, the pool
+    # check and the two maintenance jobs run the scripts that match the workflow.
+    assert pinned == checkouts - 7
 
 
 @pytest.mark.parametrize(

@@ -462,7 +462,9 @@ def test_workload_is_deterministic_for_exact_executable_oracles():
 
 
 def test_compiled_policy_is_target_calibrated_for_significant_final_links():
-    platforms = DEFAULT_MANIFEST.parent / "crates" / "app" / "src" / "platforms" / "mod.rs"
+    platforms = (
+        DEFAULT_MANIFEST.parent / "crates" / "app" / "src" / "platforms" / "mod.rs"
+    )
 
     # The first exact-SHA macOS run measured 160 MiB at only 0.3169s under full LTO,
     # while the bridged reld front door needed 0.1539s to start. Keep enough real,

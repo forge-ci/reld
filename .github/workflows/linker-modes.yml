@@ -24,32 +24,28 @@ jobs:
     # Route on forge-quick (isolated from the Dell pool; unset FORGE_QUICK_LABELS falls back to hosted).
     runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       pool-unavailable: ${{ steps.signal.outputs.pool-unavailable }}
     steps:
-      - name: Evaluate pool eligibility
-        id: gate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Check Signal
+        id: signal
         env:
           POOL_LABELS: ${{ vars.FORGE_POOL_LABELS }}
           POOL_MODE: ${{ vars.FORGE_POOL_MODE }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ -n "$POOL_LABELS" ] && [ "$POOL_MODE" != "hosted" ] && [ "$EVENT_NAME" != "pull_request_target" ] && { [ "$EVENT_NAME" != "pull_request" ] || [ "$PR_HEAD_REPO" = "$REPO" ]; }; then
-            printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
-          else
-            printf 'eligible=false\n' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Check Signal
-        id: signal
-        if: ${{ steps.gate.outputs.eligible == 'true' }}
-        env:
-          FLEET_ORG: ${{ github.repository_owner }}
-          FLEET_LABELS: ${{ vars.FORGE_POOL_LABELS }}
-        # Reuse the soldr#4421 availability check. Unknown status keeps jobs on the pool.
-        run: curl --fail --silent --show-error --max-time 10 -o "$RUNNER_TEMP/fleet_route.py" https://raw.githubusercontent.com/forge-ci/soldr/ba0886d12539ce9f98cd41cbe4c9ed86366a187c/.github/scripts/fleet_route.py && python3 "$RUNNER_TEMP/fleet_route.py" || echo '::warning::Dell dispatcher status unknown'
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -m ci.pool_signal
+          --labels "$POOL_LABELS"
+          --mode "$POOL_MODE"
+          --event "${{ github.event_name }}"
+          --repo "${{ github.repository }}"
+          --head-repo "$HEAD_REPO"
+          --github-output "$GITHUB_OUTPUT"
 
   exercise:
     needs: pool
@@ -64,7 +60,7 @@ jobs:
             runner: ubuntu-24.04
             install_llvm: false
           - platform: windows
-            runner: windows-2022
+            runner: windows-2025
             install_llvm: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
