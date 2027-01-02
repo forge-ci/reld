@@ -632,13 +632,13 @@ def test_release_signs_windows_pes_before_packaging_and_smoke_requires_valid():
         cross.index("ci/fetch_llvm_ld.py"),
         cross.index("azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5"),
         cross.index("sign_windows_release.py sign --dir staging --dir llvm-ld-coff"),
-        cross.index("ci/package_release.py"),
+        cross.index("ci.release_steps package"),
     ]
     assert order == sorted(order), (
         "Windows PEs must be signed after the llvm-ld lock check and before packaging"
     )
-    assert "Get-AuthenticodeSignature" in jobs["smoke-windows"]
-    assert "-ne 'Valid'" in jobs["smoke-windows"]
+    assert "ci.release_steps smoke-windows" in jobs["smoke-windows"]
+    assert '--signed "$SIGNED"' in jobs["smoke-windows"]
     assert (
         "# ci-plan: .github/scripts/release_plan.py::ReleasePlan" in jobs["preflight"]
     )

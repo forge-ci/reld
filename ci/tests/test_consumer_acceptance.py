@@ -233,17 +233,13 @@ def test_three_platform_artifact_workflow_runs_consumer_acceptance() -> None:
 
     assert "runner: ubuntu-24.04" in workflow
     assert "runner: macos-15" in workflow
-    assert "runner: windows-2022" in workflow
+    assert "runner: windows-2025" in workflow
     assert "cache: false" in workflow
     assert "prebuild-deps: none" in workflow
-    assert (
-        'soldr cargo build --locked --release --target "${{ matrix.target }}" '
-        '--package reld --bin "${{ matrix.binary }}"'
-    ) in workflow
+    assert "ci.linker_artifacts build" in workflow
     assert workflow.count("binary: reld\n") == 2
     assert "binary: reld-link" in workflow
-    assert 'msvc_link="${VCToolsInstallDir}bin/Hostx64/x64/link.exe"' in workflow
-    assert "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$msvc_link" in workflow
+    assert "ci.linker_artifacts native-env" in workflow
     assert "uv run --no-project python -m ci.consumer_acceptance" in workflow
     assert workflow.index("name: Build linker") < workflow.index(
         "name: Link and run pinned Rust, C, and C++ consumers"

@@ -24,32 +24,28 @@ jobs:
     # Route on forge-quick (isolated from the Dell pool; unset FORGE_QUICK_LABELS falls back to hosted).
     runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       pool-unavailable: ${{ steps.signal.outputs.pool-unavailable }}
     steps:
-      - name: Evaluate pool eligibility
-        id: gate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Check Signal
+        id: signal
         env:
           POOL_LABELS: ${{ vars.FORGE_POOL_LABELS }}
           POOL_MODE: ${{ vars.FORGE_POOL_MODE }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ -n "$POOL_LABELS" ] && [ "$POOL_MODE" != "hosted" ] && [ "$EVENT_NAME" != "pull_request_target" ] && { [ "$EVENT_NAME" != "pull_request" ] || [ "$PR_HEAD_REPO" = "$REPO" ]; }; then
-            printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
-          else
-            printf 'eligible=false\n' >> "$GITHUB_OUTPUT"
-          fi
-      - name: Check Signal
-        id: signal
-        if: ${{ steps.gate.outputs.eligible == 'true' }}
-        env:
-          FLEET_ORG: ${{ github.repository_owner }}
-          FLEET_LABELS: ${{ vars.FORGE_POOL_LABELS }}
-        # Reuse the soldr#4421 availability check. Unknown status keeps jobs on the pool.
-        run: curl --fail --silent --show-error --max-time 10 -o "$RUNNER_TEMP/fleet_route.py" https://raw.githubusercontent.com/forge-ci/soldr/ba0886d12539ce9f98cd41cbe4c9ed86366a187c/.github/scripts/fleet_route.py && python3 "$RUNNER_TEMP/fleet_route.py" || echo '::warning::Dell dispatcher status unknown'
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -m ci.pool_signal
+          --labels "$POOL_LABELS"
+          --mode "$POOL_MODE"
+          --event "${{ github.event_name }}"
+          --repo "${{ github.repository }}"
+          --head-repo "$HEAD_REPO"
+          --github-output "$GITHUB_OUTPUT"
 
   build:
     needs: pool
@@ -73,7 +69,7 @@ jobs:
             binary: reld
             executable: reld
           - name: windows
-            runner: windows-2022
+            runner: windows-2025
             target: x86_64-pc-windows-msvc
             artifact: reld-link-windows-x86_64
             binary: reld-link
@@ -86,10 +82,11 @@ jobs:
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           version: "0.12.3"
+          save-cache: false
 
       - name: Setup Soldr target lifecycle
         id: setup
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
           cross-targets: ${{ matrix.target }}
           cache: false
@@ -113,69 +110,34 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           CAPABILITIES: ${{ steps.setup.outputs.target-capabilities-json }}
-        run: |
-          set -euo pipefail
-          uv run --no-project python -c 'import json, os; p=json.loads(os.environ["CAPABILITIES"]); assert p["canonicalTarget"] == os.environ["TARGET"]; assert "build" in p["supportedOperations"]'
-
-      - name: Normalize MSVC compiler drivers
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo 'CC_x86_64_pc_windows_msvc=' >> "$GITHUB_ENV"
-          echo 'CXX_x86_64_pc_windows_msvc=' >> "$GITHUB_ENV"
-          msvc_link="${VCToolsInstallDir}bin/Hostx64/x64/link.exe"
-          test -x "$msvc_link"
-          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$msvc_link" >> "$GITHUB_ENV"
-          echo 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=' >> "$GITHUB_ENV"
+        run: uv run --no-project python -m ci.linker_artifacts contract --target "$TARGET" --capabilities "$CAPABILITIES"
 
       - name: Clear cross-target linker overrides for native host build
         shell: bash
-        run: |
-          set -euo pipefail
-          echo 'CARGO_ENCODED_RUSTFLAGS=' >> "$GITHUB_ENV"
-          echo 'RUSTFLAGS=' >> "$GITHUB_ENV"
-          echo 'SOLDR_LINKER=default' >> "$GITHUB_ENV"
-          case "${{ matrix.target }}" in
-            aarch64-apple-darwin)
-              echo 'SDKROOT=' >> "$GITHUB_ENV"
-              echo 'CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=clang' >> "$GITHUB_ENV"
-              echo 'CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=' >> "$GITHUB_ENV"
-              ;;
-            x86_64-unknown-linux-gnu)
-              echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc' >> "$GITHUB_ENV"
-              echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=' >> "$GITHUB_ENV"
-              ;;
-          esac
+        run: >-
+          uv run --no-project python -m ci.linker_artifacts native-env
+          --target ${{ matrix.target }}
+          --github-env "$GITHUB_ENV"
 
       - name: Build linker
         shell: bash
-        run: |
-          set -euo pipefail
-          soldr cargo build --locked --release --target "${{ matrix.target }}" --package reld --bin "${{ matrix.binary }}"
-          mkdir -p package
-          built="target/${{ matrix.target }}/release/${{ matrix.executable }}"
-          test -f "$built"
-          cp "$built" "package/${{ matrix.executable }}"
+        run: >-
+          uv run --no-project python -m ci.linker_artifacts build
+          --target ${{ matrix.target }}
+          --binary ${{ matrix.binary }}
+          --executable ${{ matrix.executable }}
 
       - name: Smoke build artifact
         shell: bash
-        run: |
-          set -euo pipefail
-          test -s "package/${{ matrix.executable }}"
-          if [[ "${{ runner.os }}" != "Windows" ]]; then
-            chmod +x "package/${{ matrix.executable }}"
-          fi
-          "package/${{ matrix.executable }}" --version
+        run: uv run --no-project python -m ci.linker_artifacts smoke --executable ${{ matrix.executable }}
 
       - name: Link and run pinned Rust, C, and C++ consumers
         shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-project python -m ci.consumer_acceptance \
-            --platform "${{ matrix.name }}" \
-            --linker "package/${{ matrix.executable }}" \
-            --work-dir "${RUNNER_TEMP}/reld-consumer-acceptance"
+        run: >-
+          uv run --no-project python -m ci.consumer_acceptance
+          --platform ${{ matrix.name }}
+          --linker "package/${{ matrix.executable }}"
+          --work-dir "$RUNNER_TEMP/reld-consumer-acceptance"
 
       - name: Upload linker invocation evidence
         if: always()
@@ -195,6 +157,7 @@ jobs:
     name: Host smoke / ${{ matrix.name }}
     needs: [pool, build]
     runs-on: ${{ matrix.runner == 'ubuntu-24.04' && vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || matrix.runner }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -208,40 +171,23 @@ jobs:
             artifact: reld-link-macos-arm64
             executable: reld
           - name: windows
-            runner: windows-2022
+            runner: windows-2025
             artifact: reld-link-windows-x86_64
             executable: reld-link.exe
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ matrix.artifact }}
           path: package
 
-      - name: Run deployed linker on host (linux)
+      - name: Run deployed linker on host
         shell: bash
-        if: matrix.name == 'linux'
-        run: |
-          set -euo pipefail
-          chmod +x "package/${{ matrix.executable }}"
-          "package/${{ matrix.executable }}" --version
-
-      # On macOS reld bridges every invocation (incl. --version) to ld64.lld,
-      # which exits non-zero, so it can't self-report a version (see the macOS
-      # self-host note in ci.yml). Confirm the shipped binary is a well-formed
-      # arm64 Mach-O executable instead.
-      - name: Smoke deployed linker on host (macos)
-        shell: bash
-        if: matrix.name == 'macos'
-        run: |
-          set -euo pipefail
-          chmod +x "package/${{ matrix.executable }}"
-          file "package/${{ matrix.executable }}"
-          file "package/${{ matrix.executable }}" | grep -q 'Mach-O'
-          file "package/${{ matrix.executable }}" | grep -q 'arm64'
-
-      - name: Run deployed linker on host (windows)
-        shell: pwsh
-        if: matrix.name == 'windows'
-        run: |
-          & ".\package\${{ matrix.executable }}" --version
-          if ($LASTEXITCODE -ne 0) { throw "deployed linker exited with $LASTEXITCODE" }
+        run: >-
+          python3 -m ci.linker_artifacts host
+          --system ${{ matrix.name }}
+          --executable ${{ matrix.executable }}

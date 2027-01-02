@@ -11,8 +11,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -44,22 +42,23 @@ jobs:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.plan || '{}').should_build }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Build HTTP artifact catalog
+      - name: List the releases
         env:
           GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          gh api --paginate --slurp "repos/${REPOSITORY}/releases?per_page=100" > releases.json
-          python3 ci/release_manifest.py catalog \
-            --repository "$REPOSITORY" \
-            --releases-json releases.json \
-            --online-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/manifest.json" \
-            --template site/index.html \
-            --output-dir _site
+        run: gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+
+      - name: Build HTTP artifact catalog
+        run: >-
+          python3 ci/release_manifest.py catalog
+          --repository "$GITHUB_REPOSITORY"
+          --releases-json releases.json
+          --online-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/manifest.json"
+          --template site/index.html
+          --output-dir _site
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
@@ -71,6 +70,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

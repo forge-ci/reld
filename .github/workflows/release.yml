@@ -36,40 +36,38 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   preflight:
     name: Preflight
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && ((!github.base_ref && !github.event.pull_request) || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 5
     outputs:
       plan: ${{ steps.meta.outputs.plan }} # ci-plan: .github/scripts/release_plan.py::ReleasePlan
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Resolve version, tag, and dry-run mode
         id: meta
+        run: >-
+          ./.github/scripts/release_plan.py
+          --cargo-toml Cargo.toml
+          --event-name "${{ github.event_name }}"
+          --ref-name "${{ github.ref_name }}"
+          --ref-type "${{ github.ref_type }}"
+          --sha "${{ github.sha }}"
+          --input-tag "${{ inputs.tag }}"
+          --input-dry-run "${{ inputs['dry-run'] }}"
+          --github-output "$GITHUB_OUTPUT"
+
+      - name: Refuse to publish a release twice
+        if: ${{ !fromJSON(steps.meta.outputs.plan).dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          PLAN_JSON="$(./.github/scripts/release_plan.py \
-            --cargo-toml Cargo.toml \
-            --event-name "${{ github.event_name }}" \
-            --ref-name "${{ github.ref_name }}" \
-            --ref-type "${{ github.ref_type }}" \
-            --sha "${{ github.sha }}" \
-            --input-tag "${{ inputs.tag }}" \
-            --input-dry-run "${{ inputs['dry-run'] }}" \
-            --github-output "$GITHUB_OUTPUT")"
-          TAG="$(jq -r '.tag' <<<"$PLAN_JSON")"
-          DRY_RUN="$(jq -r '.dry_run' <<<"$PLAN_JSON")"
-          if [ "$DRY_RUN" != "true" ] && gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists — bump the version to publish again" >&2
-            exit 1
-          fi
+        run: python3 -m ci.release_steps unpublished --tag "${{ fromJSON(steps.meta.outputs.plan).tag }}"
 
   # The native platform matrix (ci.yml) for the exact commit being released:
   # `publish` needs it, so a platform break cannot ship.
@@ -112,42 +110,23 @@ jobs:
 
       - name: Install musl target tooling
         if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-          # reld's default features pull in C deps (e.g. zstd-sys); point cc-rs
-          # at the musl-tools wrapper so those compile against musl, not glibc.
-          echo "CC_x86_64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+        run: python3 -m ci.release_steps musl --github-env "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
         with:
           targets: ${{ matrix.target }}
 
       - name: Build release binaries
-        run: |
-          set -euxo pipefail
-          cargo build --locked --release --target "${{ matrix.target }}" \
-            --package reld --bin reld --bin reld-link
-          mkdir -p staging
-          cp "target/${{ matrix.target }}/release/reld" staging/
-          cp "target/${{ matrix.target }}/release/reld-link" staging/
-          strip staging/reld staging/reld-link
+        run: python3 -m ci.release_steps build-native --triple ${{ matrix.target }}
 
       - name: Smoke test packaged binary
         env:
           DRY_RUN: ${{ fromJSON(needs.preflight.outputs.plan || '{}').dry_run }}
           VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
-        run: |
-          set -euxo pipefail
-          chmod +x staging/reld staging/reld-link
-          out="$(staging/reld --version)"
-          echo "$out"
-          echo "$out" | grep -Eq '^Reld '
-          if [ "$DRY_RUN" != "true" ]; then
-            echo "$out" | grep -Eq "^Reld ${VERSION} "
-          fi
+        run: >-
+          python3 -m ci.release_steps smoke-native
+          --version "$VERSION"
+          --dry-run "$DRY_RUN"
 
       # llvm-ld-coff (reld#96): LLD's COFF linker as a library, loaded in-process for Windows
       # (COFF/MinGW) links. Pinned prebuilt, never compiled here. musl reld is static and cannot
@@ -157,28 +136,23 @@ jobs:
         run: python3 ci/fetch_llvm_ld.py --triple "${{ matrix.target }}" --dest llvm-ld-coff
 
       - name: Package release archive
-        run: |
-          extra=()
-          if [ -d llvm-ld-coff ]; then extra=(--extra-dir llvm-ld-coff); fi
-          python3 ci/package_release.py \
-            --version "${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}" \
-            --triple "${{ matrix.target }}" \
-            --input-dir staging \
-            --output-dir dist \
-            "${extra[@]}"
+        env:
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
+        run: >-
+          python3 -m ci.release_steps package
+          --version "$VERSION"
+          --triple ${{ matrix.target }}
 
       # Run the reld-link inside the finished archive, with no RELD_LLVM_LD override, so this
       # proves the shipped layout: the library next to reld is found and used in-process.
       - name: Smoke llvm-ld-coff in the packaged archive
         if: ${{ !contains(matrix.target, 'musl') }}
-        run: |
-          set -euo pipefail
-          mkdir -p unpacked && tar -xzf dist/reld-v*.tar.gz -C unpacked
-          link="$(find unpacked -name reld-link -type f)"
-          out="$(RELD_LOG_ENGINE=1 "$link" --version 2>&1)"
-          echo "$out"
-          grep -q 'in-process llvm-ld-coff' <<<"$out" || { echo "::error::packaged reld-link did not use llvm-ld-coff in-process"; exit 1; }
-          grep -q 'LLD' <<<"$out"
+        env:
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
+        run: >-
+          python3 -m ci.release_steps smoke-llvm-ld
+          --version "$VERSION"
+          --triple ${{ matrix.target }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -233,7 +207,7 @@ jobs:
 
       - name: Setup Soldr (prepare cross toolchain)
         id: setup
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
           cross-targets: ${{ matrix.target }}
           linker: fast
@@ -242,24 +216,7 @@ jobs:
           prebuild-deps: soldr-cook
 
       - name: Cross-compile reld + reld-link (release) via blessed front door
-        run: |
-          set -euxo pipefail
-          soldr build --package reld --bin reld --bin reld-link --release --locked \
-            --target "${{ matrix.target }}"
-          mkdir -p staging
-          cp "target/${{ matrix.target }}/release/${{ matrix.executable }}" staging/
-          cp "target/${{ matrix.target }}/release/${{ matrix.link_executable }}" staging/
-
-      - name: Verify cross artifact format
-        run: |
-          set -euxo pipefail
-          file "staging/${{ matrix.executable }}"
-          case "${{ matrix.target }}" in
-            x86_64-pc-windows-msvc|aarch64-pc-windows-msvc)
-              file "staging/${{ matrix.executable }}" | grep -q 'PE32' ;;
-            x86_64-apple-darwin|aarch64-apple-darwin)
-              file "staging/${{ matrix.executable }}" | grep -q 'Mach-O' ;;
-          esac
+        run: python3 -m ci.release_steps build-cross --triple ${{ matrix.target }}
 
       # Packaging is platform-independent Python that picks `.zip` from the
       # triple, not the host, so every cross target is packaged here (reld#175).
@@ -292,14 +249,12 @@ jobs:
         run: python3 ci/sign_windows_release.py sign --dir staging --dir llvm-ld-coff
 
       - name: Package release archive
-        run: |
-          python3 ci/package_release.py \
-            --version "${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}" \
-            --triple "${{ matrix.target }}" \
-            --binary-ext "${{ contains(matrix.target, 'windows') && '.exe' || '' }}" \
-            --input-dir staging \
-            --output-dir dist \
-            --extra-dir llvm-ld-coff
+        env:
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
+        run: >-
+          python3 -m ci.release_steps package
+          --version "$VERSION"
+          --triple ${{ matrix.target }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -309,7 +264,7 @@ jobs:
 
   # Native smoke gate for the two Windows legs (reld#148 AC #3). The only thing
   # here that needs Windows is executing the binary, so that is all this job
-  # does: no checkout, no Python, no packaging (reld#175). It runs the reld.exe
+  # does: no build, no packaging (reld#175). It runs the reld.exe
   # from inside the archive `publish` will ship, not a loose copy of it.
   smoke-windows:
     name: Smoke (${{ matrix.name }})
@@ -327,6 +282,12 @@ jobs:
             runner: windows-11-arm
             target: aarch64-pc-windows-msvc
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ fromJSON(needs.preflight.outputs.plan || '{}').checkout_ref }}
+          sparse-checkout: ci
+          persist-credentials: false
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-${{ matrix.target }}
@@ -340,50 +301,22 @@ jobs:
       # version token is not asserted: build.rs makes it depend on checkout
       # depth and tags.
       - name: Smoke the packaged reld.exe and require Valid Authenticode
-        shell: pwsh
-        run: |
-          $archive = Get-ChildItem dist -Filter "reld-v${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}-${{ matrix.target }}.zip"
-          if (-not $archive) { throw "expected release archive not found in dist/" }
-          Expand-Archive -Path $archive.FullName -DestinationPath extracted
-          $exe = Get-ChildItem extracted -Recurse -Filter reld.exe | Select-Object -First 1
-          if (-not $exe) { throw "reld.exe missing from $($archive.Name)" }
-
-          $native = & $exe.FullName -flavor gnu --version 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { throw "reld -flavor gnu --version exited with $LASTEXITCODE" }
-          Write-Output $native
-          if ($native -notmatch '^Reld .*\(compatible with GNU linkers\)') {
-            throw "reld's own code did not answer -flavor gnu --version"
-          }
-
-          $env:RELD_LOG_ENGINE = '1'
-          $bridge = & $exe.FullName --version 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { throw "deployed reld exited with $LASTEXITCODE" }
-          Write-Output $bridge
-          if ($bridge -notmatch 'LLD') { throw "deployed reld --version missing the lld-link bridge marker" }
-          # llvm_ld.dll ships next to reld.exe (reld#96), so the COFF link runs in-process.
-          if ($bridge -notmatch 'in-process llvm-ld-coff') { throw "packaged reld did not use llvm-ld-coff in-process" }
-
-          # The cross build signs on Linux, where only a structural check is
-          # possible; this is Windows' own chain/timestamp/hash verdict on every
-          # PE inside the archive `publish` will ship (skipped on pull_request,
-          # whose runs are not signed -- see preflight).
-          if ('${{ fromJSON(needs.preflight.outputs.plan || '{}').sign }}' -eq 'true') {
-            $pes = Get-ChildItem extracted -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' }
-            if (-not $pes) { throw "no PE files found in the extracted archive" }
-            $bad = @()
-            foreach ($pe in $pes) {
-              $sig = Get-AuthenticodeSignature -LiteralPath $pe.FullName
-              Write-Output "$($sig.Status): $($pe.Name) [$($sig.SignerCertificate.Subject)]"
-              if ($sig.Status -ne 'Valid') { $bad += "$($pe.Name): $($sig.Status)" }
-            }
-            if ($bad) { throw "Windows release binaries without a Valid Authenticode signature: $($bad -join '; ')" }
-          }
-
+        env:
+          VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
+          SIGNED: ${{ fromJSON(needs.preflight.outputs.plan || '{}').sign }}
+        run: >-
+          python -m ci.release_steps smoke-windows
+          --version "$VERSION"
+          --triple ${{ matrix.target }}
+          --signed "$SIGNED"
 
   publish:
     name: Publish release
     needs: [preflight, full-matrix, build-native, build-cross, smoke-windows]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -398,41 +331,10 @@ jobs:
       - name: Verify every expected archive is present
         env:
           VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
-        run: |
-          set -euo pipefail
-          cd release-assets
-          ls -la
-          missing=0
-          for triple in \
-            x86_64-unknown-linux-gnu \
-            aarch64-unknown-linux-gnu \
-            x86_64-unknown-linux-musl \
-            x86_64-pc-windows-msvc \
-            aarch64-pc-windows-msvc \
-            x86_64-apple-darwin \
-            aarch64-apple-darwin; do
-            ext="tar.gz"
-            case "$triple" in *windows*) ext="zip" ;; esac
-            name="reld-v${VERSION}-${triple}.${ext}"
-            if [ ! -f "$name" ]; then
-              echo "::error::missing expected release archive: $name" >&2
-              missing=1
-            fi
-          done
-          extra=$(find . -maxdepth 1 -type f ! -name '*.tar.gz' ! -name '*.zip' | wc -l)
-          if [ "$extra" -ne 0 ]; then
-            echo "::error::unexpected non-archive files in release-assets/" >&2
-            find . -maxdepth 1 -type f ! -name '*.tar.gz' ! -name '*.zip'
-            missing=1
-          fi
-          exit "$missing"
+        run: python3 -m ci.release_steps verify-assets --version "$VERSION"
 
       - name: Generate SHA256SUMS
-        run: |
-          set -euo pipefail
-          cd release-assets
-          sha256sum * | sort -k2 > SHA256SUMS
-          cat SHA256SUMS
+        run: python3 -m ci.release_steps checksums
 
       # Every release carries a schema-v1 manifest with exact, checksum-verified
       # direct URLs. Consumers can fetch this asset over HTTP without spending a
@@ -440,14 +342,7 @@ jobs:
       - name: Generate release artifact manifest
         env:
           TAG: ${{ fromJSON(needs.preflight.outputs.plan || '{}').tag }}
-        run: |
-          set -euo pipefail
-          python3 ci/release_manifest.py release \
-            --repository "$GITHUB_REPOSITORY" \
-            --tag "$TAG" \
-            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --assets-dir release-assets \
-            --output release-assets/manifest.json
+        run: python3 -m ci.release_steps manifest --tag "$TAG"
 
       - name: Publish GitHub Release
         if: ${{ !fromJSON(needs.preflight.outputs.plan || '{}').dry_run }}
@@ -455,17 +350,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ fromJSON(needs.preflight.outputs.plan || '{}').tag }}
           VERSION: ${{ fromJSON(needs.preflight.outputs.plan || '{}').version }}
-        run: |
-          set -euo pipefail
-          NOTES="reld ${VERSION}
-
-          See README.md ('Installing') for the asset naming/layout contract."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-          else
-            gh release create "$TAG" release-assets/* --title "reld ${VERSION}" --notes "$NOTES"
-          fi
-          gh release edit "$TAG" --latest --draft=false --prerelease=false
+        run: python3 -m ci.release_steps publish --tag "$TAG" --version "$VERSION"
 
   # Nothing else in the repository reports a failed scheduled run, so the nightly
   # opens or updates one issue. It also reads the other nightly workflows.
@@ -473,14 +358,14 @@ jobs:
     name: Report nightly failure
     needs: [preflight, full-matrix, build-native, build-cross, smoke-windows, publish]
     if: ${{ always() && github.event_name == 'schedule' }} # ci-lint: allow GEN-043g a failed preflight leaves no plan, and that failure must be reported
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && ((!github.base_ref && !github.event.pull_request) || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: ci
           persist-credentials: false

@@ -143,7 +143,7 @@ cache  = "machine"
 
 # ── Allowlists ─────────────────────────────────────────────────────────────────
 [allow]
-workflows         = { "allocator-benchmark.yml" = ["schedule", "workflow_dispatch"], "auto-queue.yml" = ["workflow_run", "schedule", "workflow_dispatch"], "benchmark-stats.yml" = ["push", "schedule", "workflow_dispatch"], "clang-link-replay.yml" = ["workflow_dispatch"], "corpus.yml" = ["workflow_run", "workflow_dispatch"], "linux-linker-competition.yml" = ["schedule", "workflow_dispatch"], "release-site.yml" = ["workflow_run", "workflow_dispatch"], "sanitizers.yml" = ["schedule", "workflow_dispatch"], "scale-gate-linux.yml" = ["schedule", "workflow_dispatch"], "selfhost-linux.yml" = ["push:main", "schedule", "workflow_dispatch"], "stress.yml" = ["schedule", "workflow_dispatch"], "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
+workflows         = { "allocator-benchmark.yml" = ["schedule", "workflow_dispatch"], "auto-queue.yml" = ["workflow_run", "schedule", "workflow_dispatch"], "benchmark-stats.yml" = ["push", "schedule", "workflow_dispatch"], "clang-link-replay.yml" = ["workflow_dispatch"], "corpus.yml" = ["workflow_run", "workflow_dispatch"], "linux-linker-competition.yml" = ["schedule", "workflow_dispatch"], "release-site.yml" = ["workflow_run", "workflow_dispatch"], "sanitizers.yml" = ["schedule", "workflow_dispatch"], "scale-gate-linux.yml" = ["schedule", "workflow_dispatch"], "selfhost-linux.yml" = ["push:main", "schedule", "workflow_dispatch"], "stress.yml" = ["schedule", "workflow_dispatch"], "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push", "schedule", "workflow_dispatch"] }
 actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login", "actions/cache", "actions/setup-python", "actions/upload-pages-artifact", "actions/deploy-pages", "dtolnay/rust-toolchain", "taiki-e/install-action", "KyleMayes/install-llvm-action", "ilammy/msvc-dev-cmd"]
 # Azure Artifact Signing (Authenticode) for the Windows release archives: azure/login is OIDC
 # (no client secret); these are org-level coordinates, not credentials (release.yml build-cross).
@@ -158,7 +158,7 @@ platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platf
 # and cache-janitor jobs (GEN-022, forge-ci/ci.yml#409/#405).
 # id-token: write: Azure Artifact Signing (release/build-cross) and Forge artifact
 # cache OIDC exchange (phase1-cross-build/phase1-native-run, forge-ci/forge-ci.com#81).
-permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run", "full-matrix"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor", "full-matrix"], "issues: write" = ["nightly-report"], "pull-requests: write" = ["auto-queue"], "pull-requests: read" = ["ci-mode", "reuse-decision"], "contents: write" = ["aggregate", "publish"] }
+permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cross-build", "phase1-native-run", "full-matrix", "deploy"], "pages: write" = ["deploy"], "actions: write" = ["cache-maint", "cancel-superseded", "cache-janitor", "full-matrix"], "issues: write" = ["nightly-report"], "pull-requests: write" = ["auto-queue"], "pull-requests: read" = ["ci-mode", "reuse-decision", "full-matrix"], "contents: write" = ["aggregate", "publish"] }
 
 # ── Publish ────────────────────────────────────────────────────────────────────
 # reld ships release binaries and a release site; it publishes nothing to PyPI.
@@ -191,5 +191,19 @@ expires = "2027-06-30"
 rule   = "REL-007"
 path   = ".github/workflows/ci.yml"
 reason = "ci-summary lists the jobs of its own run attempt (GITHUB_RUN_ID) and reads no earlier run. The rule matches the `/actions/runs` URL. The two real cases in this file are limited to main and to pull requests."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+[[exceptions]]
+rule   = "SEC-002"
+path   = ".github/workflows/release.yml"
+reason = "build-cross signs the Windows programs through Azure Artifact Signing, which accepts only an OIDC token, and full-matrix passes the permission on to ci.yml's artifact transfer. The rule only knows package registries."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+[[exceptions]]
+rule   = "SEC-002"
+path   = ".github/workflows/release-site.yml"
+reason = "actions/deploy-pages needs an OIDC token. Only the deploy job has it."
 issue  = "https://github.com/forge-ci/reld/issues/272"
 expires = "2027-06-30"

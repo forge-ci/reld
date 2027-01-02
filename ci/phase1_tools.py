@@ -51,7 +51,12 @@ def run(
     subprocess.run(words, check=True, env=environment, cwd=cwd)
 
 
-def capture(command: Sequence[str | Path], *, cwd: Path | None = None) -> str:
+def capture(
+    command: Sequence[str | Path],
+    *,
+    values: Mapping[EnvKey, str] | None = None,
+    cwd: Path | None = None,
+) -> str:
     """Output of a command, stdout and stderr joined. A failure raises."""
     words = argv(command)
     print("+", *words, flush=True)
@@ -63,6 +68,7 @@ def capture(command: Sequence[str | Path], *, cwd: Path | None = None) -> str:
         encoding="utf-8",
         errors="replace",
         check=False,
+        env=child_env(values=values) if values else None,
         cwd=cwd,
     )
     sys.stdout.write(done.stdout)
