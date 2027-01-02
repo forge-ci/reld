@@ -837,8 +837,15 @@ def _build_native_handoff_cmd(
 
 def _run_native_cmd(cmd: list[str]) -> NativeRunResult:
     start = time.monotonic()
+    # Only a fetch has a budget; its native client reports no progress to us.
+    timeout = None if _fetch_clock is None else FETCH_TOTAL_SECS
     with tempfile.TemporaryFile(mode="w+b") as stdout_file:
-        proc = subprocess.run(cmd, stdout=stdout_file, check=False)
+        try:
+            proc = subprocess.run(cmd, stdout=stdout_file, check=False, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise FetchDeadlineExceeded(
+                f"native fetch not done after {exc.timeout:.0f}s"
+            ) from None
         elapsed_ms = int((time.monotonic() - start) * 1000)
         stdout_file.seek(0)
         raw_stdout = stdout_file.read().decode("utf-8", "replace")
@@ -1060,7 +1067,7 @@ def _open_stream_once(
     req = urllib.request.Request(url, headers=headers)
     try:
         return StreamAttempt(
-            redirect_url=None, response=opener.open(req, timeout=300.0)
+            redirect_url=None, response=opener.open(req, timeout=FETCH_STALL_SECS)
         )
     except urllib.error.HTTPError as e:
         if e.code in (302, 307) and e.headers.get("Location"):
@@ -1081,6 +1088,7 @@ def _stream_download(
     attempts = 0
     mode = "wb"
     while True:
+        _check_fetch_deadline()
         try:
             attempt = _open_stream_once(opener, url, token, offset)
             if attempt.redirect_url is not None:
@@ -1095,6 +1103,7 @@ def _stream_download(
                         chunk = resp.read(CHUNK_SIZE)
                         if not chunk:
                             break
+                        _fetch_progress()
                         f.write(chunk)
                         hasher.update(chunk)
                         offset += len(chunk)
@@ -1117,13 +1126,17 @@ def _stream_download(
 def _download_plain_once(url: str, dest_file: Path) -> DownloadResult:
     hasher = hashlib.sha256()
     total = 0
-    with urllib.request.urlopen(url, timeout=600.0) as resp, dest_file.open("wb") as f:
+    with (
+        urllib.request.urlopen(url, timeout=FETCH_STALL_SECS) as resp,
+        dest_file.open("wb") as f,
+    ):
         raw_cl = resp.headers.get("Content-Length")
         expected_len = int(raw_cl) if raw_cl and raw_cl.isdigit() else None
         while True:
             chunk = resp.read(CHUNK_SIZE)
             if not chunk:
                 break
+            _fetch_progress()
             f.write(chunk)
             hasher.update(chunk)
             total += len(chunk)
@@ -1142,6 +1155,7 @@ def _download_plain(
     max_retries: int = DOWNLOAD_PLAIN_MAX_RETRIES,
 ) -> DownloadResult:
     for attempt in range(max_retries + 1):
+        _check_fetch_deadline()
         try:
             return _download_plain_once(url, dest_file)
         except urllib.error.HTTPError as exc:
@@ -1207,6 +1221,7 @@ def _try_local_lan_fetch(
                 chunk = resp.read(CHUNK_SIZE)
                 if not chunk:
                     break
+                _fetch_progress()
                 f.write(chunk)
                 hasher.update(chunk)
                 total += len(chunk)
@@ -1298,6 +1313,48 @@ def _finalize_fetched_tar(tmp_tar: Path, out_path: Path, extract: bool) -> None:
 DIRECT_R2_READY_MIN_WAIT_SECS = 180.0
 
 
+# soldr run 53125980816: the consumer of a half-open key (forge-ci/soldr) printed nothing for ten
+# minutes although `actions/download-artifact` was available. 90 s without a byte
+# (waiting on an in-flight upload counts) ends the fetch. The overall limit has to
+# be generous: healthy fetches of the 346 MB e2e archive took up to 566 s
+# (soldr, 2026-12-29), and a committed handoff leaves no GitHub copy to fall back to.
+FETCH_STALL_SECS = 90.0
+FETCH_TOTAL_SECS = 900.0
+
+
+class FetchDeadlineExceeded(RuntimeError):
+    """The artifact cache is too slow to be worth waiting for."""
+
+
+class _FetchClock:
+    def __init__(self) -> None:
+        self.started = self.progressed = time.monotonic()
+
+    def check(self) -> None:
+        now = time.monotonic()
+        if now - self.progressed > FETCH_STALL_SECS:
+            raise FetchDeadlineExceeded(f"no data for {FETCH_STALL_SECS:.0f}s")
+        if now - self.started > FETCH_TOTAL_SECS:
+            raise FetchDeadlineExceeded(f"not done after {FETCH_TOTAL_SECS:.0f}s")
+
+    def progress(self) -> None:
+        self.progressed = time.monotonic()
+        self.check()
+
+
+_fetch_clock: _FetchClock | None = None
+
+
+def _check_fetch_deadline() -> None:
+    if _fetch_clock is not None:
+        _fetch_clock.check()
+
+
+def _fetch_progress() -> None:
+    if _fetch_clock is not None:
+        _fetch_clock.progress()
+
+
 def _is_direct_r2_inflight_conflict(resp: HttpResponse) -> bool:
     if resp.status != 409:
         return False
@@ -1331,8 +1388,11 @@ def _acquire_lease(
     direct_r2_deadline = start + max(float(wait_secs), direct_r2_min_wait_secs)
     last_wait_log = 0.0
     while True:
+        _check_fetch_deadline()
         resp = _http_json_request("POST", lease_url, token=token, timeout=20.0)
         now = time.monotonic()
+        if not _is_direct_r2_inflight_conflict(resp):
+            _fetch_progress()
         if _should_retry_lease(resp, now, not_found_deadline, direct_r2_deadline):
             if _is_direct_r2_inflight_conflict(resp) and now - last_wait_log >= 15.0:
                 print(
@@ -1462,6 +1522,23 @@ def _dispatch_native_fetch(
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
+    global _fetch_clock
+    _fetch_clock = _FetchClock()
+    try:
+        return _fetch_one(args)
+    except FetchDeadlineExceeded as exc:
+        lost = time.monotonic() - _fetch_clock.started
+        print(
+            f"::warning::Forge artifact fetch gave up ({exc}); lost {lost:.0f}s. "
+            f"Falling back to actions/download-artifact. key={args.key}",
+            flush=True,
+        )
+        return 1
+    finally:
+        _fetch_clock = None
+
+
+def _fetch_one(args: argparse.Namespace) -> int:
     start = time.monotonic()
     daemon_url = _resolve_fetch_daemon_url(args)
     native = shutil.which("forge-artifact")

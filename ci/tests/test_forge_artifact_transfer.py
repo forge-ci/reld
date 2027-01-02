@@ -1768,3 +1768,41 @@ def test_acquire_lease_polls_409_direct_r2_until_ready() -> None:
         assert len(calls) == 1
     finally:
         MOD._http_json_request = orig_req  # type: ignore[assignment]
+
+
+def test_fetch_of_a_half_open_key_falls_back_within_the_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A lease that answers 409 "directly to R2" forever must not hold the job."""
+    clock = [1000.0]
+    monkeypatch.setattr(MOD.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        MOD.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + max(s, 1.0))
+    )
+    monkeypatch.setattr(MOD.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(
+        MOD,
+        "_http_json_request",
+        lambda *_a, **_k: MOD.HttpResponse(
+            status=409,
+            body_text="k is uploading directly to R2; retry once ready",
+        ),
+    )
+    rc = MOD.main(
+        [
+            "fetch",
+            "--key",
+            "x/1/2/replay.tar",
+            "--out",
+            str(tmp_path / "out"),
+            "--cache-url",
+            "https://artifacts.invalid",
+            "--token",
+            "t",
+        ]
+    )
+    assert rc != 0
+    assert clock[0] - 1000.0 < 100
+    assert "::warning::Forge artifact fetch gave up" in capsys.readouterr().out
