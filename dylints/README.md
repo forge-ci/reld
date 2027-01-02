@@ -38,7 +38,7 @@ need that feature state active, so CI lints both the default and `--no-default-f
 ### Running locally
 
 Install the lint's nightly (from `ban_platform_cfg_outside_boundary/rust-toolchain.toml`);
-`soldr lint` provisions `cargo-dylint` / `dylint-link` `6.6.0` automatically:
+`soldr lint` provisions `cargo-dylint` / `dylint-link` `6.8.0` automatically:
 
 ```sh
 rustup toolchain install nightly-2026-11-13 --profile minimal \
