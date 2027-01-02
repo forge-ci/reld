@@ -60,132 +60,80 @@ jobs:
           toolchain: 1.98.1
 
       - name: Sync pinned Python tooling
-        shell: bash
         run: uv sync --no-install-project --extra dev
 
       - name: Resolve immutable baseline
-        shell: bash
         env:
           INPUT_BASELINE_SHA: ${{ inputs.baseline_sha }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            BASELINE_SHA="$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)"
-          else
-            BASELINE_SHA="$INPUT_BASELINE_SHA"
-          fi
-          [[ "$BASELINE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          git rev-parse --verify "$BASELINE_SHA^{commit}" >/dev/null
-          echo "BASELINE_SHA=$BASELINE_SHA" >> "$GITHUB_ENV"
+        run: >-
+          uv run --no-sync python -m ci.competition_steps baseline
+          --event "$GITHUB_EVENT_NAME"
+          --requested "$INPUT_BASELINE_SHA"
+          --github-env "$GITHUB_ENV"
 
       - name: Preflight root-scoped cgroup-v2 hierarchy
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -r /sys/fs/cgroup/cgroup.controllers
-          grep -qw memory /sys/fs/cgroup/cgroup.controllers
-          grep -qw cpu /sys/fs/cgroup/cgroup.controllers
-          sudo sh -c 'printf "+memory +cpu\\n" > /sys/fs/cgroup/cgroup.subtree_control'
-          sudo mkdir -p "$CGROUP_ROOT"
-          sudo sh -c "printf '+memory +cpu\\n' > '$CGROUP_ROOT/cgroup.subtree_control'"
+        run: uv run --no-sync python -m ci.competition_steps cgroup-up --root "$CGROUP_ROOT"
 
       - name: Self-test cgroup-v2 RSS collector
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$REPLAY_WORKDIR"
-          test -x "$VENV_PYTHON"
-          sudo --non-interactive "$VENV_PYTHON" -m ci.linux_linker_competition self-test \
-            --cgroup-root "$CGROUP_ROOT" \
-            --workdir "$REPLAY_WORKDIR"
+        run: >-
+          sudo --non-interactive "$VENV_PYTHON" -m ci.linux_linker_competition self-test
+          --cgroup-root "$CGROUP_ROOT"
+          --workdir "$REPLAY_WORKDIR"
 
-      - name: Validate immutable corpus and comparator locks
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-sync python -m ci.clang_link_replay validate-lock --lock "$CORPUS_LOCK"
-          uv run --no-sync python -m ci.linux_linker_competition validate-lock --lock "$COMPARATOR_LOCK"
+      - name: Validate immutable corpus lock
+        run: uv run --no-sync python -m ci.clang_link_replay validate-lock --lock "$CORPUS_LOCK"
+
+      - name: Validate comparator lock
+        run: uv run --no-sync python -m ci.linux_linker_competition validate-lock --lock "$COMPARATOR_LOCK"
 
       - name: Export baseline and candidate non-git source trees
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/reld-baseline" "$RUNNER_TEMP/reld-candidate" "$EVIDENCE_DIR"
-          rustc -Vv > "$EVIDENCE_DIR/rustc-version.txt"
-          cargo -V > "$EVIDENCE_DIR/cargo-version.txt"
-          git archive "$BASELINE_SHA" | tar -xf - -C "$RUNNER_TEMP/reld-baseline"
-          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/reld-candidate"
-          test ! -e "$RUNNER_TEMP/reld-baseline/.git"
-          test ! -e "$RUNNER_TEMP/reld-candidate/.git"
-          git archive --format=tar --output="$EVIDENCE_DIR/baseline-source.tar" "$BASELINE_SHA"
-          git archive --format=tar --output="$EVIDENCE_DIR/candidate-source.tar" HEAD
-          sha256sum "$EVIDENCE_DIR/baseline-source.tar" "$EVIDENCE_DIR/candidate-source.tar" \
-            | tee "$EVIDENCE_DIR/source-archives.sha256"
+        run: >-
+          uv run --no-sync python -m ci.source_pair export
+          --record-toolchain
+          --baseline "$BASELINE_SHA"
+          --work "$RUNNER_TEMP"
+          --evidence "$EVIDENCE_DIR"
 
       - name: Build baseline and candidate with identical provenance
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build --locked --release --package reld --bin reld \
-            --manifest-path "$RUNNER_TEMP/reld-baseline/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/reld-baseline-target"
-          cargo build --locked --release --package reld --bin reld \
-            --manifest-path "$RUNNER_TEMP/reld-candidate/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/reld-candidate-target"
-          install -D "$RUNNER_TEMP/reld-baseline-target/release/reld" "$EVIDENCE_DIR/baseline-reld"
-          install -D "$RUNNER_TEMP/reld-candidate-target/release/reld" "$EVIDENCE_DIR/candidate-reld"
-          "$EVIDENCE_DIR/baseline-reld" --version > "$EVIDENCE_DIR/baseline-version.txt"
-          "$EVIDENCE_DIR/candidate-reld" --version > "$EVIDENCE_DIR/candidate-version.txt"
-          cmp "$EVIDENCE_DIR/baseline-version.txt" "$EVIDENCE_DIR/candidate-version.txt"
-          grep -F "non-git-build" "$EVIDENCE_DIR/baseline-version.txt"
-          sha256sum "$EVIDENCE_DIR/baseline-reld" "$EVIDENCE_DIR/candidate-reld" \
-            | tee "$EVIDENCE_DIR/reld-binaries.sha256"
+        run: >-
+          uv run --no-sync python -m ci.source_pair build
+          --work "$RUNNER_TEMP"
+          --evidence "$EVIDENCE_DIR"
+          --checksums reld-binaries.sha256
 
       - name: Provision pinned external comparators
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-sync python -m ci.linux_linker_competition provision \
-            --lock "$COMPARATOR_LOCK" \
-            --output-dir "$COMPARATORS_DIR"
+        run: >-
+          uv run --no-sync python -m ci.linux_linker_competition provision
+          --lock "$COMPARATOR_LOCK"
+          --output-dir "$COMPARATORS_DIR"
 
       - name: Replay correctness-gated competitive links
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -x "$VENV_PYTHON"
-          sudo --non-interactive --preserve-env="$REPLAY_PROVENANCE_ENV" \
-            "$VENV_PYTHON" -m ci.linux_linker_competition replay \
-            --corpus-lock "$CORPUS_LOCK" \
-            --comparator-lock "$COMPARATOR_LOCK" \
-            --baseline "$EVIDENCE_DIR/baseline-reld" \
-            --candidate "$EVIDENCE_DIR/candidate-reld" \
-            --comparators-dir "$COMPARATORS_DIR" \
-            --cgroup-root "$CGROUP_ROOT" \
-            --workdir "$REPLAY_WORKDIR" \
-            --report "$REPORT" \
-            --samples 12 --warmups 2
+        run: >-
+          sudo --non-interactive --preserve-env="$REPLAY_PROVENANCE_ENV"
+          "$VENV_PYTHON" -m ci.linux_linker_competition replay
+          --corpus-lock "$CORPUS_LOCK"
+          --comparator-lock "$COMPARATOR_LOCK"
+          --baseline "$EVIDENCE_DIR/baseline-reld"
+          --candidate "$EVIDENCE_DIR/candidate-reld"
+          --comparators-dir "$COMPARATORS_DIR"
+          --cgroup-root "$CGROUP_ROOT"
+          --workdir "$REPLAY_WORKDIR"
+          --report "$REPORT"
+          --samples 12 --warmups 2
 
       - name: Render grouped dual-axis wall-time and peak-RSS evidence
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-sync python -m ci.linux_linker_competition_render \
-            --report "$REPORT" \
-            --output-dir "$RENDER_DIR" \
-            --summary-output "$SUMMARY_OUTPUT"
+        run: >-
+          uv run --no-sync python -m ci.linux_linker_competition_render
+          --report "$REPORT"
+          --output-dir "$RENDER_DIR"
+          --summary-output "$SUMMARY_OUTPUT"
 
       - name: Publish generated job summary
         if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -f "$SUMMARY_OUTPUT" ]]; then
-            cat "$SUMMARY_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Linux linker competition did not produce a renderable report; inspect the evidence artifact." \
-              >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: >-
+          uv run --no-sync python -m ci.competition_steps summary
+          --source "$SUMMARY_OUTPUT"
+          --destination "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report, raw samples, provenance, and grouped dual-axis graph
         if: always()
@@ -222,7 +170,4 @@ jobs:
 
       - name: Remove delegated cgroup-v2 root
         if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo rmdir "$CGROUP_ROOT"
+        run: uv run --no-sync python -m ci.competition_steps cgroup-down --root "$CGROUP_ROOT"

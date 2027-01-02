@@ -103,36 +103,6 @@ def test_aggregate_bootstrap_preserves_workload_pairing() -> None:
     assert high == pytest.approx(0.1)
 
 
-def test_shell_builds_both_modes_from_exact_git_archive_and_scrubbed_env() -> None:
-    script = (Path(__file__).parents[1] / "allocator_benchmark.sh").read_text(
-        encoding="utf-8"
-    )
-
-    assert (
-        'git -C "${root}" archive --format=tar --output="${source_archive}" "${candidate_revision}"'
-        in script
-    )
-    assert (
-        'baseline_source="$(mktemp -d "${state}/baseline-source-e2d6be5a.XXXXXXXX")"'
-        in script
-    )
-    assert (
-        'candidate_source="$(mktemp -d "${state}/candidate-source-e0868677.XXXXXXXX")"'
-        in script
-    )
-    assert (
-        'trap \'python3 "${root}/ci/allocator_source_cleanup.py" "${baseline_source}" "${candidate_source}"\' EXIT'
-        in script
-    )
-    assert (
-        'test "$(git -C "${root}" rev-parse "${candidate_revision}^{tree}")" = "${candidate_tree}"'
-        in script
-    )
-    assert script.count('"${common_env[@]}" CARGO_TARGET_DIR=') == 2
-    assert "env -i" in script
-    assert "--no-default-features --features fork,plugins,zstd" in script
-
-
 def test_diagnostic_mode_environments_are_isolated(tmp_path: Path) -> None:
     output = tmp_path / "profile"
 
@@ -162,8 +132,8 @@ def test_allocator_workflow_uses_and_uploads_exact_archives() -> None:
     ).read_text(encoding="utf-8")
 
     assert "fetch-depth: 0" in workflow
-    assert "RELD_ALLOCATOR_SOURCE_ARCHIVE: /tmp/reld-e0868677.tar" in workflow
-    assert "RELD_ALLOCATOR_BASELINE_ARCHIVE: /tmp/reld-e2d6be5a.tar" in workflow
+    assert "--source-archive /tmp/reld-e0868677.tar" in workflow
+    assert "--baseline-archive /tmp/reld-e2d6be5a.tar" in workflow
     assert (
         "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
     )

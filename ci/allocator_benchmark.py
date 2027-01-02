@@ -1,7 +1,7 @@
 """Correctness-gated Linux allocator A/B benchmark for issue #93.
 
 This runner consumes two already-built ``reld`` executables.  Build provenance is supplied by
-``ci/allocator_benchmark.sh``; keeping build and replay separate makes the timed environment small
+``ci/allocator_pipeline.py``; keeping build and replay separate makes the timed environment small
 and auditable.  Diagnostic profiler builds are intentionally outside this timing program.
 """
 

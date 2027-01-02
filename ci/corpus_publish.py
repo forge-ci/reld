@@ -93,21 +93,28 @@ def publish(
     raise RuntimeError(f"push rejected {LIMITS.attempts} times")
 
 
-def report(sha: str, repository: str, outcome: str, now: datetime) -> str:
-    branch = f"https://github.com/{repository}/tree/{BRANCH}/corpus"
+def publication_report(
+    title: str, sha: str, outcome: str, destination: str, now: datetime
+) -> str:
+    """The job summary table of a workflow that publishes to the branch."""
     return "\n".join(
         (
-            "### Corpus publication",
+            f"### {title}",
             "",
             "| Field | Value |",
             "|:------|:------|",
             f"| source SHA | {sha} |",
             f"| generated timestamp | {now:%Y-%m-%dT%H:%M:%SZ} |",
             f"| publish outcome | {outcome or 'not-run'} |",
-            f"| destination | {branch} |",
+            f"| destination | {destination} |",
             "",
         )
     )
+
+
+def report(sha: str, repository: str, outcome: str, now: datetime) -> str:
+    destination = f"https://github.com/{repository}/tree/{BRANCH}/corpus"
+    return publication_report("Corpus publication", sha, outcome, destination, now)
 
 
 def main(argv: list[str] | None = None) -> int:

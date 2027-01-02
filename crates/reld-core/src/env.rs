@@ -33,6 +33,7 @@ pub enum EnvKey {
     CargoCommand,
     CargoFeaturePlugins,
     CargoManifestDir,
+    CargoTargetDir,
     CargoTargetX8664PcWindowsMsvcLinker,
     CargoTermColor,
     Cc,
@@ -138,6 +139,7 @@ impl EnvKey {
         Self::CargoCommand,
         Self::CargoFeaturePlugins,
         Self::CargoManifestDir,
+        Self::CargoTargetDir,
         Self::CargoTargetX8664PcWindowsMsvcLinker,
         Self::CargoTermColor,
         Self::Cc,
@@ -245,6 +247,7 @@ impl EnvKey {
             Self::CargoCommand => "CARGO_COMMAND",
             Self::CargoFeaturePlugins => "CARGO_FEATURE_PLUGINS",
             Self::CargoManifestDir => "CARGO_MANIFEST_DIR",
+            Self::CargoTargetDir => "CARGO_TARGET_DIR",
             Self::CargoTargetX8664PcWindowsMsvcLinker => {
                 "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"
             }
@@ -355,6 +358,7 @@ impl EnvKey {
             Self::CargoCommand => "CargoCommand",
             Self::CargoFeaturePlugins => "CargoFeaturePlugins",
             Self::CargoManifestDir => "CargoManifestDir",
+            Self::CargoTargetDir => "CargoTargetDir",
             Self::CargoTargetX8664PcWindowsMsvcLinker => "CargoTargetX8664PcWindowsMsvcLinker",
             Self::CargoTermColor => "CargoTermColor",
             Self::Cc => "Cc",

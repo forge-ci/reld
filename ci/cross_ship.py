@@ -21,16 +21,8 @@ from ci._env import get as env_get
 
 BUILD_TIMEOUT = 40 * 60
 TOOL_TIMEOUT = 5 * 60
-RELD_BUILD = (
-    "soldr",
-    "build",
-    "--package",
-    "reld",
-    "--bin",
-    "reld",
-    "--release",
-    "--locked",
-)
+SOLDR_BUILD = ("soldr", "build", "--package", "reld", "--release", "--locked")
+RELD_BUILD = (*SOLDR_BUILD, "--bin", "reld")
 PACKAGE = Path("package")
 HOST_RELD = Path("target/release/reld")
 MINGW_GCC = "x86_64-w64-mingw32-gcc"
@@ -122,21 +114,25 @@ def require_clang() -> None:
         raise CrossShipError("clang not found; ubuntu-24.04 normally ships it")
 
 
-def build(target: str, executable: str, github_output: Path) -> None:
+def build(
+    target: str, executable: str, binary: str, github_output: Path | None
+) -> None:
     """Cross-compile the release binary and put it in `package/`."""
     start = time.monotonic()
-    run([*RELD_BUILD, "--target", target], timeout=BUILD_TIMEOUT)
+    run([*SOLDR_BUILD, "--bin", binary, "--target", target], timeout=BUILD_TIMEOUT)
     release = Path("target") / target / "release"
     built = next(
-        (p for p in (release / "reld", release / "reld.exe") if p.is_file()), None
+        (p for p in (release / binary, release / f"{binary}.exe") if p.is_file()), None
     )
     if built is None:
-        raise CrossShipError(f"no reld binary in {release}")
+        raise CrossShipError(f"no {binary} binary in {release}")
     PACKAGE.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, PACKAGE / executable)
     seconds = int(time.monotonic() - start)
-    with github_output.open("a", encoding="utf-8") as handle:
-        handle.write(f"wall-seconds={seconds}\n")
+    print(f"wall-seconds={seconds}")
+    if github_output is not None:
+        with github_output.open("a", encoding="utf-8") as handle:
+            handle.write(f"wall-seconds={seconds}\n")
 
 
 def verify(target: str, executable: str) -> None:
@@ -274,7 +270,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--target", required=True, choices=sorted(FORMATS))
         command.add_argument("--executable", required=True)
         if name == "build":
-            command.add_argument("--github-output", type=Path, required=True)
+            command.add_argument("--bin", default="reld", choices=("reld", "reld-link"))
+            command.add_argument("--github-output", type=Path)
     commands.add_parser("link-mingw")
     commands.add_parser("link-macho")
     command = commands.add_parser("smoke")
@@ -286,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            build(args.target, args.executable, args.github_output)
+            build(args.target, args.executable, args.bin, args.github_output)
         elif args.command == "verify":
             verify(args.target, args.executable)
         elif args.command == "link-mingw":

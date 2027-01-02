@@ -33,16 +33,12 @@ def test_clang_replay_pins_baseline_toolchain_and_lock() -> None:
     assert 'validate-lock --lock "$CORPUS_LOCK"' in text
 
 
-def test_clang_replay_builds_matching_non_git_version_provenance() -> None:
+def test_clang_replay_exports_before_it_builds() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
 
-    assert 'git archive "$BASELINE_SHA" | tar -xf -' in text
-    assert "git archive HEAD | tar -xf -" in text
-    assert 'test ! -e "$RUNNER_TEMP/reld-baseline/.git"' in text
-    assert 'test ! -e "$RUNNER_TEMP/reld-candidate/.git"' in text
-    assert text.count("cargo build --locked --release --package reld --bin reld") == 2
-    assert 'cmp "$EVIDENCE_DIR/baseline-version.txt"' in text
-    assert 'grep -F "non-git-build"' in text
+    export = text.index("ci.source_pair export")
+    assert export < text.index("ci.source_pair build")
+    assert '--baseline "$BASELINE_SHA"' in text[export:]
 
 
 def test_clang_replay_acquires_locked_asset_and_uploads_failure_evidence() -> None:

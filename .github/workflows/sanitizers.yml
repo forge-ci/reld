@@ -58,11 +58,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Setup Soldr
+        uses: ./.github/actions/soldr
+      # After Soldr, which sets the rustup folder that this has to install into.
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           components: rust-src
-      - name: Setup Soldr
-        uses: ./.github/actions/soldr
       - name: Install clang/lld
         run: python3 -m ci.apt_install clang lld
 
@@ -87,11 +88,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Setup Soldr
+        uses: ./.github/actions/soldr
+      # After Soldr, which sets the rustup folder that this has to install into.
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           components: rust-src
-      - name: Setup Soldr
-        uses: ./.github/actions/soldr
       - name: Install clang/lld
         run: python3 -m ci.apt_install clang lld
       - name: cargo test under LSAN
@@ -112,11 +114,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Setup Soldr
+        uses: ./.github/actions/soldr
+      # After Soldr, which sets the rustup folder that this has to install into.
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           components: miri
-      - name: Setup Soldr
-        uses: ./.github/actions/soldr
       - name: cargo miri test
         env:
           # Miri cannot run subprocesses, so the stress harness (which shells out to a

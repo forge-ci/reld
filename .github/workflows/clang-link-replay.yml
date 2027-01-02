@@ -67,69 +67,40 @@ jobs:
           python-version: "3.12.11"
 
       - name: Install pinned archive decoder
-        shell: bash
-        run: |
-          set -euo pipefail
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            zstd=1.5.4+dfsg2-5
-          rm -rf /var/lib/apt/lists/*
-          zstd --version
+        run: python3 -m ci.apt_install --no-install-recommends zstd=1.5.4+dfsg2-5
 
       - name: Validate immutable corpus lock
         run: >-
           uv run --no-project --python 3.12.11
           python -m ci.clang_link_replay validate-lock --lock "$CORPUS_LOCK"
 
+      - name: Trust the checkout inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Export controlled non-git source trees
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          test "$(git rev-parse "$BASELINE_SHA")" = "$BASELINE_SHA"
-          mkdir -p "$RUNNER_TEMP/reld-baseline" "$RUNNER_TEMP/reld-candidate" "$EVIDENCE_DIR"
-          git archive "$BASELINE_SHA" | tar -xf - -C "$RUNNER_TEMP/reld-baseline"
-          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/reld-candidate"
-          test ! -e "$RUNNER_TEMP/reld-baseline/.git"
-          test ! -e "$RUNNER_TEMP/reld-candidate/.git"
-          git archive --format=tar --output="$EVIDENCE_DIR/baseline-source.tar" "$BASELINE_SHA"
-          git archive --format=tar --output="$EVIDENCE_DIR/candidate-source.tar" HEAD
-          sha256sum "$EVIDENCE_DIR/baseline-source.tar" \
-            "$EVIDENCE_DIR/candidate-source.tar" | tee "$EVIDENCE_DIR/source-archives.sha256"
+        run: >-
+          uv run --no-project --python 3.12.11 python -m ci.source_pair export
+          --baseline "$BASELINE_SHA"
+          --work "$RUNNER_TEMP"
+          --evidence "$EVIDENCE_DIR"
 
       - name: Build baseline and candidate with identical provenance
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build --locked --release --package reld --bin reld \
-            --manifest-path "$RUNNER_TEMP/reld-baseline/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/reld-baseline-target"
-          cargo build --locked --release --package reld --bin reld \
-            --manifest-path "$RUNNER_TEMP/reld-candidate/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/reld-candidate-target"
-          install -D "$RUNNER_TEMP/reld-baseline-target/release/reld" \
-            "$EVIDENCE_DIR/baseline-reld"
-          install -D "$RUNNER_TEMP/reld-candidate-target/release/reld" \
-            "$EVIDENCE_DIR/candidate-reld"
-          "$EVIDENCE_DIR/baseline-reld" --version > "$EVIDENCE_DIR/baseline-version.txt"
-          "$EVIDENCE_DIR/candidate-reld" --version > "$EVIDENCE_DIR/candidate-version.txt"
-          cmp "$EVIDENCE_DIR/baseline-version.txt" "$EVIDENCE_DIR/candidate-version.txt"
-          grep -F "non-git-build" "$EVIDENCE_DIR/baseline-version.txt"
-          sha256sum "$EVIDENCE_DIR/baseline-reld" "$EVIDENCE_DIR/candidate-reld" \
-            | tee "$EVIDENCE_DIR/linkers.sha256"
+        run: >-
+          uv run --no-project --python 3.12.11 python -m ci.source_pair build
+          --work "$RUNNER_TEMP"
+          --evidence "$EVIDENCE_DIR"
+          --checksums linkers.sha256
 
       - name: Acquire, verify, and replay immutable final link
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run --no-project --python 3.12.11 \
-            python -m ci.clang_link_replay replay \
-            --lock "$CORPUS_LOCK" \
-            --baseline "$EVIDENCE_DIR/baseline-reld" \
-            --candidate "$EVIDENCE_DIR/candidate-reld" \
-            --workdir "$REPLAY_WORKDIR" \
-            --report "$EVIDENCE_DIR/replay-report.json" \
-            2>&1 | tee "$EVIDENCE_DIR/replay.log"
+        run: >-
+          uv run --no-project --python 3.12.11 python -m ci.run_logged
+          --log "$EVIDENCE_DIR/replay.log" --
+          python -m ci.clang_link_replay replay
+          --lock "$CORPUS_LOCK"
+          --baseline "$EVIDENCE_DIR/baseline-reld"
+          --candidate "$EVIDENCE_DIR/candidate-reld"
+          --workdir "$REPLAY_WORKDIR"
+          --report "$EVIDENCE_DIR/replay-report.json"
 
       - name: Upload replay and artifact-identity evidence
         if: always()

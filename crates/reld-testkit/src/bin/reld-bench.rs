@@ -49,7 +49,7 @@ struct Args {
     workdir: Option<PathBuf>,
 
     /// Explicit path to the reld driver shim (e.g. `ld.reld`), produced by
-    /// `ci/install-driver-shims.sh`. If omitted, the bench looks for `ld.reld` next to its own
+    /// `ci/install_driver_shims.py`. If omitted, the bench looks for `ld.reld` next to its own
     /// executable.
     #[arg(long)]
     reld: Option<PathBuf>,
@@ -228,7 +228,7 @@ fn resolve_fuse_ld(token: &str, lookup: impl Fn(&str) -> Option<PathBuf>) -> Str
     token.to_string()
 }
 
-/// Locate the `ld.reld` driver shim produced by `ci/install-driver-shims.sh`.
+/// Locate the `ld.reld` driver shim produced by `ci/install_driver_shims.py`.
 ///
 /// Resolution order:
 /// 1. `explicit`, if given and it exists on disk.
@@ -300,7 +300,7 @@ fn main() -> Result<()> {
         discover_reld(args.reld.as_deref()).and_then(|p| std::fs::canonicalize(&p).ok());
     let reld_shim_str = reld_shim.as_ref().map(|p| p.to_string_lossy().into_owned());
     let reld_unavailable_reason = if reld_shim_str.is_none() {
-        Some("no ld.reld shim discovered (run ci/install-driver-shims.sh)")
+        Some("no ld.reld shim discovered (run python3 -m ci.install_driver_shims)")
     } else {
         None
     };

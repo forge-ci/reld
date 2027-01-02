@@ -6,6 +6,8 @@ from types import ModuleType
 
 import pytest
 
+from ci import benchmark_setup
+
 REPO_ROOT = Path(__file__).parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "benchmark-stats.yml"
 OBSOLETE_ASSET_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "benchmark-assets.yml"
@@ -100,10 +102,9 @@ def test_benchmark_workflow_gates_expected_linker_coverage():
         "--print link-args" not in text
     )  # Python owns capture/replay, not shell YAML.
     assert "will report n/a" not in text
-    assert "cargo install --locked wild-linker ||" not in text
     # Reference linkers are pinned (CLAUDE.md); an unpinned install broke on 0.11.0's MSRV.
-    assert "cargo install --locked wild-linker --version " in text
-    assert "cargo install --locked wild-linker\n" not in text
+    assert "ci.benchmark_setup linux-linkers" in text
+    assert benchmark_setup.WILD_VERSION == "0.9.0"
     assert "ilammy/msvc-dev-cmd@" in text
 
 
@@ -117,7 +118,7 @@ def test_benchmark_workflow_reports_and_guards_generated_artifacts():
     assert "--check-readme README.md" in text
     assert "--verify-current-outputs benchmark-stats" in text
     assert "Report benchmark publication outcome" in text
-    assert "GITHUB_STEP_SUMMARY" in text
+    assert "ci.benchmark_setup report" in text
     assert "permissions:\n  contents: read" in text
     assert "    permissions:\n      contents: write" in text
 
@@ -156,7 +157,8 @@ def test_benchmark_workflow_cross_builds_windows_and_macos_drivers():
     assert "cross-build-benchmark-driver:" in text
     assert "needs: [plan, cross-build-benchmark-driver]" in text
     assert "./.github/actions/soldr" in text
-    assert "soldr build --package reld --bin ${{ matrix.bin }}" in text
+    assert "ci.cross_ship build" in text
+    assert "--bin ${{ matrix.bin }}" in text
     assert BENCHMARK_PLAN.WINDOWS_DRIVER.bin == "reld-link"
     assert BENCHMARK_PLAN.MACOS_DRIVER.bin == "reld"
     assert BENCHMARK_PLAN.WINDOWS_DRIVER.artifact == "benchmark-driver-windows-msvc"

@@ -199,13 +199,12 @@ native-execution requirements before accepting it. Profiling is diagnostic only 
 used for a performance claim without the same evidence. Authoritative timing requires the default
 hook-free build plus proof that sampled pprof and exact DHAT are runtime-off. Profile-collection
 runs are diagnostic only and must never be timing evidence.
-Set `RELD_SYSTEM_BASELINE` to the pinned pre-change executable and run
-`bash ci/allocator_equivalence.sh` inside the Bosn Linux stack for the focused two-run raw-byte
+Run `python3 -m ci.allocator_pipeline equivalence --system-baseline <pinned pre-change reld>` inside the Bosn Linux stack for the focused two-run raw-byte
 identity and native-execution proof across the pinned system baseline, default, sampled-pprof, and
 exact-DHAT builds. The script clears all supported profiler activation/dump environment controls
 before invoking every linker.
 
-The authoritative allocator decision uses `bash ci/allocator_benchmark.sh` at revision `e0868677`.
+The authoritative allocator decision uses `python3 -m ci.allocator_pipeline benchmark` at revision `e0868677`.
 It verifies and archives the exact allocator-change Git tree at `e0868677` and the exact pinned
 pre-change system-allocator tree at `e2d6be5a` (no worktree). The intervening linker-relevant diff
 is allocator selection in the manifests and `main`; linker implementation source is unchanged.
