@@ -103,7 +103,8 @@ def test_windows_pcre2_suite_uses_committed_binary_safe_helpers(tmp_path: Path) 
     prepare_pcre2_tests(HOSTS["windows"], tmp_path)
 
     updated = script.read_text(encoding="utf-8")
-    helper = f'"{sys.executable}" "{PCRE2_TEST_TOOLS}"'
+    # No quote in front: `for /f` loses it on the way through `cmd /c`.
+    helper = f'{sys.executable} "{PCRE2_TEST_TOOLS}"'
     assert updated.splitlines() == [
         f"set printf={helper} printf",
         f"set trnull={helper} trnull",

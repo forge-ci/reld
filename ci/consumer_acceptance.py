@@ -507,7 +507,13 @@ def prepare_pcre2_tests(host: Host, source: Path) -> None:
         return
     script = source / "RunGrepTest.bat"
     contents = script.read_text(encoding="utf-8")
-    helper = f'"{sys.executable}" "{PCRE2_TEST_TOOLS}"'
+    # RunGrepTest.bat also runs the helper in `for /f`. That goes through `cmd /c`,
+    # which removes the quotes of a command that starts with one.
+    if " " in sys.executable:
+        raise AcceptanceError(
+            f"PCRE2's tests need a Python path without spaces: {sys.executable}"
+        )
+    helper = f'{sys.executable} "{PCRE2_TEST_TOOLS}"'
     replacements = {
         "set printf=cscript //nologo printf.js": (f"set printf={helper} printf"),
         "set trnull=cscript //nologo trnull.js": (f"set trnull={helper} trnull"),
