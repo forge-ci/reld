@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -28,6 +29,15 @@ def cargo(*arguments: str) -> list[str]:
     return [*(env_get(EnvKey.CARGO_COMMAND) or "soldr cargo").split(), *arguments]
 
 
+def argv(command: Sequence[str | Path]) -> list[str]:
+    """`command` with its program looked up like a shell does.
+
+    Windows itself does not find `ld.lld.exe` for `ld.lld`, because of the dot.
+    """
+    program, *arguments = (str(word) for word in command)
+    return [shutil.which(program) or program, *arguments]
+
+
 def run(
     command: Sequence[str | Path],
     *,
@@ -35,7 +45,7 @@ def run(
     cwd: Path | None = None,
 ) -> None:
     """Show the command, then run it. A failure raises."""
-    words = [str(word) for word in command]
+    words = argv(command)
     print("+", *words, flush=True)
     environment = child_env(values=values) if values else None
     subprocess.run(words, check=True, env=environment, cwd=cwd)
@@ -43,7 +53,7 @@ def run(
 
 def capture(command: Sequence[str | Path], *, cwd: Path | None = None) -> str:
     """Output of a command, stdout and stderr joined. A failure raises."""
-    words = [str(word) for word in command]
+    words = argv(command)
     print("+", *words, flush=True)
     done = subprocess.run(
         words,

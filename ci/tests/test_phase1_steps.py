@@ -47,6 +47,18 @@ def test_a_failed_test_command_stops_the_log(tmp_path: Path) -> None:
     assert log.read_text(encoding="utf-8").split() == ["one", "two"]
 
 
+def test_programs_are_found_on_the_path(tmp_path: Path, monkeypatch) -> None:
+    suffix = ".exe" if host_platform.is_windows() else ""
+    program = tmp_path / f"ld.lld{suffix}"
+    program.write_bytes(b"")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    found, argument = phase1_tools.argv(["ld.lld", "--version"])
+    assert Path(found) == program
+    assert argument == "--version"
+    assert phase1_tools.argv(["missing"]) == ["missing"]
+
+
 def test_cargo_is_the_configured_front_door(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CARGO_COMMAND", "soldr cargo")
     assert phase1_tools.cargo("test") == ["soldr", "cargo", "test"]
