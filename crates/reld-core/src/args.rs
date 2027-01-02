@@ -1558,7 +1558,7 @@ mod tests {
         assert!(matches!(args, Args::Elf(_)));
         args.parse(|| ["reld", "-flavor", "gnu"].into_iter())
             .unwrap();
-        assert!(args.common().inputs.is_empty());
+        assert_eq!(args.common().inputs, [] as [crate::args::Input; 0]);
 
         let args = Args::new(|| ["reld", "-flavor", "darwin"].into_iter()).unwrap();
         assert!(matches!(args, Args::MachO(_)));
@@ -1569,7 +1569,10 @@ mod tests {
         let mut args = Args::new(|| ["ld.reld", "--engine=reld"].into_iter()).unwrap();
         args.parse(|| ["ld.reld", "--engine=reld"].into_iter())
             .unwrap();
-        assert!(args.common().unrecognized_options.is_empty());
+        assert_eq!(
+            args.common().unrecognized_options,
+            [] as [std::string::String; 0]
+        );
 
         // -flavor has priority
         let args = Args::new(|| ["ld.reld", "-flavor", "darwin"].into_iter()).unwrap();

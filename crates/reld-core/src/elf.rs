@@ -1429,11 +1429,7 @@ impl platform::Platform for Elf {
         counts: &mut NonAddressableCounts,
         state: &mut EpilogueLayoutExt,
     ) {
-        counts.verdef_count += state
-            .verdefs
-            .as_ref()
-            .map(|v| v.len() as u16)
-            .unwrap_or_default();
+        counts.verdef_count += state.verdefs.as_ref().map_or_default(|v| v.len() as u16);
     }
 
     fn apply_non_addressable_indexes<'data, 'groups>(
@@ -6459,7 +6455,7 @@ mod tests {
     #[test]
     fn parse_dependent_libraries_empty_input_is_empty() {
         let libraries = parse_dependent_libraries(b"").unwrap();
-        assert!(libraries.is_empty());
+        assert_eq!(libraries, [] as [&[u8]; 0]);
     }
 
     #[test]

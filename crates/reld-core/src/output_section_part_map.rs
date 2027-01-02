@@ -191,7 +191,7 @@ impl<T: Default + PartialEq> OutputSectionPartMap<T> {
             let part_id_range = section_id.part_id_range::<P>();
             let max_alignment = self.max_alignment(part_id_range.clone(), output_sections);
 
-            for (part_id, input) in self.in_range(part_id_range.clone()) {
+            for (part_id, input) in self.in_range(part_id_range) {
                 let alignment = part_id.alignment(output_sections).min(max_alignment);
                 *output.get_mut(part_id) = cb(part_id, alignment, input);
             }
@@ -272,8 +272,7 @@ impl<T: Default + PartialEq> OutputSectionPartMap<T> {
             .chain(
                 self.sparse
                     .as_ref()
-                    .map(|sparse| sparse.contents.iter())
-                    .unwrap_or_default()
+                    .map_or_default(|sparse| sparse.contents.iter())
                     .map(|(part_id, value)| (*part_id, value)),
             )
     }
@@ -421,7 +420,7 @@ fn test_merge_with_custom_sections() {
         .filter(|section_id| section_id.is_custom::<Elf64>())
         .map(|section_id| section_id.part_id_with_alignment::<Elf64>(alignment::MIN))
         .collect::<Vec<_>>();
-    assert!(!custom_parts.is_empty());
+    assert_ne!(custom_parts, [] as [crate::part_id::PartId; 0]);
     for (value, part_id) in custom_parts.iter().copied().rev().enumerate() {
         *m2.get_mut(part_id) = (value + 1) as u32;
     }

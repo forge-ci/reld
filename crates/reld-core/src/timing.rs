@@ -167,10 +167,7 @@ where
 
             let mut counters = data.counters.take();
 
-            let counter_values = counters
-                .as_mut()
-                .map(|c| c.disable_and_read())
-                .unwrap_or_default();
+            let counter_values = counters.as_mut().map_or_default(|c| c.disable_and_read());
 
             if let Some(counters) = counters
                 && let Some(pool) = self.counter_pool.as_ref()

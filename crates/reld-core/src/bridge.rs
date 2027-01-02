@@ -2327,7 +2327,7 @@ mod tests {
         assert_eq!(record["arguments"][0], "input.obj");
         assert_eq!(record["arguments"][1], "/OUT:C:/build/consumer.exe");
         assert!(record["process_id"].as_u64().unwrap() > 0);
-        assert!(!record["working_directory"].as_str().unwrap().is_empty());
+        assert_ne!(record["working_directory"].as_str().unwrap(), "");
     }
 
     #[test]
@@ -2879,7 +2879,10 @@ mod tests {
             OsString::from(&lib_str),
             OsString::from("-lfoo"),
         ];
-        assert!(nix_rpath_flags_with(&argv, &store, true).is_empty());
+        assert_eq!(
+            nix_rpath_flags_with(&argv, &store, true),
+            [] as [std::ffi::OsString; 0]
+        );
     }
 
     #[test]
@@ -3214,7 +3217,10 @@ mod tests {
         // `-x` is `--discard-all` (routes to lld); `-X` is `--discard-locals`
         // (a native default) and must not route.
         assert_eq!(requested(&["reld", "-x"]), vec![Capability::DiscardAll]);
-        assert!(requested(&["reld", "-X"]).is_empty());
+        assert_eq!(
+            requested(&["reld", "-X"]),
+            [] as [crate::bridge::Capability; 0]
+        );
 
         // GNU and ld64 flag spellings are case-sensitive (agents/docs/routing-maintenance.md); a
         // differently-cased spelling of a routed flag is unrecognized by the classifier, and the

@@ -245,7 +245,7 @@ def test_github_asset_with_no_digest_is_rejected():
         raise AssertionError("missing GitHub asset digest must be rejected")
 
 
-def test_normal_toolchains_pin_the_rust_1981_msrv():
+def test_toolchains_pin_the_msrv_and_the_fleet_nightly():
     rust_toolchain = (REPO_ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
     manifest = (REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
     workflow_texts = [
@@ -254,7 +254,7 @@ def test_normal_toolchains_pin_the_rust_1981_msrv():
     ]
 
     assert 'rust-version = "1.98.1"' in manifest
-    assert 'channel = "1.98.1"' in rust_toolchain
+    assert 'channel = "nightly-2026-11-13"' in rust_toolchain
     assert "RUST_VERSION: 1.98.1" in workflow_texts[0]
     assert all(
         "18f0487477426dce244608110aa2660c2893deb7 # 1.98.1" in text

@@ -1984,8 +1984,7 @@ fn write_thunks<'data, A: Arch<Platform = Elf>>(
             let orig_name = layout
                 .symbol_db
                 .symbol_name(*symbol_id)
-                .map(|n| n.bytes().to_vec())
-                .unwrap_or_default();
+                .map_or_default(|n| n.bytes().to_vec());
             let mut thunk_name = crate::elf::THUNK_SYMBOL_PREFIX.as_bytes().to_vec();
             thunk_name.extend_from_slice(&orig_name);
             let entry = symbol_writer.define_symbol(
@@ -5613,7 +5612,7 @@ fn write_sysv_hash_table(
     let (chains, rest) = object::slice_from_bytes_mut::<u32>(rest, chain_count)
         .map_err(|_| error!("Insufficient bytes for .hash chains"))?;
 
-    debug_assert!(rest.is_empty());
+    debug_assert_eq!(rest, []);
 
     buckets.fill(0);
     chains.fill(0);
@@ -7308,8 +7307,7 @@ fn should_reverse_contents(
 fn link_ids(section_id: OutputSectionId) -> &'static [OutputSectionId] {
     Elf::built_in_section_details()
         .get(section_id.as_usize())
-        .map(|def| def.link)
-        .unwrap_or_default()
+        .map_or_default(|def| def.link)
 }
 
 fn fill_section_padding<A: Arch<Platform = Elf>>(
