@@ -1,10 +1,7 @@
 [toolchain]
-# Normal builds and tests run on stable.
+# The one compiler of the forge-ci fleet (rustc 1.102), for builds, tests, Clippy
+# and Dylint (forge-ci/soldr#5952). Bump it together with dylints/*.
 #
-# The sanitizer and fuzz jobs deliberately override this with an explicit
-# nightly (`RUSTUP_TOOLCHAIN=nightly` / `cargo +nightly`), because
-# `-Zsanitizer=address` and `-Zbuild-std` are nightly-only. Pinning the repo
-# to nightly to serve those two jobs would make every other contributor
-# build on nightly for no reason.
-channel = "1.98.1"
+# The fuzz and fixture jobs name their own nightly.
+channel = "nightly-2026-11-13"
 components = ["rustfmt", "clippy"]

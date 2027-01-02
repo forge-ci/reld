@@ -235,7 +235,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
-          toolchain: "1.98.1"
+          toolchain: "nightly-2026-11-13"
           linker: platform-default
           cargo-registry-cache: "false"
           prebuild-deps: none
@@ -352,7 +352,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
-          toolchain: "1.98.1"
+          toolchain: "nightly-2026-11-13"
           linker: platform-default
           prebuild-deps: none
 
@@ -827,7 +827,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
-          toolchain: "1.98.1"
+          toolchain: "nightly-2026-11-13"
           linker: platform-default
           prebuild-deps: none
 

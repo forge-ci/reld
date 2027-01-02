@@ -2171,8 +2171,8 @@ impl platform::Args for ElfArgs {
         // The --entry flag is used first, falling back to what the linker script says, or otherwise
         // defaults to `_start`.
         if let Some(entry) = self.entry.as_deref() {
-            return parse_number(entry).map_or_else(
-                |_| platform::EntryPoint::Symbol(entry.as_bytes()),
+            return parse_number(entry).map_or(
+                platform::EntryPoint::Symbol(entry.as_bytes()),
                 platform::EntryPoint::Address,
             );
         }

@@ -388,8 +388,7 @@ pub fn deploy_runtime_dlls_with_env(
     let mut report = DeployReport::default();
     let ext = output
         .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     if ext != "exe" && ext != "dll" {
         return report;
     }
