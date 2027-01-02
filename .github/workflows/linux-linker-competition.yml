@@ -51,6 +51,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.12.3"
           python-version: "3.12.11"
 
@@ -60,7 +61,7 @@ jobs:
 
       - name: Sync pinned Python tooling
         shell: bash
-        run: uv sync --extra dev
+        run: uv sync --no-install-project --extra dev
 
       - name: Resolve immutable baseline
         shell: bash

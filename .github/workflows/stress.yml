@@ -24,6 +24,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+permissions:
+  contents: read
+
 jobs:
   pool:
     name: Check Dell dispatcher availability
@@ -79,7 +82,7 @@ jobs:
           - os: macos-15
             linker: ""
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install linkers (Linux)
         if: runner.os == 'Linux'
@@ -112,7 +115,7 @@ jobs:
 
       - name: Upload failing trees
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: stress-failures-${{ matrix.os }}-${{ matrix.linker || 'default' }}
           # reld-stress deliberately does not clean up a failing seed's tree.

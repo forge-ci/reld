@@ -72,6 +72,7 @@ jobs:
           submodules: recursive
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.12.3"
       - uses: dtolnay/rust-toolchain@18f0487477426dce244608110aa2660c2893deb7 # 1.98.1
       - if: matrix.install_llvm

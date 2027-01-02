@@ -85,11 +85,12 @@ jobs:
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.12.3"
 
       - name: Setup Soldr target lifecycle
         id: setup
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
           cross-targets: ${{ matrix.target }}
           cache: false

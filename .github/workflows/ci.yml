@@ -10,6 +10,7 @@ on:
       - "LICENSE*"
       - "NOTICE"
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     paths-ignore:
       - "**.md"
       - "agents/**"
@@ -195,6 +196,7 @@ jobs:
           --event-name "${{ github.event_name }}"
           --ref "${{ github.ref }}"
           --full-matrix "${{ inputs.full_matrix }}"
+          --pr-number "${{ github.event.pull_request.number }}"
           --github-output "$GITHUB_OUTPUT"
       - name: Verify local attestation
         id: gate
@@ -225,7 +227,7 @@ jobs:
           submodules: recursive
 
       - name: Setup Soldr
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         env:
           # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
           # setup-soldr's release 0.9.70, which Cargo.toml requires for
@@ -235,6 +237,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
+          cache-key-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           toolchain: "nightly-2026-11-13"
           linker: platform-default
           cargo-registry-cache: "false"
@@ -243,6 +246,8 @@ jobs:
           dylint-toolchain: nightly-2026-11-13
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
+          cache-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           version: "0.12.3"
       - name: Install cargo-deny
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (cargo-deny)
@@ -276,7 +281,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Set up Soldr with managed Dylint
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         env:
           # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
           # setup-soldr's release 0.9.70, which Cargo.toml requires for
@@ -286,6 +291,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
+          cache-key-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           cache: true
           cargo-registry-cache: "false"
           prebuild-deps: none
@@ -320,11 +326,13 @@ jobs:
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
+          cache-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           version: "0.12.3"
 
       - name: Sync Python tooling
         shell: bash
-        run: uv sync --extra dev
+        run: uv sync --no-install-project --extra dev
 
       - if: matrix.kind == 'windows-gnu'
         uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2
@@ -342,7 +350,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Setup Soldr
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         env:
           # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
           # setup-soldr's release 0.9.70, which Cargo.toml requires for
@@ -352,6 +360,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
+          cache-key-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           toolchain: "nightly-2026-11-13"
           linker: platform-default
           prebuild-deps: none
@@ -405,7 +414,7 @@ jobs:
       # smoke step below is the correctness gate on a cache hit.
       - name: Restore cached Linux reference linkers
         if: matrix.kind == 'linux-gnu'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/reld-linker-cache
           key: linkers-${{ runner.os }}-${{ runner.arch }}-mold${{ env.MOLD_VERSION }}-wild${{ env.WILD_VERSION }}-libtinfo${{ env.LIBTINFO5_VERSION }}
@@ -492,7 +501,7 @@ jobs:
       # never compiled here.
       - name: Restore llvm-ld-coff download cache
         if: matrix.kind == 'linux-gnu'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/llvm-ld-cache
           key: llvm-ld-coff-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/llvm_ld.lock.json') }}
@@ -676,8 +685,9 @@ jobs:
       # toolchain installs (mirrors cross-ship.yml's cross-build job).
       - name: Setup Soldr (prepare cross toolchain)
         id: setup
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
+          cache-key-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           # soldr comes from setup-soldr's default (the fleet's only soldr pin).
           # cargo-nextest is installed at NEXTEST_VERSION in the next step so the
           # archive this job produces is replayable by the same pinned
@@ -752,7 +762,7 @@ jobs:
 
       - name: Upload phase-1 package (fallback)
         if: steps.forge_artifact_handoff.outputs.uploaded != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
           path: package/
@@ -765,7 +775,7 @@ jobs:
   # windows-msvc/macos-arm64 -- they only download and run (reld#130).
   phase1-native-run:
     name: Phase 1 / ${{ matrix.name }}
-    needs: phase1-cross-build
+    needs: [ci-mode, phase1-cross-build]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
@@ -797,11 +807,13 @@ jobs:
 
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
+          cache-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           version: "0.12.3"
 
       - name: Sync Python tooling
         shell: bash
-        run: uv sync --extra dev
+        run: uv sync --no-install-project --extra dev
 
       - if: matrix.kind == 'windows-msvc'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
@@ -817,7 +829,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Setup Soldr
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         env:
           # Prevent stale 0.9.69+dell.* fleet overrides from downgrading
           # setup-soldr's release 0.9.70, which Cargo.toml requires for
@@ -827,6 +839,7 @@ jobs:
           SETUP_SOLDR_SOLDR_SHA256: ""
           SETUP_SOLDR_SOLDR_VERSION: ""
         with:
+          cache-key-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           toolchain: "nightly-2026-11-13"
           linker: platform-default
           prebuild-deps: none
@@ -891,7 +904,7 @@ jobs:
 
       - name: Download phase-1 package (fallback)
         if: steps.forge_artifact_fetch.outputs.fetched != 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ matrix.artifact }}
           path: phase1-package
@@ -942,7 +955,7 @@ jobs:
       # self-host below are real links through llvm-ld-coff in-process (reld#96).
       - name: Restore llvm-ld-coff download cache (Windows MSVC)
         if: matrix.kind == 'windows-msvc'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/llvm-ld-cache
           key: llvm-ld-coff-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/llvm_ld.lock.json') }}
@@ -1053,8 +1066,10 @@ jobs:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          save-cache: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
+          cache-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           version: "0.12.3"
-      - run: uv sync --extra dev
+      - run: uv sync --no-install-project --extra dev
         shell: bash
       - run: uv run --no-sync python -m pytest ci/tests -q
         shell: bash
@@ -1087,8 +1102,9 @@ jobs:
       # runs `soldr prepare` for the triple and exports the compiler/linker/SDK/
       # sysroot/env plan -- no manual CC_/CXX_/AR_ wiring and no apt mingw install.
       - name: Setup Soldr (prepare cross toolchain)
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
+          cache-key-suffix: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').cache_key_pr }}
           cross-targets: ${{ matrix.target }}
           # win-gnu links via the mingw gcc's own ld: soldr's default `fast`
           # injects `-fuse-ld=lld`, which the cross gcc can't resolve.
@@ -1102,7 +1118,7 @@ jobs:
         run: bash ci/static_gate.sh cross-release
 
       - name: Upload cross-compiled release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reld-${{ matrix.target }}-release
           path: target/${{ matrix.target }}/release/${{ matrix.artifact }}
@@ -1142,7 +1158,7 @@ jobs:
   # repo-wide budget LRU pass (forge-ci/ci.yml#407).
   cache-janitor:
     name: Cache janitor
-    needs: [pool, cancel-superseded, reuse-decision, ci-mode, lint, dylint-tests, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
+    needs: [pool, cancel-superseded, reuse-decision, ci-mode, lint, dylint-tests, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release, ci-summary]
     if: ${{ always() && !cancelled() && fromJSON(needs.ci-mode.outputs.plan || '{}').run_cache_janitor }}
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5

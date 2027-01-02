@@ -1,0 +1,89 @@
+name: Set up Soldr
+description: The only place this repository calls setup-soldr. Unset inputs keep setup-soldr's defaults.
+inputs:
+  toolchain:
+    description: setup-soldr `toolchain`
+    required: false
+    default: ""
+  linker:
+    description: setup-soldr `linker`
+    required: false
+    default: ""
+  cache:
+    description: setup-soldr `cache`
+    required: false
+    default: "true"
+  cache-preset:
+    description: setup-soldr `cache-preset`
+    required: false
+    default: ""
+  save-cache:
+    description: setup-soldr `save-cache`
+    required: false
+    default: "auto"
+  cache-key-suffix:
+    description: setup-soldr `cache-key-suffix`
+    required: false
+    default: ""
+  cargo-registry-cache:
+    description: setup-soldr `cargo-registry-cache`
+    required: false
+    default: ""
+  prebuild-deps:
+    description: setup-soldr `prebuild-deps`
+    required: false
+    default: "soldr-cook"
+  cross-targets:
+    description: setup-soldr `cross-targets`
+    required: false
+    default: ""
+  dylint:
+    description: setup-soldr `dylint`
+    required: false
+    default: "false"
+  dylint-toolchain:
+    description: setup-soldr `dylint-toolchain`
+    required: false
+    default: ""
+outputs:
+  cache-hit:
+    description: setup-soldr `cache-hit`
+    value: ${{ steps.setup.outputs.cache-hit }}
+  build-cache-hit:
+    description: setup-soldr `build-cache-hit`
+    value: ${{ steps.setup.outputs.build-cache-hit }}
+  target-cache-hit:
+    description: setup-soldr `target-cache-hit`
+    value: ${{ steps.setup.outputs.target-cache-hit }}
+  compile-cache-hits:
+    description: setup-soldr `compile-cache-hits`
+    value: ${{ steps.setup.outputs.compile-cache-hits }}
+  compile-cache-misses:
+    description: setup-soldr `compile-cache-misses`
+    value: ${{ steps.setup.outputs.compile-cache-misses }}
+  compile-cache-hit-rate:
+    description: setup-soldr `compile-cache-hit-rate`
+    value: ${{ steps.setup.outputs.compile-cache-hit-rate }}
+  target-capabilities-json:
+    description: setup-soldr `target-capabilities-json`
+    value: ${{ steps.setup.outputs.target-capabilities-json }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Soldr
+      id: setup
+      uses: forge-ci/setup-soldr@v0
+      with:
+        solo-toolchain-cache: "false"
+        cook-delta: "false"
+        toolchain: ${{ inputs.toolchain }}
+        linker: ${{ inputs.linker }}
+        cache: ${{ inputs.cache }}
+        cache-preset: ${{ inputs.cache-preset }}
+        save-cache: ${{ inputs.save-cache }}
+        cache-key-suffix: ${{ inputs.cache-key-suffix }}
+        cargo-registry-cache: ${{ inputs.cargo-registry-cache }}
+        prebuild-deps: ${{ inputs.prebuild-deps }}
+        cross-targets: ${{ inputs.cross-targets }}
+        dylint: ${{ inputs.dylint }}
+        dylint-toolchain: ${{ inputs.dylint-toolchain }}

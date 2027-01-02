@@ -140,7 +140,7 @@ def test_benchmark_workflow_provisions_uv_and_has_no_bare_python_invocations():
     text = WORKFLOW.read_text()
 
     assert text.count("astral-sh/setup-uv@") == 3
-    assert text.count("uv sync --extra dev") == 3
+    assert text.count("uv sync --no-install-project --extra dev") == 3
     assert "uv run --no-project" not in text
     for line in text.splitlines():
         stripped = line.strip()
@@ -155,7 +155,7 @@ def test_benchmark_workflow_cross_builds_windows_and_macos_drivers():
     # shipped in as an artifact; only the Linux leg still builds natively.
     assert "cross-build-benchmark-driver:" in text
     assert "needs: [plan, cross-build-benchmark-driver]" in text
-    assert "forge-ci/setup-soldr@v0" in text
+    assert "./.github/actions/soldr" in text
     assert "soldr build --package reld --bin ${{ matrix.bin }}" in text
     assert BENCHMARK_PLAN.WINDOWS_DRIVER.bin == "reld-link"
     assert BENCHMARK_PLAN.MACOS_DRIVER.bin == "reld"
@@ -172,7 +172,7 @@ def test_benchmark_workflow_cross_builds_windows_and_macos_drivers():
     assert "$CARGO_COMMAND build --release -p reld --bin reld" not in text
     assert "Download Windows COFF reld front door" in text
     assert "Download macOS Mach-O reld front door" in text
-    assert "actions/download-artifact@v4" in text
+    assert "actions/download-artifact@" in text
     assert text.count("if-no-files-found: error") == 3
 
 

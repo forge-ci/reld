@@ -143,18 +143,17 @@ cache  = "machine"
 
 # ── Allowlists ─────────────────────────────────────────────────────────────────
 [allow]
-workflows         = { "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
-actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login"]
+workflows         = { "allocator-benchmark.yml" = ["schedule", "workflow_dispatch"], "auto-queue.yml" = ["workflow_run", "schedule", "workflow_dispatch"], "benchmark-stats.yml" = ["push", "schedule", "workflow_dispatch"], "clang-link-replay.yml" = ["workflow_dispatch"], "corpus.yml" = ["workflow_run", "workflow_dispatch"], "linux-linker-competition.yml" = ["schedule", "workflow_dispatch"], "release-site.yml" = ["workflow_run", "workflow_dispatch"], "sanitizers.yml" = ["schedule", "workflow_dispatch"], "scale-gate-linux.yml" = ["schedule", "workflow_dispatch"], "selfhost-linux.yml" = ["push:main", "schedule", "workflow_dispatch"], "stress.yml" = ["schedule", "workflow_dispatch"], "ci.yml" = ["pull_request", "push:main", "merge_group", "workflow_dispatch", "workflow_call"], "cross-ship.yml" = ["push:main", "schedule", "workflow_dispatch"], "linker-artifacts.yml" = ["schedule", "workflow_dispatch"], "linker-modes.yml" = ["schedule", "workflow_dispatch"], "release.yml" = ["push:tags", "schedule", "workflow_dispatch"] }
+actions           = ["actions/checkout", "actions/upload-artifact", "actions/download-artifact", "forge-ci/setup-soldr", "astral-sh/setup-uv", "msys2/setup-msys2", "azure/login", "actions/cache", "actions/setup-python", "actions/upload-pages-artifact", "actions/deploy-pages", "dtolnay/rust-toolchain", "taiki-e/install-action", "KyleMayes/install-llvm-action", "ilammy/msvc-dev-cmd"]
 # Azure Artifact Signing (Authenticode) for the Windows release archives: azure/login is OIDC
 # (no client secret); these are org-level coordinates, not credentials (release.yml build-cross).
 secrets           = ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_SIGNING_PROFILE", "AZURE_SIGN_PUBLISHER"]
-# reld calls `zackees/setup-soldr` directly from workflow steps (no composite
-# wrapper action), so `only-in` stays empty and the wrapper check does not apply.
-setup-soldr       = { only-in = "", require = { solo-toolchain-cache = "false", cook-delta = "false" } }
+# Every workflow goes through this wrapper, which fixes the two settings below.
+setup-soldr       = { only-in = ".github/actions/soldr", require = { solo-toolchain-cache = "false", cook-delta = "false" } }
 setup-uv          = { require = { save-cache = "plan" } }
 tools             = ["soldr", "cargo", "uv", "python3", "git"]
 platform-selector = "crates/reld/src/platform.rs"
-platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**"]
+platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**", "crates/reld-core/src/platforms/**"]
 # actions: write (SEC-002): cache-maint, plus the merge queue's cancel-superseded
 # and cache-janitor jobs (GEN-022, forge-ci/ci.yml#409/#405).
 # id-token: write: Azure Artifact Signing (release/build-cross) and Forge artifact

@@ -1,5 +1,7 @@
 # Rust
 /target/
+# Cache side files setup-soldr restores beside target/
+target.soldr-*
 **/*.rs.bk
 *.pdb
 

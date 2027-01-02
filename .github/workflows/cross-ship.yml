@@ -91,7 +91,7 @@ jobs:
       # the hit rate below.
       - name: Setup Soldr (prepare cross toolchain)
         id: setup
-        uses: forge-ci/setup-soldr@v0
+        uses: ./.github/actions/soldr
         with:
           cross-targets: ${{ matrix.target }}
           # win-gnu links via the mingw gcc's own ld (see matrix note).
@@ -188,7 +188,7 @@ jobs:
           # system linker.
           grep -q '"engine":"lld-mingw"' mingw-hello/invocations.jsonl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.name == 'windows-gnu'
         with:
           name: reld-mingw-hello
@@ -255,7 +255,7 @@ jobs:
           grep -q '"engine":"ld64.lld"' macho-hello/invocations.jsonl
           grep -q '"reason":"target:mach-o"' macho-hello/invocations.jsonl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.name == 'macos-arm64'
         with:
           name: reld-macho-hello
@@ -280,7 +280,7 @@ jobs:
             --compile-cache-hit-rate "${{ steps.setup.outputs.compile-cache-hit-rate }}" \
             --wall-seconds "${{ steps.compile.outputs.wall-seconds }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
           path: package/${{ matrix.executable }}
@@ -310,7 +310,7 @@ jobs:
             artifact: reld-windows-x86_64-gnu
             executable: reld.exe
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ matrix.artifact }}
           path: package
@@ -351,7 +351,7 @@ jobs:
       # reld#184: the mingw hello-world that reld's lld-mingw engine linked
       # on the Linux host in `cross-build`. Downloaded separately from
       # `package/reld.exe` because it's a different product of the same job.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: matrix.name == 'windows-gnu'
         with:
           name: reld-mingw-hello
@@ -384,7 +384,7 @@ jobs:
       # reld#192: the Mach-O hello-world that reld's ld64.lld engine linked
       # on the Linux host in `cross-build`. Downloaded separately from
       # `package/reld` because it's a different product of the same job.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: matrix.name == 'macos-arm64'
         with:
           name: reld-macho-hello

@@ -266,7 +266,7 @@ def test_ci_caches_linux_reference_linkers():
     text = WORKFLOW.read_text()
 
     # Linker downloads are cache-gated via actions/cache keyed on pinned versions.
-    assert "actions/cache@v4" in text
+    assert "actions/cache@" in text
     assert "reld-linker-cache" in text
     assert (
         "key: linkers-${{ runner.os }}-${{ runner.arch }}-mold${{ env.MOLD_VERSION }}"
@@ -287,7 +287,7 @@ def test_ci_cross_compiles_release_on_linux():
     # Release cross-compile of the Windows target on a Linux runner, via the
     # blessed soldr front door (matches cross-ship.yml's proven shape).
     assert "cross-release:" in text
-    assert "forge-ci/setup-soldr@v0" in text
+    assert "./.github/actions/soldr" in text
     assert "cross-targets: ${{ matrix.target }}" in text
     assert "bash ci/static_gate.sh cross-release" in text
     static_gate = (REPO_ROOT / "ci" / "static_gate.sh").read_text()
@@ -339,7 +339,7 @@ def test_ci_provisions_uv_and_has_no_bare_python_script_invocations():
 
     # Hygiene and each Python test consumer provision their own uv.
     assert text.count("astral-sh/setup-uv@") == 4
-    assert text.count("uv sync --extra dev") == 3
+    assert text.count("uv sync --no-install-project --extra dev") == 3
     assert "uv run --no-project" not in text
     for line in text.splitlines():
         stripped = line.strip()
@@ -370,7 +370,7 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
 
     cross_build = blocks["phase1-cross-build"]
     assert "runs-on: ubuntu-24.04" in cross_build
-    assert "forge-ci/setup-soldr@v0" in cross_build
+    assert "./.github/actions/soldr" in cross_build
     # soldr pin policy: setup-soldr's default is the only soldr pin.
     assert "\n          version:" not in cross_build
     assert "soldr cargo nextest archive" in cross_build
@@ -379,9 +379,9 @@ def test_phase1_msvc_and_macos_compile_on_linux_and_only_replay_on_target():
     assert "x86_64-pc-windows-gnu" not in cross_build
 
     native_run = blocks["phase1-native-run"]
-    assert "needs: phase1-cross-build" in native_run
+    assert "needs: [ci-mode, phase1-cross-build]" in native_run
     assert "name: Phase 1 / ${{ matrix.name }}" in native_run
-    assert "actions/download-artifact@v4" in native_run
+    assert "actions/download-artifact@" in native_run
     assert "cargo nextest run --archive-file" in native_run
     assert "--workspace-remap" in native_run
     assert "ci.windows_ci native-tests" in native_run
@@ -467,7 +467,7 @@ def test_phase1_summary_only_relaxes_missing_log_validation_after_failure():
 def test_lint_job_consolidates_soldr_lint_and_skips_the_registry_layer():
     blocks = _job_blocks(WORKFLOW.read_text())
     lint = blocks["lint"]
-    assert "forge-ci/setup-soldr@v0" in lint
+    assert "./.github/actions/soldr" in lint
     assert "soldr lint --check --locked" in lint
     assert "needs.ci-mode.outputs.skip_lint != 'true'" in lint
     assert 'cargo-registry-cache: "false"' in lint
@@ -929,7 +929,7 @@ def test_native_jobs_are_gated_on_the_typed_plan_and_required_names_exist() -> N
     for job in ("phase1-cross-build", "cross-release", "dylint-tests"):
         assert gate in blocks[job], f"{job} must be planned off PR and queue"
     # Skipped with its producer through the implicit success() condition.
-    assert "needs: phase1-cross-build" in blocks["phase1-native-run"]
+    assert "needs: [ci-mode, phase1-cross-build]" in blocks["phase1-native-run"]
     assert (
         "include: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').phase1_matrix }}"
         in (blocks["phase1-native"])
