@@ -160,33 +160,46 @@ def test_pcre2_helpers_keep_binary_data() -> None:
     assert helper("trnull", data=b"a\0b\r\n\xff") == b"a@b\r\n\xff"
 
 
-@pytest.mark.parametrize("directory", ["deps", "build/xsv/deadbeef/out"])
-def test_rust_link_proof_matches_the_hashed_output_cargo_requested(
-    tmp_path: Path, directory: str
+def test_rust_link_proof_needs_one_logged_link_of_the_installed_program(
+    tmp_path: Path,
 ) -> None:
     host = HOSTS["windows"]
-    target_dir = tmp_path / "target"
-    release = target_dir / host.target / "release"
-    output = release / directory / "xsv-deadbeef.exe"
-    output.parent.mkdir(parents=True)
-    output.write_bytes(b"linked")
+    installed = tmp_path / "bin/xsv.exe"
+    linked = tmp_path / "target/release/build/xsv/deadbeef/out/xsv.exe"
+    build_script = tmp_path / "target/release/build/script.exe"
     log = tmp_path / "rust-invocations.jsonl"
-    log.write_text(
-        json.dumps(
+    for path, content in (
+        (installed, b"xsv"),
+        (linked, b"xsv"),
+        (build_script, b"script"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def check(*links: tuple[Path, str]) -> Path:
+        records = [
             {
                 "schema": 1,
-                "status": "success",
+                "status": status,
                 "engine": "lld-link",
                 "route_kind": "bridge",
                 "working_directory": str(tmp_path),
                 "output": str(output),
             }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+            for output, status in links
+        ]
+        log.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+        return require_logged_rust_binary(log, host, installed)
 
-    assert require_logged_rust_binary(log, host, target_dir) == output.resolve()
+    others = [(build_script, "success"), (tmp_path / "gone.exe", "success")]
+    assert check((linked, "success"), *others) == linked.resolve()
+    with pytest.raises(AcceptanceError, match="0 of 2 logged links"):
+        check(*others)
+    with pytest.raises(AcceptanceError, match="0 of 0 logged links"):
+        check((linked, "failure"))
+    installed.unlink()
+    with pytest.raises(AcceptanceError, match="is missing"):
+        check((linked, "success"))
 
 
 def test_cmake_override_puts_reld_selection_last() -> None:
