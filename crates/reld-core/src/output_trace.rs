@@ -3,11 +3,11 @@
 
 use crate::FileSystem;
 use crate::error::Result;
+use reld_layout_schema::NormalizedPath;
 use reld_trace::AddressTrace;
 use std::mem::take;
 use std::ops::DerefMut;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub(crate) struct TraceOutput {
@@ -15,7 +15,7 @@ pub(crate) struct TraceOutput {
 }
 
 struct State {
-    trace_path: PathBuf,
+    trace_path: NormalizedPath,
     data: Mutex<reld_trace::TraceData>,
 }
 

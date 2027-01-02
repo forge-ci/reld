@@ -333,6 +333,8 @@ format_push_string = "allow"
 redundant_clone = "warn"
 unnecessary_struct_initialization = "warn"
 derive_partial_eq_without_eq = "warn"
+disallowed_types = "deny"
+disallowed_methods = "deny"
 
 # We do a bit of hashing, compression, and regex matching, especially in the
 # integration tests. Optimising hot dependencies speeds up tests and dev runs.
@@ -399,4 +401,7 @@ ruff = { check = true, black = true, isort = true, version = "0.12.10" }
 basedpyright = { mode = "off" }
 
 [workspace.metadata.dylint]
-libraries = [{ path = "dylints/ban_platform_cfg_outside_boundary" }]
+libraries = [
+  { path = "dylints/ban_platform_cfg_outside_boundary" },
+  { path = "dylints/ban_std_pathbuf" },
+]

@@ -27,7 +27,7 @@ use crate::resolution::SectionSlot;
 use crate::symbol_db::SymbolDb;
 use hashbrown::HashMap;
 use itertools::Itertools;
-use std::path::PathBuf;
+use reld_layout_schema::NormalizedPath;
 
 pub(crate) fn maybe_write_gc_stats<'data, P: Platform>(
     group_layouts: &[GroupLayout<'data, P>],
@@ -46,7 +46,7 @@ pub(crate) fn maybe_write_gc_stats<'data, P: Platform>(
 }
 
 struct InputFile<'data> {
-    path: PathBuf,
+    path: NormalizedPath,
     kept: u64,
     discarded: u64,
     discarded_names: Vec<&'data [u8]>,
@@ -62,7 +62,7 @@ fn write_gc_stats<'data, P: Platform>(
 
     let mut kept = 0;
     let mut discarded = 0;
-    let current_dir = std::fs::canonicalize(std::env::current_dir()?)?;
+    let current_dir = NormalizedPath::canonicalize(NormalizedPath::current_dir()?)?;
     let mut files = HashMap::new();
     for group in group_layouts {
         for file in &group.files {
@@ -83,7 +83,7 @@ fn write_gc_stats<'data, P: Platform>(
             let file_record = files
                 .entry(&obj.input.file.filename)
                 .or_insert_with(|| InputFile {
-                    path: obj.input.file.filename.to_owned(),
+                    path: NormalizedPath::new(obj.input.file.filename),
                     kept: 0,
                     discarded: 0,
                     discarded_names: Default::default(),

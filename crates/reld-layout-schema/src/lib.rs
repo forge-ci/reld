@@ -1,5 +1,9 @@
 //! This crate defines a format for providing information about where a linker put stuff.
 
+pub mod normalized_path;
+
+pub use normalized_path::NormalizedPath;
+
 use anyhow::Context;
 use anyhow::Result;
 use serde::Deserialize;
@@ -7,7 +11,6 @@ use serde::Serialize;
 use std::io::Write;
 use std::ops::Range;
 use std::path::Path;
-use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
 pub struct Metrics {
@@ -44,7 +47,7 @@ pub struct InputFile {
 
     /// Path to the input file on disk. In case of archives, multiple inputs may have the same
     /// path.
-    pub path: PathBuf,
+    pub path: NormalizedPath,
 
     /// If the input is an archive, then contains information about where in the archive the file
     /// came from.
@@ -109,12 +112,10 @@ impl Layout {
 }
 
 #[must_use]
-pub fn layout_path(base_path: &Path) -> PathBuf {
+pub fn layout_path(base_path: &Path) -> NormalizedPath {
     // We always want to append, not use with_extension, since we don't want to remove any existing
     // extension, otherwise we'd likely get collisions.
-    let mut s = base_path.as_os_str().to_owned();
-    s.push(".layout");
-    PathBuf::from(s)
+    NormalizedPath::new(base_path).push_suffix(".layout")
 }
 
 impl std::fmt::Display for InputFile {
@@ -137,7 +138,7 @@ mod tests {
             format: BinaryFormat::Elf,
             files: vec![InputFile {
                 object_index: 0,
-                path: PathBuf::new(),
+                path: NormalizedPath::empty(),
                 archive_entry: None,
                 sections: vec![Some(Section {
                     input_section_index: 0,

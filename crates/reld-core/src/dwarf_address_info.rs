@@ -16,10 +16,10 @@ use anyhow::Context;
 use object::LittleEndian;
 use object::read::elf::Crel;
 use object::read::elf::RelocationSections;
+use reld_layout_schema::NormalizedPath;
 use reld_reloc::elf::RelocationKind;
 use std::borrow::Cow;
 use std::fmt::Display;
-use std::path::PathBuf;
 
 /// The address at which we'll pretend that we loaded the section we're interested in. This value is
 /// arbitrary, but should be larger than the largest input section we expect to encounter and small
@@ -74,11 +74,9 @@ pub(crate) fn get_source_info<A: Arch<Platform = Elf64>>(
             // actually a problem, then we could experiment with iterating through the rows twice.
             // Once to determine which row we want then a second time to get the relevant properties
             // from the row.
-            let mut path = PathBuf::new();
+            let mut path = NormalizedPath::empty();
             if let Some(file) = row.file(header) {
-                path = comp_dir.clone();
-
-                path.push(path_from_bytes(
+                path = comp_dir.join(path_from_bytes(
                     &dwarf.attr_string(&unit, file.path_name())?,
                 ));
             }

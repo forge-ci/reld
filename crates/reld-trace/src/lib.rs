@@ -3,12 +3,12 @@
 
 use anyhow::Context;
 use anyhow::Result;
+use reld_layout_schema::NormalizedPath;
 use serde::Deserialize;
 use serde::Serialize;
 use std::io::Write;
 use std::ops::Range;
 use std::path::Path;
-use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
 pub struct TraceData {
@@ -44,10 +44,10 @@ impl TraceData {
 }
 
 #[must_use]
-pub fn trace_path(base_path: &Path) -> PathBuf {
+pub fn trace_path(base_path: &Path) -> NormalizedPath {
     let mut new_extension = base_path.extension().unwrap_or_default().to_owned();
     new_extension.push(".trace");
-    base_path.with_extension(new_extension)
+    NormalizedPath::new(base_path).with_extension(new_extension)
 }
 
 #[cfg(test)]

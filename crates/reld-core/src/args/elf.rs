@@ -35,6 +35,7 @@ use object::elf::GNU_PROPERTY_X86_ISA_1_BASELINE;
 use object::elf::GNU_PROPERTY_X86_ISA_1_V2;
 use object::elf::GNU_PROPERTY_X86_ISA_1_V3;
 use object::elf::GNU_PROPERTY_X86_ISA_1_V4;
+use reld_layout_schema::NormalizedPath;
 use std::ffi::CString;
 use std::mem::size_of;
 use std::num::NonZero;
@@ -42,7 +43,6 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
 
@@ -55,7 +55,7 @@ pub struct ElfArgs {
     pub(crate) dynamic_linker: Option<Box<Path>>,
     pub(crate) strip: Strip,
     pub(crate) merge_sections: bool,
-    pub(crate) version_script_path: Option<PathBuf>,
+    pub(crate) version_script_path: Option<NormalizedPath>,
     pub(crate) should_write_eh_frame_hdr: bool,
     pub(crate) wrap: Vec<String>,
     pub(crate) rpath: Option<String>,
@@ -80,7 +80,7 @@ pub struct ElfArgs {
     pub(crate) entry: Option<String>,
     pub(crate) export_all_dynamic_symbols: bool,
     pub(crate) export_list: Vec<String>,
-    pub(crate) export_list_path: Option<PathBuf>,
+    pub(crate) export_list_path: Option<NormalizedPath>,
     pub(crate) auxiliary: Vec<String>,
     pub(crate) enable_new_dtags: bool,
     pub(crate) plugin_path: Option<String>,
@@ -103,7 +103,7 @@ pub struct ElfArgs {
     pub(crate) tbss: Option<u64>,
 
     /// If set, GC stats will be written to the specified filename.
-    pub(crate) write_gc_stats: Option<PathBuf>,
+    pub(crate) write_gc_stats: Option<NormalizedPath>,
 
     /// If set, and we're writing GC stats, then ignore any input files that contain any of the
     /// specified substrings.
@@ -111,7 +111,7 @@ pub struct ElfArgs {
 
     pub(crate) verbose_gc_stats: bool,
 
-    pub(crate) dependency_file: Option<PathBuf>,
+    pub(crate) dependency_file: Option<NormalizedPath>,
     pub(crate) execstack: bool,
     pub(crate) got_plt_syms: bool,
     pub(crate) b_symbolic: BSymbolicKind,
@@ -497,9 +497,10 @@ impl ElfArgs {
             }
             // Add the directory only if it provides a requested shared library, matching the
             // wrapper, which globs the directory and matches against the requested basenames.
+            let dir_norm = NormalizedPath::new(dir);
             let provides = requested
                 .iter()
-                .any(|name| std::fs::symlink_metadata(dir.join(name)).is_ok());
+                .any(|name| std::fs::symlink_metadata(dir_norm.join(name)).is_ok());
             if provides {
                 self.rpath_set.insert(dir.to_string_lossy().into_owned());
             }
@@ -1468,7 +1469,7 @@ fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
         .help("Use version script")
         .execute(|args, _modifier_stack, value| {
             args.common_mut().save_dir.handle_file(value);
-            args.version_script_path = Some(PathBuf::from(value));
+            args.version_script_path = Some(NormalizedPath::from(value));
             Ok(())
         });
 
@@ -1523,7 +1524,7 @@ fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
         .long("export-dynamic-symbol-list")
         .help("Export dynamic symbol list")
         .execute(|args, _modifier_stack, value| {
-            args.export_list_path = Some(PathBuf::from(value));
+            args.export_list_path = Some(NormalizedPath::from(value));
             Ok(())
         });
 
@@ -1533,7 +1534,7 @@ fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
         .help("Read the dynamic symbol list from a file")
         .execute(|args, _modifier_stack, value| {
             args.b_symbolic = BSymbolicKind::All;
-            args.export_list_path = Some(PathBuf::from(value));
+            args.export_list_path = Some(NormalizedPath::from(value));
             Ok(())
         });
 
@@ -1542,7 +1543,7 @@ fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
         .long("write-gc-stats")
         .help("Write GC statistics")
         .execute(|args, _modifier_stack, value| {
-            args.write_gc_stats = Some(PathBuf::from(value));
+            args.write_gc_stats = Some(NormalizedPath::from(value));
             Ok(())
         });
 
@@ -1802,7 +1803,8 @@ fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
         .help("Set system root")
         .execute(|args, _modifier_stack, value| {
             args.common_mut().save_dir.handle_file(value);
-            let sysroot = std::fs::canonicalize(value).unwrap_or_else(|_| PathBuf::from(value));
+            let sysroot =
+                NormalizedPath::canonicalize(value).unwrap_or_else(|_| NormalizedPath::from(value));
             args.sysroot = Some(Box::from(sysroot.as_path()));
             for path in &mut args.lib_search_path {
                 if let Some(new_path) = maybe_forced_sysroot(path, &sysroot) {
@@ -1837,7 +1839,7 @@ fn setup_argument_parser() -> ArgumentParser<ElfArgs> {
         .long("dependency-file")
         .help("Write dependency rules")
         .execute(|args, _modifier_stack, value| {
-            args.dependency_file = Some(PathBuf::from(value));
+            args.dependency_file = Some(NormalizedPath::from(value));
             Ok(())
         });
 
@@ -2326,12 +2328,12 @@ mod tests {
     use crate::args::InputSpec;
     use crate::platform::Args as _;
     use itertools::Itertools;
+    use reld_layout_schema::NormalizedPath;
     use std::fs::File;
     use std::io::BufWriter;
     use std::io::Write;
     use std::num::NonZeroUsize;
     use std::path::Path;
-    use std::path::PathBuf;
     use std::str::FromStr;
     use tempfile::NamedTempFile;
 
@@ -2490,7 +2492,7 @@ mod tests {
         }));
         assert_eq!(
             args.version_script_path,
-            Some(PathBuf::from_str("a.ver").unwrap())
+            Some(NormalizedPath::from_str("a.ver").unwrap())
         );
         assert_eq!(args.soname, Some("bar".to_owned()));
         assert_eq!(args.common.num_threads, Some(NonZeroUsize::new(1).unwrap()));
@@ -2506,7 +2508,7 @@ mod tests {
         assert_eq!(args.rpath.as_deref(), Some("foo/:bar/:baz:somewhere"));
         assert_eq!(
             args.dependency_file,
-            Some(PathBuf::from_str("deps.d").unwrap())
+            Some(NormalizedPath::from_str("deps.d").unwrap())
         );
     }
 
@@ -2847,7 +2849,7 @@ mod tests {
     /// Returns the temp dir guard, the store path string and the lib directory string.
     fn make_store_lib(name: &str) -> (tempfile::TempDir, String, String) {
         let dir = tempfile::tempdir().expect("could not create temp dir");
-        let lib = dir.path().join("lib");
+        let lib = NormalizedPath::new(dir.path()).join("lib");
         std::fs::create_dir_all(&lib).expect("could not create lib dir");
         std::fs::write(lib.join(format!("lib{name}.so")), []).expect("could not write lib");
         let store = dir.path().to_string_lossy().into_owned();
@@ -2932,7 +2934,7 @@ mod tests {
     #[test]
     fn nix_rpath_derives_from_direct_so_path() {
         let dir = tempfile::tempdir().expect("could not create temp dir");
-        let so = dir.path().join("libbar.so");
+        let so = NormalizedPath::new(dir.path()).join("libbar.so");
         std::fs::write(&so, []).expect("could not write .so");
         let store = dir.path().to_string_lossy().into_owned();
         let so_str = so.to_string_lossy().into_owned();

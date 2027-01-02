@@ -24,6 +24,7 @@ use object::File;
 use object::Object as _;
 use object::ObjectSection;
 use object::ObjectSymbol as _;
+use reld_layout_schema::NormalizedPath;
 #[allow(clippy::wildcard_imports)]
 use reld_reloc::elf::secnames::*;
 use reld_reloc::utils::slice_from_all_bytes;
@@ -32,7 +33,6 @@ use section_map::LayoutAndFiles;
 use std::cell::RefCell;
 use std::fmt::Display;
 use std::path::Path;
-use std::path::PathBuf;
 
 mod aarch64;
 mod arch;
@@ -113,7 +113,7 @@ pub struct Config {
 
     /// Files to compare against
     #[arg(long = "ref", value_name = "FILE")]
-    pub references: Vec<PathBuf>,
+    pub references: Vec<NormalizedPath>,
 
     /// Match any reference instead of requiring all references to match
     #[arg(long)]
@@ -123,7 +123,7 @@ pub struct Config {
     pub colour: ColourMode,
 
     /// Primary file that we're validating against the reference file(s)
-    pub file: PathBuf,
+    pub file: NormalizedPath,
 }
 
 #[derive(Clone, Debug)]
@@ -144,7 +144,7 @@ impl TrackedIgnore {
 /// An output binary such as an executable or shared object.
 pub struct Binary<'data> {
     name: String,
-    path: PathBuf,
+    path: NormalizedPath,
     file: &'data File<'data>,
     address_index: AddressIndex<'data>,
     name_index: NameIndex<'data>,
@@ -396,7 +396,7 @@ impl Config {
         out
     }
 
-    fn filenames(&self) -> impl Iterator<Item = &PathBuf> {
+    fn filenames(&self) -> impl Iterator<Item = &NormalizedPath> {
         // We always put our file first, since it makes it easier to treat it differently. e.g. when
         // we compare a value from our file against each of the values from the other files.
         std::iter::once(&self.file).chain(&self.references)
@@ -417,7 +417,7 @@ impl<'data> Binary<'data> {
     pub(crate) fn new(
         file: &'data File<'data>,
         name: String,
-        path: PathBuf,
+        path: NormalizedPath,
         layout_and_files: Option<&'data LayoutAndFiles>,
     ) -> Result<Self> {
         let address_index = AddressIndex::new(file);
@@ -560,7 +560,7 @@ pub struct Report {
     names: Vec<String>,
 
     /// The full path of each of our binaries.
-    paths: Vec<PathBuf>,
+    paths: Vec<NormalizedPath>,
 
     /// The differences that were detected.
     diffs: Vec<Diff>,

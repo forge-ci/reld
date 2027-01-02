@@ -34,10 +34,10 @@ use rayon::Scope;
 use rayon::iter::IntoParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
+use reld_layout_schema::NormalizedPath;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
@@ -96,10 +96,10 @@ pub(crate) const PRELUDE_FILE_ID: FileId = FileId::new(0, 0);
 
 #[derive(Debug)]
 pub(crate) struct InputFile<D: InputFileData> {
-    pub(crate) filename: PathBuf,
+    pub(crate) filename: NormalizedPath,
 
     /// The filename prior to path search. If this is absolute, then `filename` will be the same.
-    original_filename: PathBuf,
+    original_filename: NormalizedPath,
 
     pub(crate) modifiers: Modifiers,
 
@@ -151,11 +151,11 @@ pub(crate) struct InputRef<'data> {
 #[derive(Debug)]
 struct InputPath {
     /// An absolute path to the file.
-    absolute: PathBuf,
+    absolute: NormalizedPath,
 
     /// The file as specified on the command line. In the case of an argument like -lfoo, this will
     /// be "libfoo.so".
-    original: PathBuf,
+    original: NormalizedPath,
 }
 
 #[derive(Debug)]
@@ -170,7 +170,7 @@ struct TemporaryState<'data, P: Platform, F: FileSystem> {
     args: &'data P::Args,
 
     /// Mapping from paths to the index in `files` at which we'll place the result.
-    path_to_load_index: Mutex<HashMap<PathBuf, FileLoadIndex>>,
+    path_to_load_index: Mutex<HashMap<NormalizedPath, FileLoadIndex>>,
 
     next_file_load_index: AtomicUsize,
 
@@ -241,7 +241,7 @@ struct OpenFileRequest {
     /// The file that requested this file be opened. e.g. a linker script. In theory, we could have
     /// a chain of files where linker scripts reference linker scripts, but for simplicity, we only
     /// report the last file in the chain.
-    referenced_by: Option<PathBuf>,
+    referenced_by: Option<NormalizedPath>,
 }
 
 struct LoadedLinkerScript<'data> {
@@ -260,15 +260,15 @@ impl<'data> AuxiliaryFiles<'data> {
         inputs_arena: &'data Arena<InputFile<F::Input>>,
         file_system: &F,
     ) -> Result<Self> {
-        let resolve_script_path = |path: &Path| -> PathBuf {
+        let resolve_script_path = |path: &Path| -> NormalizedPath {
             if file_system.file_type(path).is_ok() {
-                path.to_owned()
+                NormalizedPath::new(path)
             } else if let Some(found) =
                 search_for_file(file_system, args.lib_search_path(), None, path)
             {
                 found
             } else {
-                path.to_owned()
+                NormalizedPath::new(path)
             }
         };
 
@@ -527,7 +527,7 @@ fn process_linker_script<'data, I: InputFileData>(
     let mut extra_inputs = Vec::new();
 
     script.foreach_input(input_file.modifiers, |mut input| {
-        input.search_first = Some(directory.to_owned());
+        input.search_first = Some(NormalizedPath::new(directory));
 
         if let (Some(sysroot), InputSpec::File(file)) = (args.sysroot(), &mut input.spec)
             && let Some(new_file) =
@@ -617,7 +617,7 @@ fn process_thin_archive<'data, P: Platform, F: FileSystem>(
     state: &TemporaryState<'data, P, F>,
 ) -> Result<LoadedFileState<'data, P, F::Input>> {
     let absolute_path = &input_file.filename;
-    let parent_path = absolute_path.parent().unwrap();
+    let parent_path = NormalizedPath::new(absolute_path.parent().unwrap());
     let modifiers = input_file.modifiers;
     let archive_display = absolute_path.display().to_string();
 
@@ -738,7 +738,7 @@ impl<'data, P: Platform, F: FileSystem> TemporaryState<'data, P, F> {
         }?;
 
         let input_file = self.inputs_arena.alloc(InputFile {
-            filename: absolute_path.to_owned(),
+            filename: absolute_path.clone(),
             original_filename: request.paths.original,
             modifiers: request.modifiers,
             data: Some(data),
@@ -767,7 +767,7 @@ impl<'data, P: Platform, F: FileSystem> TemporaryState<'data, P, F> {
                         self.load_input(
                             &input,
                             scope,
-                            Some(script.script.input_file.filename.to_owned()),
+                            Some(NormalizedPath::new(script.script.input_file.filename)),
                         )
                     })
                     .collect::<Result<Vec<FileLoadIndex>>>()?;
@@ -848,7 +848,7 @@ impl<'data, P: Platform, F: FileSystem> TemporaryState<'data, P, F> {
         &'scope self,
         input: &Input,
         scope: &Scope<'scope>,
-        referenced_by: Option<PathBuf>,
+        referenced_by: Option<NormalizedPath>,
     ) -> Result<FileLoadIndex> {
         let paths = input.path(self.args, self.file_system.as_ref())?;
 
@@ -976,8 +976,8 @@ fn read_script_data<'data, F: FileSystem>(
         .context("Failed to read script")?;
 
     let file = inputs_arena.alloc(InputFile {
-        filename: path.to_owned(),
-        original_filename: path.to_owned(),
+        filename: NormalizedPath::new(path),
+        original_filename: NormalizedPath::new(path),
         modifiers: Default::default(),
         data: Some(input),
     });
@@ -998,8 +998,8 @@ impl Input {
                     )
                 {
                     return Ok(InputPath {
-                        absolute: std::path::absolute(path)?,
-                        original: p.as_ref().to_owned(),
+                        absolute: NormalizedPath::absolute(path)?,
+                        original: NormalizedPath::new(p.as_ref()),
                     });
                 }
                 // A bare filename (no directory component, e.g. a CRT startup object like
@@ -1019,13 +1019,13 @@ impl Input {
                     )
                 {
                     return Ok(InputPath {
-                        absolute: std::path::absolute(path)?,
-                        original: p.as_ref().to_owned(),
+                        absolute: NormalizedPath::absolute(path)?,
+                        original: NormalizedPath::new(p.as_ref()),
                     });
                 }
                 Ok(InputPath {
-                    absolute: p.as_ref().to_owned(),
-                    original: p.as_ref().to_owned(),
+                    absolute: NormalizedPath::new(p.as_ref()),
+                    original: NormalizedPath::new(p.as_ref()),
                 })
             }
             InputSpec::Lib(lib_name) => {
@@ -1048,8 +1048,8 @@ impl Input {
                         filename,
                     ) {
                         return Ok(InputPath {
-                            absolute: std::path::absolute(&path)?,
-                            original: PathBuf::from(filename),
+                            absolute: NormalizedPath::absolute(&path)?,
+                            original: NormalizedPath::from(filename),
                         });
                     }
                 }
@@ -1058,8 +1058,8 @@ impl Input {
                         search_for_file_with_host_fallback(file_system, &[], None, filename)
                     {
                         return Ok(InputPath {
-                            absolute: std::path::absolute(&path)?,
-                            original: PathBuf::from(filename),
+                            absolute: NormalizedPath::absolute(&path)?,
+                            original: NormalizedPath::from(filename),
                         });
                     }
                 }
@@ -1073,8 +1073,8 @@ impl Input {
                     filename.as_ref(),
                 ) {
                     return Ok(InputPath {
-                        absolute: std::path::absolute(&path)?,
-                        original: PathBuf::from(filename.as_ref()),
+                        absolute: NormalizedPath::absolute(&path)?,
+                        original: NormalizedPath::from(filename.as_ref()),
                     });
                 }
                 bail!("Couldn't find library `{filename}` on library search path");
@@ -1086,9 +1086,9 @@ impl Input {
 fn search_for_file(
     file_system: &impl FileSystem,
     lib_search_path: &[Box<Path>],
-    search_first: Option<&PathBuf>,
+    search_first: Option<&NormalizedPath>,
     filename: impl AsRef<Path>,
-) -> Option<PathBuf> {
+) -> Option<NormalizedPath> {
     let filename = filename.as_ref();
     if let Some(search_first) = search_first {
         let path = search_first.join(filename);
@@ -1097,7 +1097,7 @@ fn search_for_file(
         }
     }
     for dir in lib_search_path {
-        let path = dir.join(filename);
+        let path = NormalizedPath::new(dir).join(filename);
         if file_system.file_type(&path).is_ok() {
             return Some(path);
         }
@@ -1112,9 +1112,9 @@ fn search_for_file(
 fn search_for_file_with_host_fallback(
     file_system: &impl FileSystem,
     lib_search_path: &[Box<Path>],
-    search_first: Option<&PathBuf>,
+    search_first: Option<&NormalizedPath>,
     filename: impl AsRef<Path>,
-) -> Option<PathBuf> {
+) -> Option<NormalizedPath> {
     let filename = filename.as_ref();
     if let Some(found) = search_for_file(file_system, lib_search_path, search_first, filename) {
         return Some(found);
@@ -1374,14 +1374,15 @@ mod tests {
 #[test]
 fn dependent_library_input_resolves_in_lld_order() {
     let dir = tempfile::tempdir().expect("failed to create temp dir");
+    let dir_path = NormalizedPath::new(dir.path());
 
     // Resolves via the `-l<spec>` (`InputSpec::Lib`) path, matching lld's
     // `searchLibraryBaseName`.
-    std::fs::write(dir.path().join("libfoo.a"), b"").unwrap();
+    std::fs::write(dir_path.join("libfoo.a"), b"").unwrap();
 
     // Not a valid `-l` match (there's no `libfoo.x.*`), but found as a bare filename on the
     // search path, matching lld's `findFromSearchPaths`.
-    std::fs::write(dir.path().join("foo.x"), b"").unwrap();
+    std::fs::write(dir_path.join("foo.x"), b"").unwrap();
 
     let mut args = crate::args::elf::ElfArgs::default();
     args.lib_search_path.push(Box::from(dir.path()));
@@ -1451,7 +1452,8 @@ fn library_resolves_via_host_fallback_when_missing_from_explicit_search_path() {
     let explicit_dir = tempfile::tempdir().expect("failed to create temp dir");
     // Only reachable through the host fallback's `LIBRARY_PATH` source.
     let fallback_dir = tempfile::tempdir().expect("failed to create temp dir");
-    std::fs::write(fallback_dir.path().join("libhostfallbacktest.so"), b"").unwrap();
+    let fallback_path = NormalizedPath::new(fallback_dir.path());
+    std::fs::write(fallback_path.join("libhostfallbacktest.so"), b"").unwrap();
     let _env = set_host_fallback_env_for_test(fallback_dir.path());
 
     let mut args = crate::args::elf::ElfArgs::default();
@@ -1469,7 +1471,7 @@ fn library_resolves_via_host_fallback_when_missing_from_explicit_search_path() {
     let resolved = result.expect("expected the host fallback to resolve `-lhostfallbacktest`");
     assert_eq!(
         resolved.absolute,
-        std::path::absolute(fallback_dir.path().join("libhostfallbacktest.so")).unwrap()
+        NormalizedPath::absolute(fallback_path.join("libhostfallbacktest.so")).unwrap()
     );
 }
 
@@ -1492,7 +1494,8 @@ fn bare_crt_object_filename_resolves_via_host_fallback() {
     }
 
     let fallback_dir = tempfile::tempdir().expect("failed to create temp dir");
-    std::fs::write(fallback_dir.path().join("HostFallbackScrt1.o"), b"").unwrap();
+    let fallback_path = NormalizedPath::new(fallback_dir.path());
+    std::fs::write(fallback_path.join("HostFallbackScrt1.o"), b"").unwrap();
     let _env = set_host_fallback_env_for_test(fallback_dir.path());
 
     let args = crate::args::elf::ElfArgs::default();
@@ -1509,7 +1512,7 @@ fn bare_crt_object_filename_resolves_via_host_fallback() {
     let resolved = result.expect("expected the host fallback to resolve the bare CRT filename");
     assert_eq!(
         resolved.absolute,
-        std::path::absolute(fallback_dir.path().join("HostFallbackScrt1.o")).unwrap()
+        NormalizedPath::absolute(fallback_path.join("HostFallbackScrt1.o")).unwrap()
     );
 }
 
@@ -1532,10 +1535,12 @@ fn explicit_search_path_static_lib_beats_host_fallback_shared_script() {
     }
 
     let explicit_dir = tempfile::tempdir().expect("failed to create temp dir");
-    std::fs::write(explicit_dir.path().join("libpthread.a"), b"!<arch>\n").unwrap();
+    let explicit_path = NormalizedPath::new(explicit_dir.path());
+    std::fs::write(explicit_path.join("libpthread.a"), b"!<arch>\n").unwrap();
     let fallback_dir = tempfile::tempdir().expect("failed to create temp dir");
+    let fallback_path = NormalizedPath::new(fallback_dir.path());
     std::fs::write(
-        fallback_dir.path().join("libpthread.so"),
+        fallback_path.join("libpthread.so"),
         b"OUTPUT_FORMAT(elf64-x86-64)\nGROUP ( /lib64/libpthread.so.0 /usr/lib64/libpthread_nonshared.a )\n",
     )
     .unwrap();
@@ -1559,6 +1564,6 @@ fn explicit_search_path_static_lib_beats_host_fallback_shared_script() {
     let resolved = result.expect("expected `-lpthread` to resolve");
     assert_eq!(
         resolved.absolute,
-        std::path::absolute(explicit_dir.path().join("libpthread.a")).unwrap()
+        NormalizedPath::absolute(explicit_path.join("libpthread.a")).unwrap()
     );
 }

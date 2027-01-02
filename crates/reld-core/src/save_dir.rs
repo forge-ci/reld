@@ -15,11 +15,12 @@ use crate::linker_script::LinkerScript;
 use crate::make_executable;
 use crate::platform;
 use foldhash::HashSet;
+use reld_layout_schema::NormalizedPath;
 use std::borrow::Cow;
 use std::io::BufWriter;
 use std::io::Write;
+use std::path::Component;
 use std::path::Path;
-use std::path::PathBuf;
 
 #[derive(Debug, Default)]
 pub(crate) struct SaveDir(Option<SaveDirState>);
@@ -31,9 +32,9 @@ const PRELUDE: &str = include_str!("save-dir-prelude.sh");
 
 #[derive(Debug)]
 struct SaveDirState {
-    dir: PathBuf,
+    dir: NormalizedPath,
     args: Vec<String>,
-    files_to_copy: HashSet<PathBuf>,
+    files_to_copy: HashSet<NormalizedPath>,
 }
 
 impl SaveDir {
@@ -71,14 +72,14 @@ impl SaveDir {
 
     pub(crate) fn handle_file(&mut self, arg: &str) {
         if let Some(state) = self.0.as_mut() {
-            state.files_to_copy.insert(Path::new(arg).to_path_buf());
+            state.files_to_copy.insert(NormalizedPath::from(arg));
         }
     }
 }
 
-fn save_dir_from_env() -> Result<Option<PathBuf>> {
+fn save_dir_from_env() -> Result<Option<NormalizedPath>> {
     if let Some(d) = env::get_non_empty(EnvKey::ReldSaveDir) {
-        let dir = PathBuf::from(d);
+        let dir = NormalizedPath::from(d);
 
         if dir.exists() {
             std::fs::remove_dir_all(&dir).with_context(|| {
@@ -102,7 +103,7 @@ fn save_dir_from_env() -> Result<Option<PathBuf>> {
     }
 
     if let Some(d) = env::get_non_empty(EnvKey::ReldSaveBase) {
-        let base = PathBuf::from(d);
+        let base = NormalizedPath::from(d);
         std::fs::create_dir_all(&base).with_context(|| {
             format!(
                 "Failed to create directory `{}` specified by {SAVE_BASE_ENV}",
@@ -125,7 +126,7 @@ fn save_dir_from_env() -> Result<Option<PathBuf>> {
 }
 
 impl SaveDirState {
-    fn new(dir: PathBuf, args: Vec<String>) -> Self {
+    fn new(dir: NormalizedPath, args: Vec<String>) -> Self {
         SaveDirState {
             dir,
             args,
@@ -136,13 +137,13 @@ impl SaveDirState {
     /// Finalise the save directory. Makes sure that all `filenames` have been copied, writes the
     /// `run-with` file and if the environment variable is set to indicate that we should skip
     /// linking, then exit.
-    fn finish<'a, I: Iterator<Item = &'a PathBuf>>(
+    fn finish<'a, I: Iterator<Item = &'a NormalizedPath>>(
         &self,
         filenames: I,
         parsed_args: &impl platform::Args,
     ) -> Result {
         for filename in filenames {
-            self.copy_file(&std::path::absolute(filename)?, parsed_args)?;
+            self.copy_file(&NormalizedPath::absolute(filename)?, parsed_args)?;
         }
 
         let run_with_file = self.dir.join("run-with");
@@ -277,7 +278,7 @@ impl SaveDirState {
                     dir = args.next().map(|s| s.as_str()).unwrap_or_default();
                 }
 
-                let dir = std::path::absolute(dir)?;
+                let dir = NormalizedPath::absolute(dir)?;
                 out.write_all(b"-L")?;
                 write_copied_file_arg(out, &dir)?;
             } else {
@@ -295,7 +296,7 @@ impl SaveDirState {
                     arg.as_str()
                 };
 
-                let path = std::path::absolute(maybe_path)?;
+                let path = NormalizedPath::absolute(maybe_path)?;
                 if self.output_path(&path).exists() {
                     write_copied_file_arg(out, &path)?;
                 } else if is_rsp_file {
@@ -316,7 +317,7 @@ impl SaveDirState {
         Ok(())
     }
 
-    fn output_path(&self, path: &Path) -> PathBuf {
+    fn output_path(&self, path: &Path) -> NormalizedPath {
         self.dir.join(to_output_relative_path(path))
     }
 
@@ -348,7 +349,7 @@ impl SaveDirState {
                 .with_context(|| format!("Failed to create directory `{}`", dest_path.display()))?;
         } else if meta.is_symlink() {
             let directory = source_path.parent().context("Invalid path")?;
-            let mut target = std::fs::read_link(source_path)
+            let mut target = NormalizedPath::read_link(source_path)
                 .with_context(|| format!("Failed to read symlink `{}`", source_path.display()))?;
 
             if target.is_absolute() {
@@ -361,7 +362,7 @@ impl SaveDirState {
                     )
                 })?;
             } else {
-                let absolute_target = directory.join(&target);
+                let absolute_target = NormalizedPath::new(directory).join(&target);
                 self.copy_file(&absolute_target, parsed_args)?;
             }
 
@@ -425,7 +426,7 @@ impl SaveDirState {
     /// Copies the files listed by the thin archive.
     fn handle_thin_archive(&self, path: &Path, parsed_args: &impl platform::Args) -> Result {
         let file_bytes = std::fs::read(path)?;
-        let parent_path = path.parent().unwrap();
+        let parent_path = NormalizedPath::new(path.parent().unwrap());
 
         for entry in ArchiveIterator::from_archive_bytes(&file_bytes)? {
             match entry? {
@@ -496,27 +497,24 @@ fn make_linker_script_relative(bytes: &[u8], source_path: &Path) -> Result<Vec<u
 /// Removes any backtracking components (`..`) and the next component from `path`
 /// For example, `/a/b/../c` becomes `/a/c`.
 /// The path must be absolute. Will return `None` if backtracking past the root is attempted.
-fn normalize_abs_path(path: &Path) -> Option<PathBuf> {
+fn normalize_abs_path(path: &Path) -> Option<NormalizedPath> {
     assert!(path.is_absolute());
-    let mut out = PathBuf::new();
+    let mut comps = Vec::new();
     for comp in path.components() {
-        if comp.as_os_str() == ".." {
-            if !out.pop() {
-                return None;
-            }
+        if comp == Component::ParentDir {
+            comps.pop()?;
         } else {
-            out.push(comp);
+            comps.push(comp);
         }
     }
-    Some(out)
+    Some(NormalizedPath::from_components(comps))
 }
 
 /// Returns a relative path to reach `target` from `directory`. Both must be absolute paths.
 /// Returns `None` if the paths are invalid (e.g. contain backtracking past the root).
-fn make_relative_path(target: &Path, directory: &Path) -> Option<PathBuf> {
+fn make_relative_path(target: &Path, directory: &Path) -> Option<NormalizedPath> {
     assert!(target.is_absolute());
     assert!(directory.is_absolute());
-    let mut out = PathBuf::new();
 
     let target = normalize_abs_path(target)?;
     let directory = normalize_abs_path(directory)?;
@@ -528,7 +526,7 @@ fn make_relative_path(target: &Path, directory: &Path) -> Option<PathBuf> {
     loop {
         match (target_comps.peek(), dir_comps.peek()) {
             // identical paths
-            (None, None) => return Some(PathBuf::from(".")),
+            (None, None) => return Some(NormalizedPath::from(".")),
             (Some(t), Some(d)) if t == d => {
                 target_comps.next();
                 dir_comps.next();
@@ -537,14 +535,13 @@ fn make_relative_path(target: &Path, directory: &Path) -> Option<PathBuf> {
         }
     }
     // Now we just have the components that differ.
-
+    let mut comps = Vec::new();
     for _ in dir_comps {
-        out.push("..");
+        comps.push(Component::ParentDir);
     }
+    comps.extend(target_comps);
 
-    out.extend(target_comps);
-
-    Some(out)
+    Some(NormalizedPath::from_components(comps))
 }
 
 /// Writes the separator used between arguments in the main run-with shell script.
@@ -570,10 +567,8 @@ fn write_copied_file_arg(out: &mut dyn Write, path: &Path) -> Result {
 }
 
 /// Returns where we should copy `path` to when we put it in our output directory.
-fn to_output_relative_path(path: &Path) -> PathBuf {
-    path.iter()
-        .filter(|p| p.as_encoded_bytes() != b"/")
-        .collect()
+fn to_output_relative_path(path: &Path) -> NormalizedPath {
+    NormalizedPath::from_os_parts(path.iter().filter(|p| p.as_encoded_bytes() != b"/"))
 }
 
 /// Saves certain environment variables into the script. We only propagate environment variables
@@ -628,7 +623,7 @@ mod tests {
 
     #[test]
     fn make_relative_path_works() {
-        let root = std::env::temp_dir().join("reld-relative-path-test");
+        let root = NormalizedPath::temp_dir().join("reld-relative-path-test");
         let cases = [
             ("/a/b/c", "/a/b"),
             ("/a/b/c/d", "/a/b"),

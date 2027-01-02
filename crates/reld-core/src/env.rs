@@ -9,10 +9,10 @@
 //! [`get_non_empty`] treats empty values as absent.
 
 use crate::platforms::host::HostOs;
+use reld_layout_schema::NormalizedPath;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::ffi::OsString;
-use std::path::PathBuf;
 use std::process::Command;
 
 /// Ownership classification of an environment key.
@@ -553,14 +553,14 @@ pub fn get_non_empty(key: EnvKey) -> Option<String> {
     if value.is_empty() { None } else { Some(value) }
 }
 
-/// Read a typed environment key as a non-empty `PathBuf`.
+/// Read a typed environment key as a non-empty `NormalizedPath`.
 #[must_use]
-pub fn get_path(key: EnvKey) -> Option<PathBuf> {
+pub fn get_path(key: EnvKey) -> Option<NormalizedPath> {
     let value = std::env::var_os(key.name())?;
     if value.is_empty() {
         None
     } else {
-        Some(PathBuf::from(value))
+        Some(NormalizedPath::from(value))
     }
 }
 
@@ -793,13 +793,13 @@ mod tests {
     #[test]
     fn env_key_all_matches_docs_env_json_exactly() {
         let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
-            .map(PathBuf::from)
+            .map(NormalizedPath::from)
             .filter(|dir| dir.is_dir())
-            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+            .unwrap_or_else(|| NormalizedPath::new(env!("CARGO_MANIFEST_DIR")));
         let registry_path = manifest
-            .parent()
+            .parent_normalized()
             .unwrap()
-            .parent()
+            .parent_normalized()
             .unwrap()
             .join("docs")
             .join("env.json");

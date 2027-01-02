@@ -14,12 +14,13 @@
 
 use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use reld_layout_schema::NormalizedPath;
 use reld_testkit::{CompilerTarget, WorkloadSpec, generate};
 
 #[derive(Parser, Debug)]
@@ -46,13 +47,13 @@ struct Args {
 
     /// Working directory for generated workloads.
     #[arg(long)]
-    workdir: Option<PathBuf>,
+    workdir: Option<NormalizedPath>,
 
     /// Explicit path to the reld driver shim (e.g. `ld.reld`), produced by
     /// `ci/install-driver-shims.sh`. If omitted, the bench looks for `ld.reld` next to its own
     /// executable.
     #[arg(long)]
-    reld: Option<PathBuf>,
+    reld: Option<NormalizedPath>,
 
     /// Label written in the benchmark heading (for example, a Rust target triple).
     #[arg(long)]
@@ -71,7 +72,7 @@ struct Args {
     /// benchmark-assets pipeline and fetched via `ci/benchmark_assets.py`). Times only the link
     /// step across every linker — zero compilation in the loop.
     #[arg(long)]
-    replay_corpus: Option<PathBuf>,
+    replay_corpus: Option<NormalizedPath>,
 }
 
 /// Recipe for replaying a frozen link, read from `<corpus>/corpus.json`. Unknown fields are
@@ -160,9 +161,10 @@ fn display_linker(linker: &str, platform: BenchPlatform) -> &str {
 }
 
 /// Search `PATH` for an executable named `name`, returning its absolute path.
-fn which_on_path(name: &str) -> Option<PathBuf> {
+fn which_on_path(name: &str) -> Option<NormalizedPath> {
     let paths = std::env::var_os("PATH")?;
-    std::env::split_paths(&paths)
+    NormalizedPath::split_paths(&paths)
+        .into_iter()
         .map(|dir| dir.join(name))
         .find(|cand| cand.is_file())
 }
@@ -184,7 +186,7 @@ fn fuse_ld_value(token: &str) -> String {
 /// linker *name* and prefixes it with the target triple, producing a nonexistent executable.
 /// A basename on PATH is the supported form there. Other clang targets accept absolute linker
 /// paths.
-fn compiler_driver_linker(linker: &str, windows: bool) -> Result<(String, Option<PathBuf>)> {
+fn compiler_driver_linker(linker: &str, windows: bool) -> Result<(String, Option<NormalizedPath>)> {
     let path = Path::new(linker);
     if windows && path.is_absolute() {
         let name = path
@@ -194,7 +196,7 @@ fn compiler_driver_linker(linker: &str, windows: bool) -> Result<(String, Option
         let parent = path
             .parent()
             .with_context(|| format!("linker path has no parent: {}", path.display()))?;
-        return Ok((name.to_owned(), Some(parent.to_path_buf())));
+        return Ok((name.to_owned(), Some(NormalizedPath::new(parent))));
     }
     Ok((fuse_ld_value(linker), None))
 }
@@ -207,7 +209,7 @@ fn select_compiler_driver_linker(cmd: &mut Command, linker: &str, windows: bool)
     if let Some(search_dir) = search_dir {
         let mut paths = vec![search_dir];
         if let Some(current_path) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&current_path));
+            paths.extend(NormalizedPath::split_paths(&current_path));
         }
         let joined = std::env::join_paths(paths).context("prepending linker directory to PATH")?;
         cmd.env("PATH", joined);
@@ -218,7 +220,7 @@ fn select_compiler_driver_linker(cmd: &mut Command, linker: &str, windows: bool)
 
 /// Core of [`fuse_ld_value`] with the PATH lookup injected, so the mapping is unit-testable
 /// without depending on what is actually installed on the test machine.
-fn resolve_fuse_ld(token: &str, lookup: impl Fn(&str) -> Option<PathBuf>) -> String {
+fn resolve_fuse_ld(token: &str, lookup: impl Fn(&str) -> Option<NormalizedPath>) -> String {
     if token == "ld64.lld" {
         if let Some(path) = lookup("ld64.lld") {
             return path.to_string_lossy().into_owned();
@@ -236,22 +238,25 @@ fn resolve_fuse_ld(token: &str, lookup: impl Fn(&str) -> Option<PathBuf>) -> Str
 ///
 /// Returns `None` if neither location has a file, so the caller can report reld as `n/a`
 /// honestly rather than pass a bogus path to `-fuse-ld=`.
-fn discover_reld(explicit: &Option<PathBuf>) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok();
+fn discover_reld(explicit: &Option<NormalizedPath>) -> Option<NormalizedPath> {
+    let exe = NormalizedPath::current_exe().ok();
     discover_reld_in(explicit, exe.as_deref().and_then(Path::parent))
 }
 
 /// Core of [`discover_reld`], with the "next to the bench binary" directory injected so tests can
 /// exercise the resolution logic hermetically against a temp dir instead of the real executable
 /// directory (which parallel tests would otherwise race on).
-fn discover_reld_in(explicit: &Option<PathBuf>, sibling_dir: Option<&Path>) -> Option<PathBuf> {
+fn discover_reld_in(
+    explicit: &Option<NormalizedPath>,
+    sibling_dir: Option<&Path>,
+) -> Option<NormalizedPath> {
     if let Some(p) = explicit
         && p.exists()
     {
         return Some(p.clone());
     }
 
-    let dir = sibling_dir?;
+    let dir = NormalizedPath::new(sibling_dir?);
     let candidate = dir.join(format!("ld.reld{EXE_SUFFIX}"));
     if candidate.exists() {
         return Some(candidate);
@@ -268,7 +273,7 @@ fn main() -> Result<()> {
 
     let root = match &args.workdir {
         Some(p) => p.clone(),
-        None => std::env::temp_dir().join("reld-bench"),
+        None => NormalizedPath::temp_dir().join("reld-bench"),
     };
     std::fs::create_dir_all(&root)?;
     let target = CompilerTarget::detect(&args.cc)?;
@@ -295,7 +300,7 @@ fn main() -> Result<()> {
     // reld is measured through its `ld.reld` driver shim, invoked via `-fuse-ld=<abs-path>`.
     // The column's display label ("reld") is decoupled from the `-fuse-ld` value (the shim's
     // absolute path) so the table stays honest about what's actually being run.
-    let reld_shim = discover_reld(&args.reld).and_then(|p| std::fs::canonicalize(&p).ok());
+    let reld_shim = discover_reld(&args.reld).and_then(|p| NormalizedPath::canonicalize(&p).ok());
     let reld_shim_str = reld_shim.as_ref().map(|p| p.to_string_lossy().into_owned());
     let reld_unavailable_reason = if reld_shim_str.is_none() {
         Some("no ld.reld shim discovered (run ci/install-driver-shims.sh)")
@@ -468,8 +473,8 @@ fn compile_all(
     args: &Args,
     target: CompilerTarget,
     dir: &Path,
-    sources: &[PathBuf],
-) -> Result<Vec<PathBuf>> {
+    sources: &[NormalizedPath],
+) -> Result<Vec<NormalizedPath>> {
     let mut objects = Vec::with_capacity(sources.len());
     for src in sources {
         let obj = src.with_extension("o");
@@ -579,16 +584,16 @@ fn write_compiler_driver_response_file(path: &Path, args: &[String], cc: &str) -
 /// benchmarks. Other targets retain the existing direct-argument invocation.
 enum PreparedLinkInputs<'a> {
     Direct {
-        objects: &'a [PathBuf],
+        objects: &'a [NormalizedPath],
         extra: &'a [String],
     },
-    ResponseFile(PathBuf),
+    ResponseFile(NormalizedPath),
 }
 
 /// Prepare the linker's input list once before the warmup/timed loop. In particular, response
 /// file creation is deliberately excluded from benchmark timing.
 fn prepare_link_inputs<'a>(
-    objects: &'a [PathBuf],
+    objects: &'a [NormalizedPath],
     extra: &'a [String],
     response_file: &Path,
     cc: &str,
@@ -604,9 +609,9 @@ fn prepare_link_inputs<'a>(
         );
         inputs.extend(extra.iter().cloned());
         write_compiler_driver_response_file(response_file, &inputs, cc)?;
-        Ok(PreparedLinkInputs::ResponseFile(
-            response_file.to_path_buf(),
-        ))
+        Ok(PreparedLinkInputs::ResponseFile(NormalizedPath::new(
+            response_file,
+        )))
     } else {
         Ok(PreparedLinkInputs::Direct { objects, extra })
     }
@@ -661,7 +666,7 @@ fn link_once(
 
 /// Cheap availability check: link a one-object program.
 fn probe_linker(cc: &str, target: CompilerTarget, linker: &str, root: &Path) -> Result<bool> {
-    let dir = root.join("probe");
+    let dir = NormalizedPath::new(root).join("probe");
     std::fs::create_dir_all(&dir)?;
     let src = dir.join("p.c");
     std::fs::write(&src, "int main(void){return 0;}")?;
@@ -703,8 +708,8 @@ fn bench_output_name(linker: &str) -> String {
     format!("bench-{safe}.bin")
 }
 
-fn bench_output_path(dir: &Path, linker: &str) -> PathBuf {
-    dir.join(bench_output_name(linker))
+fn bench_output_path(dir: &Path, linker: &str) -> NormalizedPath {
+    NormalizedPath::new(dir).join(bench_output_name(linker))
 }
 
 /// Confirm that a link left behind a real output artifact before attempting to execute it. This
@@ -769,7 +774,7 @@ fn time_link(
     args: &Args,
     target: CompilerTarget,
     dir: &Path,
-    objects: &[PathBuf],
+    objects: &[NormalizedPath],
     linker: &str,
 ) -> Result<Duration> {
     let out = bench_output_path(dir, linker);
@@ -829,7 +834,7 @@ fn link_once_replay(
 fn time_link_replay(
     cc: &str,
     target: CompilerTarget,
-    objects: &[PathBuf],
+    objects: &[NormalizedPath],
     extra: &[String],
     linker: &str,
     out_dir: &Path,
@@ -862,6 +867,7 @@ fn time_link_replay(
 /// across every available linker (and reld's shim), emitting the same markdown table as the
 /// synthetic path. No compilation happens — only linking is measured.
 fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
+    let corpus_dir = NormalizedPath::new(corpus_dir);
     let recipe = corpus_dir.join("corpus.json");
     let text = std::fs::read_to_string(&recipe)
         .with_context(|| format!("reading {}", recipe.display()))?;
@@ -869,7 +875,7 @@ fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
         serde_json::from_str(&text).with_context(|| format!("parsing {}", recipe.display()))?;
 
     let cc = corpus.cc.clone().unwrap_or_else(|| args.cc.clone());
-    let objects: Vec<PathBuf> = corpus.objects.iter().map(|o| corpus_dir.join(o)).collect();
+    let objects: Vec<NormalizedPath> = corpus.objects.iter().map(|o| corpus_dir.join(o)).collect();
     for obj in &objects {
         if !obj.exists() {
             bail!("corpus object missing: {}", obj.display());
@@ -879,7 +885,7 @@ fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
     let root = args
         .workdir
         .clone()
-        .unwrap_or_else(|| std::env::temp_dir().join("reld-bench-replay"));
+        .unwrap_or_else(|| NormalizedPath::temp_dir().join("reld-bench-replay"));
     std::fs::create_dir_all(&root)?;
     let target = CompilerTarget::detect(&cc)?;
     let platform = BenchPlatform::for_compiler(&cc, target)?;
@@ -900,7 +906,7 @@ fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
         ));
     }
 
-    let reld_shim = discover_reld(&args.reld).and_then(|p| std::fs::canonicalize(&p).ok());
+    let reld_shim = discover_reld(&args.reld).and_then(|p| NormalizedPath::canonicalize(&p).ok());
     let reld_shim_str = reld_shim.as_ref().map(|p| p.to_string_lossy().into_owned());
     let reld_ok = match &reld_shim_str {
         Some(linker) => probe_linker(&cc, target, linker, &root).unwrap_or(false),
@@ -1031,7 +1037,7 @@ mod tests {
         // the resolved absolute path of ld64.lld on PATH.
         let resolved = resolve_fuse_ld("ld64.lld", |name| {
             assert_eq!(name, "ld64.lld");
-            Some(PathBuf::from("/opt/homebrew/opt/lld/bin/ld64.lld"))
+            Some(NormalizedPath::new("/opt/homebrew/opt/lld/bin/ld64.lld"))
         });
         assert_eq!(resolved, "/opt/homebrew/opt/lld/bin/ld64.lld");
     }
@@ -1056,7 +1062,9 @@ mod tests {
             );
         }
         assert_eq!(
-            resolve_fuse_ld("ld64.lld", |_| Some(PathBuf::from("/usr/bin/ld64.lld"))),
+            resolve_fuse_ld("ld64.lld", |_| Some(NormalizedPath::new(
+                "/usr/bin/ld64.lld"
+            ))),
             "/usr/bin/ld64.lld"
         );
         let fallback = resolve_fuse_ld("ld64.lld", |_| None);
@@ -1069,7 +1077,7 @@ mod tests {
 
     #[test]
     fn windows_absolute_custom_linker_uses_basename_and_parent_path() {
-        let absolute = std::env::temp_dir()
+        let absolute = NormalizedPath::temp_dir()
             .join("bench tools")
             .join("reld-link.exe");
         assert!(absolute.is_absolute(), "{}", absolute.display());
@@ -1183,7 +1191,7 @@ mod tests {
 
     #[test]
     fn response_file_path_argument_preserves_unicode_paths() {
-        let path = PathBuf::from("objects/日本語/🦀.o");
+        let path = NormalizedPath::new("objects/日本語/🦀.o");
         assert_eq!(
             response_file_path_argument(&path).unwrap(),
             "objects/日本語/🦀.o"
@@ -1196,15 +1204,15 @@ mod tests {
         // bytes are valid encoded bytes on Windows; on every other host an `OsString` may hold
         // arbitrary bytes. The sequence is never valid UTF-8, which is what this test needs.
         let name = unsafe { OsString::from_encoded_bytes_unchecked(b"o.\xED\xA0\x80".to_vec()) };
-        let path = PathBuf::from(name);
+        let path = NormalizedPath::from(name);
         let error = response_file_path_argument(&path).unwrap_err().to_string();
         assert!(error.contains("non-UTF-8"), "{error}");
     }
 
     /// Unique temp directory per test, so the (hermetic) discovery tests never touch the real
     /// executable directory or race each other.
-    fn unique_tmp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+    fn unique_tmp_dir(tag: &str) -> NormalizedPath {
+        let dir = NormalizedPath::temp_dir().join(format!(
             "reld-bench-test-{}-{}-{tag}",
             std::process::id(),
             std::time::SystemTime::now()

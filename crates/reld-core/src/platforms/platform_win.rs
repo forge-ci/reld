@@ -136,13 +136,13 @@ pub mod path {
     /// toolchain-root-relative directory rustup prepends to it for the tools it runs.
     pub const TOOLCHAIN_DYLIB_SEARCH: (&str, &str) = ("PATH", "bin");
 
-    use std::path::PathBuf;
+    use reld_layout_schema::NormalizedPath;
 
     /// Converts path bytes (e.g. an archive member name), which must be UTF-8, to a path.
     #[must_use]
-    pub fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    pub fn path_from_bytes(bytes: &[u8]) -> NormalizedPath {
         let path = std::str::from_utf8(bytes).expect("Invalid UTF-8 in archive path name");
-        PathBuf::from(path)
+        NormalizedPath::from(path)
     }
 }
 

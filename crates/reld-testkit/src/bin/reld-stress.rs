@@ -15,11 +15,12 @@
 //! ```
 
 use std::env::consts::EXE_SUFFIX;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use reld_layout_schema::NormalizedPath;
 use reld_testkit::{CompilerTarget, WorkloadSpec, generate};
 
 #[derive(Parser, Debug)]
@@ -68,7 +69,7 @@ fn main() -> Result<()> {
         None => (0..args.seeds).collect(),
     };
 
-    let root = std::env::temp_dir().join("reld-stress");
+    let root = NormalizedPath::temp_dir().join("reld-stress");
     std::fs::create_dir_all(&root)?;
     let target = CompilerTarget::detect(&args.cc)?;
 
@@ -164,8 +165,8 @@ fn run_seed(args: &Args, target: CompilerTarget, seed: u64, dir: &Path) -> Resul
     Ok(())
 }
 
-fn link(args: &Args, dir: &Path, objects: &[PathBuf]) -> Result<PathBuf> {
-    let exe = dir.join(format!("a{EXE_SUFFIX}"));
+fn link(args: &Args, dir: &Path, objects: &[NormalizedPath]) -> Result<NormalizedPath> {
+    let exe = NormalizedPath::new(dir).join(format!("a{EXE_SUFFIX}"));
     let mut cmd = Command::new(&args.cc);
     cmd.args(objects).arg("-o").arg(&exe);
     if let Some(l) = &args.linker {

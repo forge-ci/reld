@@ -46,6 +46,7 @@ use crate::value_flags::PerSymbolFlags;
 use crate::value_flags::ValueFlags;
 use object::Endianness;
 use rayon::Scope;
+use reld_layout_schema::NormalizedPath;
 use reld_reloc::elf::DynamicRelocationKind;
 use reld_reloc::elf::RelocationKindInfo;
 use reld_reloc::relaxation::RelocationModifier;
@@ -56,7 +57,6 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 use std::ops::Range;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -1339,7 +1339,7 @@ pub(crate) struct SourceInfo(pub(crate) Option<SourceInfoDetails>);
 
 #[derive(Debug)]
 pub(crate) struct SourceInfoDetails {
-    pub(crate) path: PathBuf,
+    pub(crate) path: NormalizedPath,
     pub(crate) line: u64,
 }
 
