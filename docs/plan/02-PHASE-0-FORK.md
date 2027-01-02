@@ -72,11 +72,11 @@ Non-negotiable and must land in the same commit as P0-T1.
 ## P0-T3 — Upstream tracking
 
 Create `UPSTREAM.md` recording: upstream URL, vendored commit SHA, vendor date, and a short list
-of every intentional divergence. Add `ci/upstream-diff.sh` that re-clones wild at a given SHA
+of every intentional divergence. Add `ci/upstream_diff.py` that re-clones wild at a given SHA
 and diffs `crates/reld-core/src` against `libwild/src`, so the size of the delta is always
 visible.
 
-`Acceptance:` `bash ci/upstream-diff.sh --stat` runs and prints a diffstat.
+`Acceptance:` `python3 -m ci.upstream_diff --stat` runs and prints a diffstat.
 
 ## P0-T4 — Rename crate-internal identifiers
 
@@ -85,7 +85,7 @@ Mechanical. `libwild` → `reld_core`, `linker_utils` → `reld_reloc`, etc. Env
 `WILD_MALFUNCTION`, `WILD_TEST_CROSS`, `WILD_SNAPSHOT`, `WILD_VERIFY_PLATFORM_REQUIREMENTS`).
 
 Keep module names (`elf.rs`, `layout.rs`, `platform.rs`) **unchanged** — renaming them breaks
-every file-path reference in this plan and in `ci/upstream-diff.sh`.
+every file-path reference in this plan and in `ci/upstream_diff.py`.
 
 `Acceptance:` `cargo test --workspace` — wild's full suite green under the new names.
 

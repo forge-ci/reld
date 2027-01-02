@@ -391,7 +391,7 @@ impl crate::platform::Relaxation for Relaxation {
 /// `section_output_address` is the output address of the section being scanned. `existing_deltas`,
 /// if present, is used to skip calls that were already relaxed in a previous pass. `resolve_symbol`
 /// returns the output address and interposability of a symbol.
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn collect_relaxation_deltas<R: Relocation<Platform = Elf64>>(
     section_output_address: u64,
     section_bytes: &[u8],

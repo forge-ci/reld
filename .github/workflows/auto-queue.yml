@@ -66,8 +66,11 @@ jobs:
       - name: Enqueue eligible PRs
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          DRY_RUN: ${{ fromJSON(needs.plan.outputs.plan || '{}').dry_run }}
-          PR: ${{ fromJSON(needs.plan.outputs.plan || '{}').pr_number }}
           AUTO_QUEUE_ACTORS: ${{ vars.AUTO_QUEUE_ACTORS }}
-        run: .github/scripts/auto-queue.sh
+        run: >-
+          ./.github/scripts/auto_queue.py
+          --repo "${{ github.repository }}"
+          --dry-run "${{ fromJSON(needs.plan.outputs.plan || '{}').dry_run }}"
+          --pr "${{ fromJSON(needs.plan.outputs.plan || '{}').pr_number }}"
+          --actors "$AUTO_QUEUE_ACTORS"
+          --summary "$GITHUB_STEP_SUMMARY"

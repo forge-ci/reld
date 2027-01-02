@@ -150,7 +150,7 @@ pub(crate) fn report_section_diffs<A: Arch>(report: &mut Report, binaries: &[Bin
     }
 }
 
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn compare_sections<A: Arch>(
     report: &mut Report,
     section_versions: &SectionVersions<'_>,
@@ -820,7 +820,7 @@ fn get_original_referent<'data, R: RType>(
     Ok(Referent::Unknown)
 }
 
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn diff_key_for_res_mismatch<A: Arch>(
     resolutions: &[ResolvedGroup<A>],
     original_annotations: &[OriginalAnnotation<A>],
@@ -2019,7 +2019,7 @@ impl<'data> RelaxationTester<'data> {
         })
     }
 
-    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn read_reference<A: Arch>(
         &self,
         relaxations_matches: &[RelaxationMatch<A>],
@@ -2337,7 +2337,7 @@ impl<'data> RelaxationTester<'data> {
         })
     }
 
-    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn resolve_referent_by_symbol_name<A: Arch>(
         &self,
         merged_value: &mut u64,
@@ -3642,7 +3642,7 @@ struct GotIndex<'data> {
 }
 
 impl<'data> GotIndex<'data> {
-    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn dereference_got_address<R: RType>(
         &self,
         got_address: u64,

@@ -546,7 +546,7 @@ fn structural_format(obj: &Binary) -> Result<&'static dyn StructuralFormat> {
     }
 }
 
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn read_dynamic_fields(obj: &Binary) -> Result<FieldValues> {
     let dynamic = obj
         .section_by_name(DYNAMIC_SECTION_NAME_STR)

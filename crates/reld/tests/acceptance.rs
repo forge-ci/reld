@@ -1926,7 +1926,7 @@ fn is_frozen_directive(name: &str) -> bool {
     )
 }
 
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn process_directive(
     rest: &str,
     config: &mut Config,
@@ -2859,7 +2859,7 @@ impl BuiltObject {
 }
 
 /// Creates a linker input from a source file. This will be either an object file or an archive.
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn build_linker_input(
     dep: &Dep,
     config: &Config,
@@ -3115,7 +3115,7 @@ fn get_c_compiler(
 }
 
 /// Builds some C source and returns the path to the object file.
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn build_obj(
     file: &FilenameArgumentPair,
     config: &Config,
@@ -3741,7 +3741,7 @@ fn make_bsd_archive(archive_path: &Path, objects: &[BuiltObject]) -> Result {
 }
 
 impl LinkCommand {
-    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn new(
         linker: &Linker,
         inputs: &[LinkerInput],
@@ -4018,7 +4018,7 @@ impl LinkCommand {
         })
     }
 
-    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn run_save_dir_response(&mut self, config: &Config) -> Result<LinkerMessages> {
         let save_dir = self.output_path.with_extension("save");
         self.command.env("RELD_SAVE_DIR", &save_dir);
@@ -5515,7 +5515,7 @@ fn lookup_line_for_symbol(obj: &object::File, sym_address: u64) -> Result<Option
     Ok(None)
 }
 
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn verify_symbol_assertions<'a, I>(
     obj: &object::File,
     assertions: &[ExpectedSymtabEntry],

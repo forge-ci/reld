@@ -156,7 +156,7 @@ impl crate::platform::Arch for ElfAArch64 {
     }
 
     #[inline(always)]
-    #[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+    #[expect(clippy::too_many_lines, reason = "over the limit before #272")]
     fn new_relaxation(
         relocation_kind: object::elf::RelocationType,
         section_bytes: &[u8],

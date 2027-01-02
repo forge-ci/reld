@@ -259,7 +259,7 @@ fn discover_reld_in(explicit: Option<&Path>, sibling_dir: Option<&Path>) -> Opti
     None
 }
 
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn main() -> Result<()> {
     let args = Args::parse();
 
@@ -862,7 +862,7 @@ fn time_link_replay(
 /// Replay a frozen link corpus: read `<dir>/corpus.json`, then time the link of its objects
 /// across every available linker (and reld's shim), emitting the same markdown table as the
 /// synthetic path. No compilation happens — only linking is measured.
-#[allow(clippy::too_many_lines)] // Over the limit before the limit applied.
+#[expect(clippy::too_many_lines, reason = "over the limit before #272")]
 fn run_replay(args: &Args, corpus_dir: &Path) -> Result<()> {
     let recipe = corpus_dir.join("corpus.json");
     let text = std::fs::read_to_string(&recipe)

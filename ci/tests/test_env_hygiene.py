@@ -177,7 +177,15 @@ def test_env_access_ratchet_red_then_green_rust_and_python() -> None:
 
 
 def test_ci_scripts_importing_ci_package_work_when_invoked_by_path() -> None:
-    """Every `ci/*.py` script importing `ci.*` must work via `python ci/<script>.py`."""
+    """A `ci/*.py` script importing `ci.*` works by path, or is only run with `-m`.
+
+    Running by path needs a `sys.path` edit. A script without one must not be
+    called by path in any workflow.
+    """
+    workflows = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted((REPO_ROOT / ".github").rglob("*.yml"))
+    )
     ci_dir = REPO_ROOT / "ci"
     checked: list[str] = []
     for script in sorted(ci_dir.glob("*.py")):
@@ -185,6 +193,11 @@ def test_ci_scripts_importing_ci_package_work_when_invoked_by_path() -> None:
             continue
         source = script.read_text(encoding="utf-8")
         if not re.search(r"^(?:from|import)\s+ci\b", source, re.MULTILINE):
+            continue
+        if "sys.path" not in source:
+            assert f"ci/{script.name}" not in workflows, (
+                f"run {script.name} as `python3 -m ci.{script.stem}`"
+            )
             continue
         checked.append(script.name)
         probe = (

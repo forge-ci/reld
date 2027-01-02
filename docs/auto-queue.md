@@ -1,6 +1,6 @@
 # Auto queue
 
-`.github/workflows/auto-queue.yml` (logic in `.github/scripts/auto-queue.sh`) puts eligible PRs into
+`.github/workflows/auto-queue.yml` (logic in `.github/scripts/auto_queue.py`) puts eligible PRs into
 the `main` merge queue so nobody has to run `gh pr merge` for each PR.
 
 ## Triggers
@@ -41,7 +41,7 @@ secrets.
   queued, also remove it from the queue in the PR UI.
 - Dry run: `gh workflow run auto-queue.yml -f dry_run=true [-f pr=123]`. The decision table appears
   in the job summary.
-- Locally: `REPO=forge-ci/reld DRY_RUN=true .github/scripts/auto-queue.sh [PR]`.
+- Locally: `.github/scripts/auto_queue.py --repo forge-ci/reld --dry-run true [--pr 123]`.
 
 ## Keep in sync
 

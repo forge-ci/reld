@@ -102,34 +102,10 @@ jobs:
 
       - name: Cross-compile reld (release) via blessed front door
         id: compile
-        shell: bash
-        run: |
-          set -euxo pipefail
-          compile_start="$(date +%s)"
-          # `soldr build --target` is the blessed surface: it mounts the
-          # catalogue toolchain and injects target cc-rs env itself. No manual
-          # CC_/CXX_/AR_ and no apt/choco/brew toolchain installs.
-          soldr build --package reld --bin reld --release --locked \
-            --target "${{ matrix.target }}"
-          mkdir -p package
-          built="$(find "target/${{ matrix.target }}/release" -maxdepth 1 -type f \
-            \( -name 'reld' -o -name 'reld.exe' \) -print -quit)"
-          test -n "$built"
-          cp "$built" "package/${{ matrix.executable }}"
-          compile_end="$(date +%s)"
-          echo "wall-seconds=$((compile_end - compile_start))" >> "$GITHUB_OUTPUT"
+        run: python3 -m ci.cross_ship build --target "${{ matrix.target }}" --executable "${{ matrix.executable }}" --github-output "$GITHUB_OUTPUT"
 
       - name: Verify cross artifact format
-        shell: bash
-        run: |
-          set -euxo pipefail
-          test -s "package/${{ matrix.executable }}"
-          file "package/${{ matrix.executable }}"
-          case "${{ matrix.target }}" in
-            x86_64-pc-windows-msvc) file "package/${{ matrix.executable }}" | grep -q 'PE32' ;;
-            x86_64-pc-windows-gnu)  file "package/${{ matrix.executable }}" | grep -q 'PE32' ;;
-            aarch64-apple-darwin)   file "package/${{ matrix.executable }}" | grep -q 'Mach-O' ;;
-          esac
+        run: python3 -m ci.cross_ship verify --target "${{ matrix.target }}" --executable "${{ matrix.executable }}"
 
       # reld#184 (#123 Phase 3 exit): prove reld itself, built for the Linux
       # host (no --target: this reld runs on ubuntu, not on the mingw
@@ -138,55 +114,7 @@ jobs:
       # executes on the Windows runner.
       - name: Link a MinGW hello-world with reld (linux host, reld#184)
         if: matrix.name == 'windows-gnu'
-        shell: bash
-        run: |
-          set -euxo pipefail
-          soldr build --package reld --bin reld --release --locked
-          host_reld="$PWD/target/release/reld"
-          test -x "$host_reld"
-
-          # clang resolves the MinGW sysroot off the x86_64-w64-mingw32-gcc it
-          # finds on PATH, so locate the soldr-provisioned cross gcc and
-          # prepend its directory.
-          mingw_gcc="$(command -v x86_64-w64-mingw32-gcc || true)"
-          if [ -z "$mingw_gcc" ]; then
-            # `|| true`: under `set -o pipefail`, find's non-zero exit on an
-            # unreadable directory (or SIGPIPE from `head`) must not abort.
-            mingw_gcc="$( { find "$HOME" /opt -type f -name x86_64-w64-mingw32-gcc -perm -u+x 2>/dev/null || true; } | head -n1 || true)"
-          fi
-          if [ -z "$mingw_gcc" ]; then
-            echo "::error::could not locate x86_64-w64-mingw32-gcc (soldr-provisioned mingw toolchain) on PATH or under $HOME or /opt"
-            exit 1
-          fi
-          export PATH="$(dirname "$mingw_gcc"):$PATH"
-
-          mkdir -p mingw-hello
-          cat > mingw-hello/hello.c <<'EOF'
-          #include <stdio.h>
-          int main(void){puts("hello from reld (mingw)");return 0;}
-          EOF
-
-          command -v clang >/dev/null || { echo "::error::clang not found on ubuntu-24.04 (ships clang; not apt-installing)"; exit 1; }
-
-          # soldr's mingw package uses a conda layout: headers and import libs
-          # live under <root>/x86_64-w64-mingw32/sysroot/usr, which clang's
-          # MinGW driver doesn't probe (it expects <root>/x86_64-w64-mingw32/
-          # include). Point it there explicitly when that layout is present.
-          sysroot_flags=()
-          mingw_sysroot="$(dirname "$(dirname "$mingw_gcc")")/x86_64-w64-mingw32/sysroot/usr"
-          if [ -d "$mingw_sysroot/include" ]; then
-            sysroot_flags=(-isystem "$mingw_sysroot/include" -L"$mingw_sysroot/lib")
-          fi
-
-          RELD_LOG_ENGINE=1 RELD_INVOCATION_LOG="$PWD/mingw-hello/invocations.jsonl" \
-            clang --target=x86_64-w64-mingw32 --ld-path="$host_reld" \
-            "${sysroot_flags[@]}" \
-            mingw-hello/hello.c -o mingw-hello/hello.exe
-
-          file mingw-hello/hello.exe | grep -q 'PE32+'
-          # Proves reld handled the link (lld-mingw engine), not a fallback
-          # system linker.
-          grep -q '"engine":"lld-mingw"' mingw-hello/invocations.jsonl
+        run: python3 -m ci.cross_ship link-mingw
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.name == 'windows-gnu'
@@ -206,54 +134,7 @@ jobs:
       # that can actually execute a Mach-O binary, to prove it runs there.
       - name: Link a Mach-O hello-world with reld (linux host, reld#192)
         if: matrix.name == 'macos-arm64'
-        shell: bash
-        run: |
-          set -euxo pipefail
-          # setup-soldr's aarch64-apple-darwin cross prep exports
-          # CARGO_ENCODED_RUSTFLAGS with Apple link-args (`--target=arm64-apple-darwin
-          # -isysroot ... -fuse-ld=lld`). Cargo applies it to every unit when no
-          # --target is given, so this host build's build scripts would link as
-          # Darwin. Drop it for the host build only.
-          env -u CARGO_ENCODED_RUSTFLAGS -u RUSTFLAGS \
-            soldr build --package reld --bin reld --release --locked
-          host_reld="$PWD/target/release/reld"
-          test -x "$host_reld"
-
-          command -v clang >/dev/null || { echo "::error::clang not found on ubuntu-24.04 (ships clang; not apt-installing)"; exit 1; }
-
-          mkdir -p macho-hello
-          # No Apple SDK on the Linux runner: declare puts ourselves and link against a
-          # hand-written libSystem text stub (TAPI v4) that ld64.lld reads as a dylib.
-          cat > macho-hello/hello.c <<'EOF'
-          int puts(const char *);
-          int main(void){puts("hello from reld (mach-o)");return 0;}
-          EOF
-          cat > macho-hello/libSystem.tbd <<'EOF'
-          --- !tapi-tbd
-          tbd-version:     4
-          targets:         [ arm64-macos ]
-          install-name:    '/usr/lib/libSystem.B.dylib'
-          current-version: 1319
-          exports:
-            - targets:         [ arm64-macos ]
-              symbols:         [ _puts, dyld_stub_binder ]
-          ...
-          EOF
-
-          clang --target=arm64-apple-macos11 -c macho-hello/hello.c -o macho-hello/hello.o # soldr-lint-ci: allow cross-compile-surface -- the bundled reld driver test uses clang to create a freestanding Mach-O fixture
-
-          # -fuse-ld=lld alongside --ld-path tells clang's Darwin driver the linker
-          # speaks lld's ld64 dialect, so it emits `-platform_version` rather than
-          # the legacy `-macos_version_min` it falls back to for an unknown ld64
-          # version on a non-Apple host. clang consumes both flags; reld only ever
-          # sees the ld64 argv.
-          RELD_LOG_ENGINE=1 RELD_INVOCATION_LOG="$PWD/macho-hello/invocations.jsonl" clang --target=arm64-apple-macos11 -fuse-ld=lld --ld-path="$host_reld" -nostdlib macho-hello/hello.o macho-hello/libSystem.tbd -o macho-hello/hello # soldr-lint-ci: allow cross-compile-surface -- run the clang driver with reld as the linker under test
-
-          file macho-hello/hello | grep -q 'Mach-O 64-bit.*arm64'
-          # Proves reld handled the link on the Linux host through the ld64.lld engine,
-          # keyed on the Mach-O target rather than the host (reld#192).
-          grep -q '"engine":"ld64.lld"' macho-hello/invocations.jsonl
-          grep -q '"reason":"target:mach-o"' macho-hello/invocations.jsonl
+        run: python3 -m ci.cross_ship link-macho
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.name == 'macos-arm64'
@@ -266,19 +147,17 @@ jobs:
       # success metric for "how well setup-soldr caching works".
       - name: Report soldr cache metrics
         if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 ci/cross_ship_metrics.py \
-            --target "${{ matrix.name }}" \
-            --triple "${{ matrix.target }}" \
-            --cache-hit "${{ steps.setup.outputs.cache-hit }}" \
-            --build-cache-hit "${{ steps.setup.outputs.build-cache-hit }}" \
-            --target-cache-hit "${{ steps.setup.outputs.target-cache-hit }}" \
-            --compile-cache-hits "${{ steps.setup.outputs.compile-cache-hits }}" \
-            --compile-cache-misses "${{ steps.setup.outputs.compile-cache-misses }}" \
-            --compile-cache-hit-rate "${{ steps.setup.outputs.compile-cache-hit-rate }}" \
-            --wall-seconds "${{ steps.compile.outputs.wall-seconds }}"
+        run: >-
+          python3 ci/cross_ship_metrics.py
+          --target "${{ matrix.name }}"
+          --triple "${{ matrix.target }}"
+          --cache-hit "${{ steps.setup.outputs.cache-hit }}"
+          --build-cache-hit "${{ steps.setup.outputs.build-cache-hit }}"
+          --target-cache-hit "${{ steps.setup.outputs.target-cache-hit }}"
+          --compile-cache-hits "${{ steps.setup.outputs.compile-cache-hits }}"
+          --compile-cache-misses "${{ steps.setup.outputs.compile-cache-misses }}"
+          --compile-cache-hit-rate "${{ steps.setup.outputs.compile-cache-hit-rate }}"
+          --wall-seconds "${{ steps.compile.outputs.wall-seconds }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -298,18 +177,26 @@ jobs:
       matrix:
         include:
           - name: windows-msvc
-            runner: windows-2022
+            runner: windows-2025
+            python: python
             artifact: reld-windows-x86_64-msvc
             executable: reld.exe
           - name: macos-arm64
             runner: macos-15
+            python: python3
             artifact: reld-macos-arm64
             executable: reld
           - name: windows-gnu
-            runner: windows-2022
+            runner: windows-2025
+            python: python
             artifact: reld-windows-x86_64-gnu
             executable: reld.exe
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ matrix.artifact }}
@@ -331,22 +218,7 @@ jobs:
 
       - name: Smoke deployed reld (windows)
         if: startsWith(matrix.name, 'windows')
-        shell: pwsh
-        run: |
-          $exe = ".\package\${{ matrix.executable }}"
-
-          $native = & $exe -flavor gnu --version 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { throw "reld -flavor gnu --version exited with $LASTEXITCODE" }
-          Write-Output $native
-          if ($native -notmatch '^Reld .*\(compatible with GNU linkers\)') {
-            throw "reld's own code did not answer -flavor gnu --version"
-          }
-
-          # The lld-link hand-off is part of the Windows product, so keep it.
-          $bridge = & $exe --version 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { throw "deployed reld exited with $LASTEXITCODE" }
-          Write-Output $bridge
-          if ($bridge -notmatch 'LLD') { throw "deployed reld --version missing the lld-link bridge marker" }
+        run: ${{ matrix.python }} -m ci.cross_ship smoke --bridge --executable "${{ matrix.executable }}"
 
       # reld#184: the mingw hello-world that reld's lld-mingw engine linked
       # on the Linux host in `cross-build`. Downloaded separately from
@@ -359,27 +231,14 @@ jobs:
 
       - name: Run reld-linked MinGW hello-world (reld#184)
         if: matrix.name == 'windows-gnu'
-        shell: pwsh
-        run: |
-          $out = & .\mingw-hello\hello.exe 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { throw "reld-linked hello.exe exited with $LASTEXITCODE" }
-          Write-Output $out
-          if ($out -notmatch 'hello from reld \(mingw\)') { throw "unexpected output from reld-linked hello.exe" }
+        run: ${{ matrix.python }} -m ci.cross_ship run-hello --program mingw-hello/hello.exe --expect "hello from reld (mingw)"
 
       # On Apple Silicon the kernel kills an arm64 executable with a missing or
       # invalid code signature at exec, which no format check can see. Running
       # it is the point of this leg.
       - name: Smoke deployed reld (macos-arm64)
         if: matrix.name == 'macos-arm64'
-        shell: bash
-        run: |
-          set -euo pipefail
-          exe="package/${{ matrix.executable }}"
-          chmod +x "$exe"
-          out="$("$exe" -flavor gnu --version 2>&1)"
-          echo "$out"
-          grep -Eq '^Reld .*\(compatible with GNU linkers\)' <<<"$out" \
-            || { echo "::error::reld's own code did not answer -flavor gnu --version"; exit 1; }
+        run: ${{ matrix.python }} -m ci.cross_ship smoke --executable "${{ matrix.executable }}"
 
       # reld#192: the Mach-O hello-world that reld's ld64.lld engine linked
       # on the Linux host in `cross-build`. Downloaded separately from
@@ -395,11 +254,4 @@ jobs:
       # requires a valid ad-hoc signature, which no format check can see.
       - name: Run reld-linked Mach-O hello-world (reld#192)
         if: matrix.name == 'macos-arm64'
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x macho-hello/hello
-          out="$(./macho-hello/hello 2>&1)"
-          echo "$out"
-          grep -q 'hello from reld (mach-o)' <<<"$out" \
-            || { echo "::error::unexpected output from reld-linked Mach-O hello"; exit 1; }
+        run: ${{ matrix.python }} -m ci.cross_ship run-hello --program macho-hello/hello --expect "hello from reld (mach-o)"

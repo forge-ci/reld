@@ -18,5 +18,5 @@ reld is a fork of [wild](https://github.com/wild-linker/wild).
 - reld retains its own testkit, benchmark workflows, project documentation, and roadmap.
 - wild's pinned mold and binary-fixture submodules remain pinned as Git submodules.
 
-Run `bash ci/upstream-diff.sh --stat` to see the current source delta. Pass a commit SHA after
+Run `python3 -m ci.upstream_diff --stat` to see the current source delta. Pass a commit SHA after
 `--stat` (or by itself for a full diff) to compare against a different upstream revision.

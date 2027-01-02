@@ -163,3 +163,18 @@ permissions       = { "id-token: write" = ["release", "build-cross", "phase1-cro
 # ── Publish ────────────────────────────────────────────────────────────────────
 # reld ships release binaries and a release site; it publishes nothing to PyPI.
 [publish]
+
+# ── Exceptions ─────────────────────────────────────────────────────────────────
+[[exceptions]]
+rule   = "GEN-005"
+path   = "crates/reld-core/src/save-dir-prelude.sh"
+reason = "Product source, not CI logic: save_dir.rs embeds this text in the run-with script that RELD_SAVE_DIR writes for users to replay a link."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
+
+[[exceptions]]
+rule   = "RUST-005"
+path   = "crates/reld/tests"
+reason = "Listing the test binaries needs a [rust] table, and RUST-011 then requires every feature to be `dep:<private crate>`. reld's features choose the engines and plugins it ships, and the `library` role that allows them is refused for an application."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"
