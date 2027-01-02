@@ -26,6 +26,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci.benchmark_runner import (  # noqa: E402
     CONFIGURATIONS,
     DEFAULT_MANIFEST,
@@ -412,7 +413,7 @@ def _profile_improvements(
 
 
 def run(args: argparse.Namespace) -> dict[str, object]:
-    if sys.platform != "linux":
+    if not host_platform.is_linux():
         raise BenchmarkFailure("allocator timing is authoritative only on Linux")
     if args.trials < MIN_SAMPLES or args.warmup < 0:
         raise BenchmarkFailure(

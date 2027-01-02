@@ -38,6 +38,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 
@@ -482,7 +483,7 @@ def collect_metadata(report: Report) -> BenchmarkMetadataJson:
             configurations=CANONICAL_SCENARIOS,
         ),
         runner=RunnerInfo(
-            os=target_os(report.label) or platform.system(),
+            os=target_os(report.label) or host_platform.system_name(),
             arch=platform.machine(),
             platform=platform.platform(),
             cpu_count=os.cpu_count(),

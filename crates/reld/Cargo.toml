@@ -87,3 +87,6 @@ macho = ["reld-core/macho"]
 # external tests
 external_tests = ["mold_tests"]
 mold_tests = []
+
+[lints]
+workspace = true

@@ -306,7 +306,7 @@ impl Default for ElfArgs {
         Self {
             common: CommonArgs::default(),
 
-            arch: default_target_arch(),
+            arch: crate::platforms::host::default_target_arch(),
 
             lib_search_path: Vec::new(),
             should_output_executable: true,
@@ -384,34 +384,6 @@ impl Default for ElfArgs {
             output_format_endian: None,
         }
     }
-}
-
-const fn default_target_arch() -> Architecture {
-    // We default to targeting the architecture that we're running on. We don't support running on
-    // architectures that we can't target.
-    #[cfg(target_arch = "x86_64")]
-    {
-        return Architecture::X86_64;
-    }
-    #[cfg(target_arch = "aarch64")]
-    {
-        return Architecture::AArch64;
-    }
-    #[cfg(target_arch = "riscv64")]
-    {
-        return Architecture::RiscV64;
-    }
-    #[cfg(target_arch = "loongarch64")]
-    {
-        return Architecture::LoongArch64;
-    }
-    #[cfg(all(target_arch = "powerpc64", target_endian = "little"))]
-    {
-        return Architecture::Ppc64;
-    }
-
-    #[allow(unreachable_code)]
-    Architecture::Unsupported
 }
 
 impl ElfArgs {

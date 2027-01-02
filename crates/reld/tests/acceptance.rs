@@ -999,27 +999,14 @@ fn get_dynamic_linker(path: impl AsRef<Path>) -> Option<String> {
     String::from_utf8(interp_data.to_owned()).ok()
 }
 
-#[allow(unreachable_code)]
 fn get_host_architecture() -> Architecture {
-    #[cfg(target_arch = "x86_64")]
-    {
-        Architecture::X86_64
-    }
-    #[cfg(target_arch = "aarch64")]
-    {
-        Architecture::AArch64
-    }
-    #[cfg(target_arch = "riscv64")]
-    {
-        Architecture::RiscV64
-    }
-    #[cfg(target_arch = "loongarch64")]
-    {
-        Architecture::LoongArch64
-    }
-    #[cfg(all(target_arch = "powerpc64", target_endian = "little"))]
-    {
-        Architecture::Ppc64
+    match std::env::consts::ARCH {
+        "x86_64" => Architecture::X86_64,
+        "aarch64" => Architecture::AArch64,
+        "riscv64" => Architecture::RiscV64,
+        "loongarch64" => Architecture::LoongArch64,
+        "powerpc64" => Architecture::Ppc64,
+        other => panic!("these tests do not support a {other} host"),
     }
 }
 

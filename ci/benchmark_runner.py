@@ -24,6 +24,12 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import TextIO
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci import host_platform  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = REPO_ROOT / "ci" / "e2e" / "link-workload" / "Cargo.toml"
 BENCHMARK_PACKAGE = "linkbench-app"
@@ -128,7 +134,7 @@ def cargo_capture_command(
 
 
 def benchmark_environment() -> dict[str, str]:
-    if sys.platform == "win32":
+    if host_platform.is_windows():
         # Imported only on the platform that owns the MSVC environment contract.
         from ci.windows_ci import _msvc_path_env
 
@@ -515,7 +521,9 @@ def capture_final_link(
             f"{configuration.label} compilation/capture failed:\n{completed.stderr}"
         )
     try:
-        return parse_print_link_args(completed.stdout, windows=sys.platform == "win32")
+        return parse_print_link_args(
+            completed.stdout, windows=host_platform.is_windows()
+        )
     except BenchmarkError as error:
         raise BenchmarkError(
             f"{error}\nrustc stdout:\n{completed.stdout}\nrustc stderr:\n{completed.stderr}"
@@ -656,7 +664,7 @@ def _discard_verified_output(output: Path) -> Path | None:
     try:
         output.unlink()
     except PermissionError:
-        if sys.platform != "win32":
+        if not host_platform.is_windows():
             raise
         # Windows Defender or the loader can retain a handle briefly after process exit. Mirror
         # `clud trash` semantics: quarantine the exact artifact once, without delete retries or

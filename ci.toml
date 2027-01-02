@@ -153,7 +153,7 @@ setup-soldr       = { only-in = ".github/actions/soldr", require = { solo-toolch
 setup-uv          = { require = { save-cache = "plan" } }
 tools             = ["soldr", "cargo", "uv", "python3", "git"]
 platform-selector = "crates/reld/src/platform.rs"
-platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**", "crates/reld-core/src/platforms/**"]
+platform-code     = ["crates/reld/src/platforms/**", "crates/reld-link/src/platforms/**", "crates/reld-core/src/platforms/**", "ci/host_platform.py", "ci/e2e/link-workload/crates/app/src/platforms/**"]
 # actions: write (SEC-002): cache-maint, plus the merge queue's cancel-superseded
 # and cache-janitor jobs (GEN-022, forge-ci/ci.yml#409/#405).
 # id-token: write: Azure Artifact Signing (release/build-cross) and Forge artifact

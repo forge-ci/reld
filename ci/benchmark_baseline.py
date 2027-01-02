@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +13,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 from ci.benchmark_runner import ISSUE_74_BASELINE_SHA, REPO_ROOT  # noqa: E402
@@ -63,7 +63,7 @@ def build_baseline(
             ],
             cwd=worktree,
         )
-        binary_name = "reld.exe" if os.name == "nt" else "reld"
+        binary_name = "reld.exe" if host_platform.is_windows() else "reld"
         shutil.copy2(target_dir / "release" / binary_name, output)
     finally:
         if registered:

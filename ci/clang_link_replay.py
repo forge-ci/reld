@@ -32,6 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import child_env  # noqa: E402
 from ci.benchmark_assets import extract_archive, sha256_file  # noqa: E402
 
@@ -749,7 +750,7 @@ def run_replay(
 ) -> dict[str, object]:
     """Gate two baseline/two candidate outputs, then time ~30 seconds of candidate links."""
     parsed = parse_lock(lock)
-    if sys.platform != "linux":
+    if not host_platform.is_linux():
         raise ReplayError("the immutable Clang corpus replay is Linux-only")
     for role, linker in (
         (ContenderRole.BASELINE, baseline),

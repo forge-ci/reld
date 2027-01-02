@@ -286,9 +286,14 @@ struct_excessive_bools = "allow"
 # Could revisit this in future. For now, it doesn't seem at all important.
 struct_field_names = "allow"
 
-# It'd probably be good to fix some of these. Although for some it may not necessarily help
-# readability.
-too_many_lines = "allow"
+# New functions stay below Clippy's default limits. Older ones over the limit are marked one by one.
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+
+# A lock or borrow held across an await can deadlock.
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+await_holding_invalid_type = "deny"
 
 # Some of our tests do this and there doesn't seem to be much value in changing them.
 unreadable_literal = "allow"

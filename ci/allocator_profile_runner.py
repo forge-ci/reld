@@ -14,6 +14,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci.allocator_benchmark import (  # noqa: E402
     BenchmarkFailure,
     _prepare_command,
@@ -78,7 +79,7 @@ def require_identical_artifacts(hashes: dict[str, str], *, configuration: str) -
 
 
 def run(args: argparse.Namespace) -> dict[str, object]:
-    if sys.platform != "linux":
+    if not host_platform.is_linux():
         raise BenchmarkFailure("allocator profiles are supported only on Linux")
     environment, contaminated = clean_benchmark_environment(dict(os.environ))
     if contaminated:

@@ -17,6 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from ci import host_platform  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CMAKE_LINK_RULES = REPO_ROOT / "ci" / "cmake" / "reld-link-rules.cmake"
 CPP_FIXTURE = REPO_ROOT / "ci" / "e2e" / "cpp-name-mangling"
@@ -80,13 +86,13 @@ def detect_host(value: str) -> Host:
             return HOSTS[value]
         except KeyError as error:
             raise AcceptanceError(f"unsupported platform {value!r}") from error
-    if sys.platform.startswith("linux"):
+    if host_platform.is_linux():
         return HOSTS["linux"]
-    if sys.platform == "win32":
+    if host_platform.is_windows():
         return HOSTS["windows"]
-    if sys.platform == "darwin":
+    if host_platform.is_macos():
         return HOSTS["macos"]
-    raise AcceptanceError(f"unsupported host {sys.platform!r}")
+    raise AcceptanceError(f"unsupported host {host_platform.name()!r}")
 
 
 def command_text(command: Sequence[os.PathLike[str] | str]) -> str:

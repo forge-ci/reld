@@ -59,6 +59,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey, child_env, env_flag, snapshot  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 from ci.benchmark_assets import sha256_file  # noqa: E402
@@ -714,7 +715,7 @@ def runner_info(cc: str) -> dict[str, str]:
     image_version = env_get(EnvKey.IMAGE_VERSION, "")
     return {
         "name": env_get(EnvKey.RUNNER_NAME) or platform.node(),
-        "os": platform.system(),
+        "os": host_platform.system_name(),
         "arch": platform.machine(),
         "image": f"{image_os} {image_version}".strip(),
         "cc": _first_line_of_version([cc, "--version"]),

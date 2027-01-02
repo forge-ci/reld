@@ -24,6 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ci import host_platform  # noqa: E402
 from ci._env import EnvKey, child_env, snapshot  # noqa: E402
 from ci._env import get as env_get  # noqa: E402
 
@@ -146,13 +147,13 @@ def detect_platform(value: str = "auto") -> Host:
             return HOSTS[PlatformKind(value).value]
         except ValueError as error:
             raise PipelineError(f"unsupported platform {value!r}") from error
-    if sys.platform.startswith("linux"):
+    if host_platform.is_linux():
         return HOSTS[PlatformKind.LINUX.value]
-    if sys.platform == "win32":
+    if host_platform.is_windows():
         return HOSTS[PlatformKind.WINDOWS.value]
-    if sys.platform == "darwin":
+    if host_platform.is_macos():
         return HOSTS[PlatformKind.MACOS.value]
-    raise PipelineError(f"unsupported host platform {sys.platform!r}")
+    raise PipelineError(f"unsupported host platform {host_platform.name()!r}")
 
 
 def select_modes(names: Iterable[str]) -> list[Mode]:
@@ -205,7 +206,7 @@ def run_checked(
 
 
 def cargo_argv(value: str) -> list[str]:
-    argv = shlex.split(value, posix=os.name != "nt")
+    argv = shlex.split(value, posix=not host_platform.is_windows())
     if not argv:
         raise PipelineError("cargo command must not be empty")
     return argv

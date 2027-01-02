@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import ci.benchmark_baseline as baseline_module
+from ci import host_platform
 from ci.benchmark_runner import ISSUE_74_BASELINE_SHA
 
 
@@ -17,7 +18,7 @@ def test_baseline_builder_uses_isolated_exact_sha_worktree(tmp_path: Path, monke
             binary = (
                 target_dir
                 / "release"
-                / ("reld.exe" if baseline_module.os.name == "nt" else "reld")
+                / ("reld.exe" if host_platform.is_windows() else "reld")
             )
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"baseline-binary")

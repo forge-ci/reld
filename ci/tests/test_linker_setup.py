@@ -1,11 +1,11 @@
 import hashlib
 import io
-import os
 import tarfile
 from pathlib import Path
 
 import pytest
 
+from ci import host_platform
 from ci.linker_setup import (
     Artifact,
     _append_github_path,
@@ -221,7 +221,7 @@ def test_extract_member_toplevel_and_nested(tmp_path: Path) -> None:
     dest = tmp_path / "bin" / "ld.wild"
     _extract_member(tarball, "wild", dest)
     assert dest.read_bytes() == b"WILDBIN"
-    if os.name == "posix":
+    if not host_platform.is_windows():
         assert dest.stat().st_mode & 0o111  # executable bit set on the linker binary
 
 

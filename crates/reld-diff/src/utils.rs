@@ -122,18 +122,13 @@ impl CrossArchFilter {
 
 #[cfg(test)]
 fn host_arch() -> Option<ArchKind> {
-    if cfg!(target_arch = "aarch64") {
-        Some(ArchKind::Aarch64)
-    } else if cfg!(target_arch = "riscv64") {
-        Some(ArchKind::RiscV64)
-    } else if cfg!(target_arch = "x86_64") {
-        Some(ArchKind::X86_64)
-    } else if cfg!(target_arch = "loongarch64") {
-        Some(ArchKind::LoongArch64)
-    } else if cfg!(target_arch = "powerpc64") {
-        Some(ArchKind::Ppc64)
-    } else {
-        None
+    match std::env::consts::ARCH {
+        "aarch64" => Some(ArchKind::Aarch64),
+        "riscv64" => Some(ArchKind::RiscV64),
+        "x86_64" => Some(ArchKind::X86_64),
+        "loongarch64" => Some(ArchKind::LoongArch64),
+        "powerpc64" => Some(ArchKind::Ppc64),
+        _ => None,
     }
 }
 
