@@ -123,7 +123,7 @@ def _local_child_env(
     return bound
 
 
-def python_count(source: str) -> int:
+def python_count(source: str) -> int:  # noqa: C901
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):

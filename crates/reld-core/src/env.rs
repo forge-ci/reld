@@ -33,6 +33,8 @@ pub enum EnvKey {
     CargoCommand,
     CargoFeaturePlugins,
     CargoManifestDir,
+    CargoTargetAarch64AppleDarwinLinker,
+    CargoTargetAarch64AppleDarwinRustflags,
     CargoTargetDir,
     CargoTargetX8664PcWindowsMsvcLinker,
     CargoTermColor,
@@ -126,6 +128,7 @@ pub enum EnvKey {
     RunnerOs,
     RunnerTemp,
     RustupToolchain,
+    SoldrLinker,
     Term,
     VcToolsInstallDir,
 }
@@ -139,6 +142,8 @@ impl EnvKey {
         Self::CargoCommand,
         Self::CargoFeaturePlugins,
         Self::CargoManifestDir,
+        Self::CargoTargetAarch64AppleDarwinLinker,
+        Self::CargoTargetAarch64AppleDarwinRustflags,
         Self::CargoTargetDir,
         Self::CargoTargetX8664PcWindowsMsvcLinker,
         Self::CargoTermColor,
@@ -232,6 +237,7 @@ impl EnvKey {
         Self::RunnerOs,
         Self::RunnerTemp,
         Self::RustupToolchain,
+        Self::SoldrLinker,
         Self::Term,
         Self::VcToolsInstallDir,
     ];
@@ -247,6 +253,10 @@ impl EnvKey {
             Self::CargoCommand => "CARGO_COMMAND",
             Self::CargoFeaturePlugins => "CARGO_FEATURE_PLUGINS",
             Self::CargoManifestDir => "CARGO_MANIFEST_DIR",
+            Self::CargoTargetAarch64AppleDarwinLinker => "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
+            Self::CargoTargetAarch64AppleDarwinRustflags => {
+                "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"
+            }
             Self::CargoTargetDir => "CARGO_TARGET_DIR",
             Self::CargoTargetX8664PcWindowsMsvcLinker => {
                 "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"
@@ -342,6 +352,7 @@ impl EnvKey {
             Self::RunnerOs => "RUNNER_OS",
             Self::RunnerTemp => "RUNNER_TEMP",
             Self::RustupToolchain => "RUSTUP_TOOLCHAIN",
+            Self::SoldrLinker => "SOLDR_LINKER",
             Self::Term => "TERM",
             Self::VcToolsInstallDir => "VCToolsInstallDir",
         }
@@ -358,6 +369,10 @@ impl EnvKey {
             Self::CargoCommand => "CargoCommand",
             Self::CargoFeaturePlugins => "CargoFeaturePlugins",
             Self::CargoManifestDir => "CargoManifestDir",
+            Self::CargoTargetAarch64AppleDarwinLinker => "CargoTargetAarch64AppleDarwinLinker",
+            Self::CargoTargetAarch64AppleDarwinRustflags => {
+                "CargoTargetAarch64AppleDarwinRustflags"
+            }
             Self::CargoTargetDir => "CargoTargetDir",
             Self::CargoTargetX8664PcWindowsMsvcLinker => "CargoTargetX8664PcWindowsMsvcLinker",
             Self::CargoTermColor => "CargoTermColor",
@@ -451,6 +466,7 @@ impl EnvKey {
             Self::RunnerOs => "RunnerOs",
             Self::RunnerTemp => "RunnerTemp",
             Self::RustupToolchain => "RustupToolchain",
+            Self::SoldrLinker => "SoldrLinker",
             Self::Term => "Term",
             Self::VcToolsInstallDir => "VcToolsInstallDir",
         }

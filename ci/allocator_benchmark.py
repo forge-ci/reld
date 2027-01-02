@@ -412,7 +412,7 @@ def _profile_improvements(
     return metric_improvements
 
 
-def run(args: argparse.Namespace) -> dict[str, object]:
+def run(args: argparse.Namespace) -> dict[str, object]:  # noqa: C901
     if not host_platform.is_linux():
         raise BenchmarkFailure("allocator timing is authoritative only on Linux")
     if args.trials < MIN_SAMPLES or args.warmup < 0:

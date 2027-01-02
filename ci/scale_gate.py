@@ -261,7 +261,7 @@ class ElfSummary:
     max_segment_end: int
 
 
-def validate_elf(path: Path) -> ElfSummary:
+def validate_elf(path: Path) -> ElfSummary:  # noqa: C901
     """Check that every header in a 64-bit little-endian ELF addresses bytes that exist.
 
     A truncated or overflowed >2 GiB output shows up here as a section or segment whose

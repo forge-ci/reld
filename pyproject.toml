@@ -16,7 +16,10 @@ dev = ["pytest>=8.0"]
 testpaths = ["ci/tests"]
 
 [tool.ruff.lint]
-extend-select = ["I"]
+extend-select = ["I", "C901", "RUF100"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
 
 [tool.pyrighter]
 include = ["ci", ".github/scripts"]

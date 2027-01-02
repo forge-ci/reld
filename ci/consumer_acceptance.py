@@ -17,16 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from ci import host_platform  # noqa: E402
+from ci import host_platform
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CMAKE_LINK_RULES = REPO_ROOT / "ci" / "cmake" / "reld-link-rules.cmake"
 CPP_FIXTURE = REPO_ROOT / "ci" / "e2e" / "cpp-name-mangling"
-PCRE2_TEST_TOOLS = REPO_ROOT / "ci" / "pcre2-test-tools.ps1"
+PCRE2_TEST_TOOLS = REPO_ROOT / "ci" / "pcre2_test_tools.py"
 
 RUST_CRATE = "xsv"
 RUST_CRATE_VERSION = "0.13.0"
@@ -252,10 +248,23 @@ def require_logged_outputs(
         )
 
 
+def is_cargo_output(path: Path, release: Path) -> bool:
+    """Whether Cargo links a binary of `RUST_CRATE` at `path`.
+
+    That is `release/deps/`, or `release/build/<package>/<hash>/out/` since the
+    nightly of 2026-11-13.
+    """
+    directory = path.parent
+    if directory == release / "deps":
+        return True
+    package = release / "build" / RUST_CRATE
+    return directory.name == "out" and directory.parent.parent == package
+
+
 def require_logged_rust_binary(
     invocation_log: Path, host: Host, target_dir: Path
 ) -> Path:
-    expected_parent = (target_dir / host.target / "release" / "deps").resolve()
+    release = (target_dir / host.target / "release").resolve()
     prefix = f"{RUST_CRATE}-"
     candidates = []
     for record in read_invocations(invocation_log):
@@ -266,7 +275,7 @@ def require_logged_rust_binary(
             and record.get("engine") == host.expected_engine
             and record.get("route_kind") == host.expected_route_kind
             and output is not None
-            and output.parent == expected_parent
+            and is_cargo_output(output, release)
             and output.name.startswith(prefix)
             and output.name.endswith(host.executable_suffix)
         ):
@@ -511,16 +520,10 @@ def prepare_pcre2_tests(host: Host, source: Path) -> None:
         return
     script = source / "RunGrepTest.bat"
     contents = script.read_text(encoding="utf-8")
-    helper = str(PCRE2_TEST_TOOLS)
+    helper = f'"{sys.executable}" "{PCRE2_TEST_TOOLS}"'
     replacements = {
-        "set printf=cscript //nologo printf.js": (
-            f"set printf=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass "
-            f'-File "{helper}" printf'
-        ),
-        "set trnull=cscript //nologo trnull.js": (
-            f"set trnull=powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass "
-            f'-File "{helper}" trnull'
-        ),
+        "set printf=cscript //nologo printf.js": (f"set printf={helper} printf"),
+        "set trnull=cscript //nologo trnull.js": (f"set trnull={helper} trnull"),
     }
     for original, replacement in replacements.items():
         if contents.count(original) != 1:

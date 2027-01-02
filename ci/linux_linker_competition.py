@@ -504,7 +504,7 @@ def _safe_extract(archive_path: Path, destination: Path) -> None:
         ) from error
 
 
-def provision_comparators(
+def provision_comparators(  # noqa: C901
     lock: Mapping[str, object],
     output_dir: Path,
     *,
@@ -1583,7 +1583,7 @@ def write_evidence(report: Mapping[str, object], report_path: Path) -> None:
     _atomic_write(report_path, json.dumps(report, indent=2, sort_keys=True) + "\n")
 
 
-def run_replay(args: argparse.Namespace) -> dict[str, object]:
+def run_replay(args: argparse.Namespace) -> dict[str, object]:  # noqa: C901
     if not host_platform.is_linux():
         raise CompetitionError("Linux competitive replay is Linux-only")
     if (

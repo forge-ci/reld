@@ -12,14 +12,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from ci.benchmark_coverage import (  # noqa: E402
+from ci.benchmark_coverage import (
     check_coverage,
     expected_for,
     main,
     pending_for,
     render_summary,
 )
-from ci.benchmark_stats import parse_benchmark_log  # noqa: E402
+from ci.benchmark_stats import parse_benchmark_log
 
 LINUX_FULL = """
 ## Link Benchmark: x86_64-linux

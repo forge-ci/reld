@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from ci.benchmark_stats import (  # noqa: E402
+from ci.benchmark_stats import (
     BENCHMARK_ID,
     BENCHMARK_TARGETS,
     CANONICAL_SCENARIOS,

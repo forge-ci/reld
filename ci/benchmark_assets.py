@@ -125,7 +125,7 @@ def _safe_extractall(tar: tarfile.TarFile, dest: Path) -> None:
             raise SystemExit(f"unsafe path in archive: {member.name}")
     # `data` filter (Python 3.12+) blocks absolute paths, traversal, and unsafe
     # members; the explicit check above is belt-and-suspenders.
-    tar.extractall(dest, filter="data")  # noqa: S202 - members validated + data filter
+    tar.extractall(dest, filter="data")
 
 
 # --------------------------------------------------------------------------- #
@@ -251,7 +251,7 @@ def _read_archive_bytes(entry: dict[str, Any], base: str) -> bytes:
     """Read the archive from ``base`` (a local dir path or an http(s) URL)."""
     if base.startswith(("http://", "https://")):
         url = entry.get("archive_url") or f"{base.rstrip('/')}/{entry['archive_path']}"
-        with urllib.request.urlopen(url) as response:  # noqa: S310
+        with urllib.request.urlopen(url) as response:
             return response.read()
     return (Path(base) / entry["archive_path"]).read_bytes()
 

@@ -15,7 +15,7 @@ SOURCE_PATTERNS = {
 }
 
 
-def cleanup(requested: list[Path], root: Path = REPO_ROOT) -> list[Path]:
+def cleanup(requested: list[Path], root: Path = REPO_ROOT) -> list[Path]:  # noqa: C901
     removed: list[Path] = []
     resolved_root = root.resolve()
     allowed: dict[Path, re.Pattern[str]] = {}

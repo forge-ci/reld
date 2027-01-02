@@ -97,7 +97,7 @@ def carry_forward_history(
     if base_url:
         url = f"{base_url.rstrip('/')}/{target}/history.jsonl"
         try:
-            with urlopen(url, timeout=30) as response:  # noqa: S310 - fixed https base URL
+            with urlopen(url, timeout=30) as response:
                 destination.write_bytes(response.read())
             return f"fetched {url}"
         except (urllib.error.URLError, OSError, ValueError) as error:

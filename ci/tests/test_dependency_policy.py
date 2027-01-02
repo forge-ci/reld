@@ -36,9 +36,7 @@ def test_ci_runs_dependency_gate() -> None:
     workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
         encoding="utf-8"
     )
-    gate = (REPO_ROOT / "ci" / "static_gate.sh").read_text(encoding="utf-8")
-    assert "bash ci/static_gate.sh dependencies" in workflow
-    assert "python3 ci/check_dependencies.py" in gate
+    assert "run: python3 -m ci.static_gate dependencies" in workflow
 
 
 def test_inventory_covers_every_dependency_kind_and_target(tmp_path: Path) -> None:

@@ -24,11 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import TextIO
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from ci import host_platform  # noqa: E402
+from ci import host_platform
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = REPO_ROOT / "ci" / "e2e" / "link-workload" / "Cargo.toml"
@@ -405,7 +401,7 @@ def _performance_change(improvement: float) -> str:
     return f"improved {improvement:.1%} over baseline"
 
 
-def assert_output_mode_improvement(
+def assert_output_mode_improvement(  # noqa: C901
     diagnostic_report: dict[str, object], *, log: TextIO | None = None
 ) -> None:
     """Require a 10% pooled gain and no row regression against the pinned baseline."""
@@ -702,7 +698,7 @@ def _reclaim_quarantines(quarantines: list[Path]) -> None:
         helper.wait()
 
 
-def benchmark_replay(
+def benchmark_replay(  # noqa: C901
     captured: LinkCommand,
     linker: Linker,
     *,
@@ -960,7 +956,7 @@ def capture_reld_phase_trace(
     return phases, output_size, combined_output
 
 
-def run_benchmark(
+def run_benchmark(  # noqa: C901
     *,
     target: str,
     reld: Path,

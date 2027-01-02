@@ -382,7 +382,7 @@ targets = [
 ]
 
 [workspace.metadata.soldr.lint]
-steps = ["fmt", "clippy", "dylint", "python"]
+steps = ["fmt", "clippy", "dylint", "python", "shell"]
 extra = [
   [
     "uvx",

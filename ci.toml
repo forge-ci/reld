@@ -186,3 +186,10 @@ path   = ".github/workflows/ci.yml"
 reason = "The cross-built test archive goes to the native runner through the forge-ci artifact service, which authenticates the two jobs with their OIDC token. They publish nothing."
 issue  = "https://github.com/forge-ci/reld/issues/272"
 expires = "2027-06-30"
+
+[[exceptions]]
+rule   = "REL-007"
+path   = ".github/workflows/ci.yml"
+reason = "ci-summary lists the jobs of its own run attempt (GITHUB_RUN_ID) and reads no earlier run. The rule matches the `/actions/runs` URL. The two real cases in this file are limited to main and to pull requests."
+issue  = "https://github.com/forge-ci/reld/issues/272"
+expires = "2027-06-30"

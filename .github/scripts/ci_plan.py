@@ -104,7 +104,7 @@ NIGHTLY_LEGS = (
     Phase1Leg(
         name="windows-gnu x86_64",
         kind=LegKind.WINDOWS_GNU,
-        os="windows-2022",
+        os="windows-2025",
         target="x86_64-pc-windows-gnu",
         arch="x86_64",
     ),

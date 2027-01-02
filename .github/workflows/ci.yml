@@ -131,15 +131,13 @@ jobs:
     name: Verified reuse decision (shadow)
     runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
-    continue-on-error: true
     permissions:
       contents: read
       actions: read
       pull-requests: read
     steps:
       - name: Check out ci-lint
-        if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_reuse_decision }}
-        continue-on-error: true
+        if: github.ref == 'refs/heads/main' && fromJSON(needs.ci-mode.outputs.plan).run_reuse_decision # ci-lint: allow GEN-043g REL-007 only accepts a literal branch ref as proof that no release gets here
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: forge-ci/ci.yml
@@ -148,8 +146,7 @@ jobs:
           persist-credentials: false
 
       - name: Verified reuse decision (GEN-021, shadow)
-        if: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').run_reuse_decision }}
-        continue-on-error: true
+        if: github.ref == 'refs/heads/main' && fromJSON(needs.ci-mode.outputs.plan).run_reuse_decision # ci-lint: allow GEN-043g REL-007 only accepts a literal branch ref as proof that no release gets here
         working-directory: .ci-lint
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -163,7 +160,7 @@ jobs:
   ci-mode:
     name: CI mode
     needs: pool
-    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && ((!github.base_ref && !github.event.pull_request) || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -172,13 +169,13 @@ jobs:
       skip_lint: ${{ steps.gate.outputs.skip_lint }}
       plan: ${{ steps.plan.outputs.plan }} # ci-plan: .github/scripts/ci_plan.py::CiPlan
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: forge-ci/ci.yml
           ref: 0be03ae22910d4dbcae02a4211e305dc239fb508
@@ -196,6 +193,8 @@ jobs:
           --github-output "$GITHUB_OUTPUT"
       - name: Verify local attestation
         id: gate
+        # A release runs every job itself (REL-007).
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: PYTHONPATH=.ci-lint python3 -m ci_lint local-gate verify --repo . --trust --github-output
@@ -220,6 +219,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.ref }}
+          # The policy step compares with main.
+          fetch-depth: 0
+          filter: blob:none
           submodules: recursive
 
       - name: Setup Soldr
@@ -249,17 +251,18 @@ jobs:
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (cargo-deny)
         with:
           tool: cargo-deny@0.22.2
-      - run: bash ci/static_gate.sh dependencies
+      - run: python3 -m ci.static_gate dependencies
       - env:
           # Isolate uvx from any corrupted shared Dell host UV_CACHE_DIR
           # (/opt/forge-cache/uv), which causes silent exit-1 (forge-ci/soldr#4994).
           UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
-        run: env -u RUSTUP_TOOLCHAIN soldr lint --check --locked
+        run: soldr lint --check --locked
       - run: soldr cargo deny check licenses
-      - name: Check Dylint crate formatting and --no-default-features boundary
-        run: |
-          (cd "$DYLINT_DIR" && env -u RUSTUP_TOOLCHAIN soldr lint --check --only fmt)
-          env -u RUSTUP_TOOLCHAIN soldr lint --check --only dylint --locked --no-default-features
+      - name: Check Dylint crate formatting
+        working-directory: ${{ env.DYLINT_DIR }}
+        run: soldr lint --check --only fmt
+      - name: Check the --no-default-features boundary
+        run: soldr lint --check --only dylint --locked --no-default-features
 
   dylint-tests:
     needs: [pool, ci-mode]
@@ -364,20 +367,11 @@ jobs:
       - name: Install Linux fixture Rust toolchain
         if: matrix.kind == 'linux-gnu'
         shell: bash
-        run: |
-          set -euxo pipefail
-          rustup toolchain install "${NIGHTLY_TOOLCHAIN}" \
-            --profile minimal \
-            --target ${{ matrix.musl_target }} \
-            --component rustc-codegen-cranelift-preview
-          soldr rustup toolchain list | grep "^${NIGHTLY_TOOLCHAIN}-${{ matrix.target }}" >/dev/null
-          printf 'fn main() {}\n' > "${RUNNER_TEMP}/nightly-smoke.rs"
-          rustup run "${NIGHTLY_TOOLCHAIN}" rustc \
-            -Zcodegen-backend=cranelift \
-            --target ${{ matrix.musl_target }} \
-            "${RUNNER_TEMP}/nightly-smoke.rs" \
-            -o "${RUNNER_TEMP}/nightly-smoke"
-          "${RUNNER_TEMP}/nightly-smoke"
+        run: >-
+          uv run --no-sync python -m ci.phase1_linux toolchain
+          --nightly "$NIGHTLY_TOOLCHAIN"
+          --target ${{ matrix.target }}
+          --musl-target ${{ matrix.musl_target }}
 
       - name: Install host test tooling
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2 (taplo-cli)
@@ -387,22 +381,10 @@ jobs:
       - name: Install Linux clang toolchain
         if: matrix.kind == 'linux-gnu'
         shell: bash
-        run: |
-          set -euxo pipefail
-          # GitHub's Azure mirror can accept the connection and then stall
-          # indefinitely while fetching package indexes. Use Ubuntu's HTTPS
-          # archive directly and keep network failures bounded.
-          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|${{ matrix.ubuntu_archive }}|' /etc/apt/sources.list.d/ubuntu.sources
-          APT_OPTIONS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=30)
-          curl -fsSL -o "${RUNNER_TEMP}/llvm-snapshot.gpg.key" https://apt.llvm.org/llvm-snapshot.gpg.key
-          echo '8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  '${RUNNER_TEMP}'/llvm-snapshot.gpg.key' | sha256sum --check
-          gpg --dearmor < "${RUNNER_TEMP}/llvm-snapshot.gpg.key" > "${RUNNER_TEMP}/llvm-snapshot.gpg"
-          sudo install -m 644 "${RUNNER_TEMP}/llvm-snapshot.gpg" /usr/share/keyrings/llvm-snapshot.gpg
-          echo 'deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-22 main' | sudo tee /etc/apt/sources.list.d/llvm-22.list
-          sudo apt-get "${APT_OPTIONS[@]}" update
-          sudo apt-get "${APT_OPTIONS[@]}" install -y \
-            "clang-22=${CLANG_PACKAGE_VERSION}" \
-            "llvm-22-linker-tools=${CLANG_PACKAGE_VERSION}"
+        run: >-
+          uv run --no-sync python -m ci.phase1_linux clang
+          --archive ${{ matrix.ubuntu_archive }}
+          --package-version "$CLANG_PACKAGE_VERSION"
 
       # The mold/wild release tarballs and the libtinfo5 .deb are the heavy, pinned
       # downloads paid on every run. Cache them keyed on the pinned versions so
@@ -410,73 +392,41 @@ jobs:
       # smoke step below is the correctness gate on a cache hit.
       - name: Restore cached Linux reference linkers
         if: matrix.kind == 'linux-gnu'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: ./.github/actions/cache
         with:
           path: ${{ runner.temp }}/reld-linker-cache
           key: linkers-${{ runner.os }}-${{ runner.arch }}-mold${{ env.MOLD_VERSION }}-wild${{ env.WILD_VERSION }}-libtinfo${{ env.LIBTINFO5_VERSION }}
+          save: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
 
       - name: Provision cached Linux reference linkers
         if: matrix.kind == 'linux-gnu'
         shell: bash
-        run: |
-          set -euxo pipefail
-          # Cache-gated: no-op for artifacts already restored above; download +
-          # verify only on a miss. Installs the cached libtinfo5 .deb, symlinks
-          # clang-22/clang++-22, and appends the cache bin dir to GITHUB_PATH.
-          uv run --no-sync python ci/linker_setup.py \
-            --cache-dir "${RUNNER_TEMP}/reld-linker-cache" \
-            --install-debs \
-            --link-clang \
-            --arch "${{ matrix.arch }}"
+        run: >-
+          uv run --no-sync python ci/linker_setup.py
+          --cache-dir "$RUNNER_TEMP/reld-linker-cache"
+          --install-debs
+          --link-clang
+          --arch "${{ matrix.arch }}"
 
       - name: Verify and smoke Linux reference linkers
         if: matrix.kind == 'linux-gnu'
         shell: bash
-        run: |
-          set -euxo pipefail
-          ld.bfd --version | head -1 | tee versions.txt
-          ld.lld --version | head -1 | tee -a versions.txt
-          mold --version | head -1 | tee -a versions.txt
-          ld.wild --version | head -1 | tee -a versions.txt
-          clang --version | head -1 | tee -a versions.txt
-          ld.bfd --version | grep -q '2.42'
-          ld.lld --version | grep -q "${LLD_VERSION}"
-          mold --version | grep -q "${MOLD_VERSION}"
-          ld.wild --version | grep -q "${WILD_VERSION}"
-          clang --version | grep -q "${CLANG_VERSION}"
-          printf 'int fixture(void) { return 0; }\n' | clang -shared -nostdlib -flto -x c - -fuse-ld=bfd -o "${RUNNER_TEMP}/plugin-smoke.so"
-          printf 'int fixture(void) { return 0; }\n' | clang -c -x c - -Wa,--crel,--allow-experimental-crel -o "${RUNNER_TEMP}/crel-smoke.o"
-          case "${{ matrix.arch }}" in
-            x86_64) printf '.global _start\n.text\n_start:\n  mov $60, %%rax\n  xor %%rdi, %%rdi\n  syscall\n' > "${RUNNER_TEMP}/smoke.S" ;;
-            aarch64) printf '.global _start\n.text\n_start:\n  mov x8, #93\n  mov x0, #0\n  svc #0\n' > "${RUNNER_TEMP}/smoke.S" ;;
-          esac
-          clang -c "${RUNNER_TEMP}/smoke.S" -o "${RUNNER_TEMP}/smoke.o"
-          for linker in ld.bfd ld.lld mold ld.wild; do
-            "${linker}" -e _start "${RUNNER_TEMP}/smoke.o" -o "${RUNNER_TEMP}/smoke-${linker}"
-            test -s "${RUNNER_TEMP}/smoke-${linker}"
-            "${RUNNER_TEMP}/smoke-${linker}"
-          done
+        run: >-
+          uv run --no-sync python -m ci.phase1_linux linkers
+          --arch ${{ matrix.arch }}
+          --lld "$LLD_VERSION"
+          --mold "$MOLD_VERSION"
+          --wild "$WILD_VERSION"
+          --clang "$CLANG_VERSION"
 
       - name: Verify and smoke Windows GNU reference linkers
         if: matrix.kind == 'windows-gnu'
         shell: msys2 {0}
-        run: |
-          set -euxo pipefail
-          llvm_bin="$(cygpath -u "${LLVM_PATH}")/bin"
-          install -m 755 "${llvm_bin}/ld.lld.exe" /ucrt64/bin/ld.lld.exe
-          curl -fsSL -o "${RUNNER_TEMP}/binutils.pkg.tar.zst" "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-binutils-${MSYS2_BINUTILS_VERSION}-any.pkg.tar.zst"
-          echo '631ff3c6d043a4eeca151415c313bda713537d4a7c6807eb7a2d4e7a026df89b  '${RUNNER_TEMP}'/binutils.pkg.tar.zst' | sha256sum --check
-          pacman -U --noconfirm "${RUNNER_TEMP}/binutils.pkg.tar.zst"
-          ld --version | head -1 | tee versions.txt
-          ld.lld --version | head -1 | tee -a versions.txt
-          ld.lld --version | grep -q "${LLD_VERSION}"
-          pacman -Q mingw-w64-ucrt-x86_64-binutils | tee -a versions.txt
-          pacman -Q mingw-w64-ucrt-x86_64-binutils | grep -q "${MSYS2_BINUTILS_VERSION}"
-          printf 'int main(void) { return 0; }\n' > "${RUNNER_TEMP}/smoke.c"
-          clang "${RUNNER_TEMP}/smoke.c" -fuse-ld=bfd -o "${RUNNER_TEMP}/smoke-bfd.exe"
-          clang "${RUNNER_TEMP}/smoke.c" -fuse-ld=lld -o "${RUNNER_TEMP}/smoke-lld.exe"
-          "${RUNNER_TEMP}/smoke-bfd.exe"
-          "${RUNNER_TEMP}/smoke-lld.exe"
+        run: >-
+          uv run --no-sync python -m ci.phase1_mingw linkers
+          --llvm "$LLVM_PATH"
+          --lld "$LLD_VERSION"
+          --binutils "$MSYS2_BINUTILS_VERSION"
 
       - name: Linux build and native tests
         if: matrix.kind == 'linux-gnu'
@@ -484,35 +434,24 @@ jobs:
         env:
           RELD_VERIFY_PLATFORM_REQUIREMENTS: "1"
           RELD_TEST_CONFIG: ${{ github.workspace }}/test-config-ci.toml
-        run: |
-          set -euxo pipefail
-          $CARGO_COMMAND build --workspace --all-targets
-          bash ci/install-driver-shims.sh debug
-          $CARGO_COMMAND test -p reld-layout-schema -p reld-diff -p reld-testkit --all-targets 2>&1 | tee platform-tests.log
-          $CARGO_COMMAND test -p reld-core --lib 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test -p reld --bins 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test -p reld --test integration 2>&1 | tee -a platform-tests.log
+        run: uv run --no-sync python -m ci.phase1_linux tests
 
       # llvm-ld-coff (reld#96): the pinned prebuilt is downloaded once per lock-file change and cached,
       # never compiled here.
       - name: Restore llvm-ld-coff download cache
         if: matrix.kind == 'linux-gnu'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: ./.github/actions/cache
         with:
           path: target/llvm-ld-cache
           key: llvm-ld-coff-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/llvm_ld.lock.json') }}
+          save: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
 
       # On Linux llvm-ld-coff is a Windows cross-linker: reld links a PE in-process through the
       # pinned libllvm_ld.so, and the output must be byte-identical to the lld-link subprocess's.
       - name: llvm-ld-coff in-process Windows cross-link (Linux)
         if: matrix.kind == 'linux-gnu'
         shell: bash
-        run: |
-          set -euxo pipefail
-          triple="$(uname -m)-unknown-linux-gnu"
-          uv run --no-sync python ci/fetch_llvm_ld.py --triple "$triple" --dest target/llvm-ld-coff
-          uv run --no-sync python ci/llvm_ld_e2e.py --reld-link target/debug/reld-link \
-            --library target/llvm-ld-coff/libllvm_ld.so --clang clang
+        run: uv run --no-sync python -m ci.phase1_linux llvm-ld
 
       - name: Linux relocation malfunction oracle
         if: matrix.kind == 'linux-gnu'
@@ -521,10 +460,9 @@ jobs:
           RELD_VERIFY_PLATFORM_REQUIREMENTS: "1"
           RELD_TEST_CONFIG: ${{ github.workspace }}/test-config-ci.toml
           RELD_TEST_NIGHTLY_TOOLCHAIN: ${{ env.NIGHTLY_TOOLCHAIN }}
-        run: |
-          set -euxo pipefail
-          $CARGO_COMMAND test -p reld --test acceptance -- \
-            malfunction-elf-relocation-target-plus-one 2>&1 | tee malfunction-tests.log
+        run: >-
+          uv run --no-sync python -m ci.run_logged --log malfunction-tests.log --
+          $CARGO_COMMAND test -p reld --test acceptance -- malfunction-elf-relocation-target-plus-one
 
       # Reld's routed LTO modes are exercised by linker-modes.yml. These native acceptance
       # fixtures retain coverage for the pinned reference linker and its compiler plugin.
@@ -535,21 +473,7 @@ jobs:
           RELD_VERIFY_PLATFORM_REQUIREMENTS: "1"
           RELD_TEST_CONFIG: ${{ github.workspace }}/test-config-ci.toml
           RELD_TEST_NIGHTLY_TOOLCHAIN: ${{ env.NIGHTLY_TOOLCHAIN }}
-        run: |
-          set -euxo pipefail
-          {
-            result=0
-            for test_name in \
-              elf/${{ matrix.arch }}/wrap-lto/clang \
-              elf/${{ matrix.arch }}/lto-integration/clang \
-              elf/${{ matrix.arch }}/rust-integration-dynamic/lto \
-              elf/${{ matrix.arch }}/rust-integration/linker-plugin-lto
-            do
-              $CARGO_COMMAND test -p reld --test acceptance -- \
-                "${test_name}" --exact || result=1
-            done
-            exit "${result}"
-          } 2>&1 | tee lto-tests.log
+        run: uv run --no-sync python -m ci.phase1_linux lto --arch ${{ matrix.arch }}
 
       - name: Linux acceptance tests
         if: matrix.kind == 'linux-gnu'
@@ -558,27 +482,28 @@ jobs:
           RELD_VERIFY_PLATFORM_REQUIREMENTS: "1"
           RELD_TEST_CONFIG: ${{ github.workspace }}/test-config-ci.toml
           RELD_TEST_NIGHTLY_TOOLCHAIN: ${{ env.NIGHTLY_TOOLCHAIN }}
-        run: |
-          set -euxo pipefail
-          $CARGO_COMMAND test -p reld --test acceptance 2>&1 | tee acceptance-tests.log
+        run: >-
+          uv run --no-sync python -m ci.run_logged --log acceptance-tests.log --
+          $CARGO_COMMAND test -p reld --test acceptance
 
       # The aarch64 leg's scope (reld#194) is the wild ELF acceptance suite; the
       # seeded difftest and the mold corpus stay x86_64-only.
       - name: Linux differential tests
         if: matrix.kind == 'linux-gnu' && matrix.arch == 'x86_64'
         shell: bash
-        run: |
-          set -euxo pipefail
-          $CARGO_COMMAND run --bin reld-difftest -- --seeds 100 --reference-linker bfd 2>&1 | tee difftest.log
+        run: >-
+          uv run --no-sync python -m ci.run_logged --log difftest.log --
+          $CARGO_COMMAND run --bin reld-difftest -- --seeds 100 --reference-linker bfd
 
       - name: Linux mold corpus
         if: matrix.kind == 'linux-gnu' && matrix.arch == 'x86_64'
         shell: bash
         env:
+          RELD_EXTERNAL_TESTS: "1"
           RELD_TEST_CONFIG: ${{ github.workspace }}/test-config-ci.toml
-        run: |
-          set -euxo pipefail
-          RELD_EXTERNAL_TESTS=1 $CARGO_COMMAND test -p reld --test acceptance -- mold 2>&1 | tee external-tests.log
+        run: >-
+          uv run --no-sync python -m ci.run_logged --log external-tests.log --
+          $CARGO_COMMAND test -p reld --test acceptance -- mold
 
       - name: Windows GNU native tests
         if: matrix.kind == 'windows-gnu'
@@ -588,14 +513,7 @@ jobs:
           # Windows MAX_PATH (os error 3) when staging the mingw-w64-gcc syslib;
           # disabling the extract cache falls back to direct tar unpack_in (\\?\).
           SOLDR_EXTRACT_CACHE_DIR: off
-        run: |
-          set -euxo pipefail
-          $CARGO_COMMAND build --workspace --all-targets --target "${{ matrix.target }}"
-          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld-layout-schema -p reld-diff -p reld-testkit --all-targets 2>&1 | tee platform-tests.log
-          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld-core --lib 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --bins 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --test integration -- acceptance_policy_tests 2>&1 | tee -a platform-tests.log
-          $CARGO_COMMAND test --target "${{ matrix.target }}" -p reld --test acceptance -- --list 2>&1 | tee -a platform-tests.log
+        run: uv run --no-sync python -m ci.phase1_mingw tests --target ${{ matrix.target }}
 
       - name: Record an earlier phase failure for the summary
         if: failure()
@@ -696,35 +614,15 @@ jobs:
 
       - name: Install pinned cargo-nextest
         shell: bash
-        run: |
-          set -euxo pipefail
-          nextest_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-          mkdir -p "${nextest_bin}"
-          curl -fsSL --retry 3 "https://get.nexte.st/${NEXTEST_VERSION}/linux" | tar zxf - -C "${nextest_bin}"
-          soldr cargo nextest --version | grep "${NEXTEST_VERSION}" >/dev/null
+        run: python3 -m ci.install_nextest "$NEXTEST_VERSION" --cargo-home "$CARGO_HOME"
 
       - name: Build phase-1 nextest archive via soldr
         shell: bash
-        run: |
-          set -euxo pipefail
-          mkdir -p package
-          soldr cargo nextest archive --locked --workspace \
-            --target "${{ matrix.target }}" \
-            --archive-file package/phase1-tests.tar.zst \
-            --archive-format tar-zst
-          for bin in ${{ matrix.bins }}; do
-            cp "target/${{ matrix.target }}/debug/${bin}" "package/${bin}"
-          done
-          ls -la package
-
-      - name: Verify cross artifact format
-        shell: bash
-        run: |
-          set -euxo pipefail
-          test -s package/phase1-tests.tar.zst
-          for bin in ${{ matrix.bins }}; do
-            file "package/${bin}" | grep -q '${{ matrix.format }}'
-          done
+        run: >-
+          python3 -m ci.phase1_package build
+          --target ${{ matrix.target }}
+          --format ${{ matrix.format }}
+          ${{ matrix.bins }}
 
       # Upload phase-1 package to artifacts.forge-ci.com via GitHub Actions OIDC
       # (zero static secrets; uses local host daemon if FORGE_ARTIFACT_UPLOADER_URL
@@ -735,26 +633,11 @@ jobs:
         shell: bash
         env:
           FORGE_ARTIFACT_CACHE_URL: https://artifacts.forge-ci.com
-        run: |
-          set -euo pipefail
-          key="reld/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${{ matrix.artifact }}.tar"
-          path_args=(--path phase1-tests.tar.zst)
-          for bin in ${{ matrix.bins }}; do
-            path_args+=(--path "${bin}")
-          done
-          if python3 .github/scripts/forge_artifact_transfer.py handoff \
-            --key "$key" \
-            --base-dir package \
-            --oidc \
-            --compress auto \
-            --ttl-secs 21600 \
-            "${path_args[@]}"; then
-            echo "${{ matrix.artifact }}=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-            echo "uploaded=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Forge artifact cache handoff failed for $key; falling back to actions/upload-artifact"
-            echo "uploaded=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: >-
+          python3 -m ci.phase1_package handoff
+          --name ${{ matrix.artifact }}
+          --github-output "$GITHUB_OUTPUT"
+          ${{ matrix.bins }}
 
       - name: Upload phase-1 package (fallback)
         if: steps.forge_artifact_handoff.outputs.uploaded != 'true'
@@ -786,15 +669,17 @@ jobs:
         include:
           - name: windows-msvc x86_64
             kind: windows-msvc
-            os: windows-2022
+            os: windows-2025
             target: x86_64-pc-windows-msvc
             artifact: phase1-tests-windows-msvc
+            bins: reld.exe reld-link.exe
           - name: macos arm64
             kind: macos-arm64
             # macos-14 is retired by GitHub on 2026-11-02 (brownouts cancel it).
             os: macos-15
             target: aarch64-apple-darwin
             artifact: phase1-tests-macos-arm64
+            bins: reld
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -853,25 +738,12 @@ jobs:
       - name: Install macOS LLVM reference linker
         if: matrix.kind == 'macos-arm64'
         shell: bash
-        run: |
-          sudo xcode-select -s "${APPLE_XCODE_APP}"
-          brew install llvm@18
-          echo "$(brew --prefix llvm@18)/bin" >> "${GITHUB_PATH}"
+        run: uv run --no-sync python -m ci.phase1_macos install-lld --xcode "$APPLE_XCODE_APP"
 
       - name: Verify and smoke macOS reference linkers
         if: matrix.kind == 'macos-arm64'
         shell: bash
-        run: |
-          set -euxo pipefail
-          xcrun ld -v 2>&1 | head -2 | tee versions.txt
-          "$(brew --prefix llvm@18)/bin/ld64.lld" --version | head -1 | tee -a versions.txt
-          xcrun ld -v 2>&1 | grep -q "${APPLE_LD_VERSION}"
-          "$(brew --prefix llvm@18)/bin/ld64.lld" --version | grep -q "${LLD_VERSION}"
-          printf 'int main(void) { return 0; }\n' > "${RUNNER_TEMP}/smoke.c"
-          clang "${RUNNER_TEMP}/smoke.c" -o "${RUNNER_TEMP}/smoke-apple-ld"
-          clang "${RUNNER_TEMP}/smoke.c" -fuse-ld="$(brew --prefix llvm@18)/bin/ld64.lld" -o "${RUNNER_TEMP}/smoke-lld"
-          "${RUNNER_TEMP}/smoke-apple-ld"
-          "${RUNNER_TEMP}/smoke-lld"
+        run: uv run --no-sync python -m ci.phase1_macos linkers --ld "$APPLE_LD_VERSION" --lld "$LLD_VERSION"
 
       # Fetch phase-1 package from artifacts.forge-ci.com via GitHub Actions OIDC
       # (zero static secrets; direct R2 presigned download or live cut-through stream).
@@ -883,20 +755,11 @@ jobs:
         env:
           PRODUCER_ATTEMPT: ${{ needs.phase1-cross-build.outputs[matrix.artifact] }}
           FORGE_ARTIFACT_CACHE_URL: https://artifacts.forge-ci.com
-        run: |
-          set -euo pipefail
-          key="reld/${GITHUB_RUN_ID}/${PRODUCER_ATTEMPT}/${{ matrix.artifact }}.tar"
-          if uv run --no-sync python .github/scripts/forge_artifact_transfer.py fetch \
-            --oidc \
-            --extract \
-            --dest phase1-package \
-            --wait-secs 30 \
-            --key "$key"; then
-            echo "fetched=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Forge artifact cache fetch failed for $key; falling back to actions/download-artifact"
-            echo "fetched=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: >-
+          uv run --no-sync python -m ci.phase1_package fetch
+          --name ${{ matrix.artifact }}
+          --attempt "$PRODUCER_ATTEMPT"
+          --github-output "$GITHUB_OUTPUT"
 
       - name: Download phase-1 package (fallback)
         if: steps.forge_artifact_fetch.outputs.fetched != 'true'
@@ -907,40 +770,11 @@ jobs:
 
       - name: Stage cross-built reld binaries
         shell: bash
-        run: |
-          set -euxo pipefail
-          mkdir -p target/debug
-          case "${{ matrix.kind }}" in
-            windows-msvc)
-              cp phase1-package/reld.exe target/debug/
-              cp phase1-package/reld-link.exe target/debug/
-              ;;
-            macos-arm64)
-              cp phase1-package/reld target/debug/reld
-              chmod +x target/debug/reld
-              ;;
-          esac
+        run: uv run --no-sync python -m ci.phase1_package stage ${{ matrix.bins }}
 
       - name: Install pinned cargo-nextest
         shell: bash
-        run: |
-          set -euxo pipefail
-          nextest_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-          case "${{ matrix.kind }}" in
-            windows-msvc)
-              # CARGO_HOME is a native Windows path (C:\Users\...\.cargo) on the
-              # Windows runner; Git Bash's GNU tar reads "C:" as a remote host
-              # spec, so convert it to a POSIX path before handing it to tar -C.
-              nextest_bin="$(cygpath -u "${nextest_bin}")"
-              nextest_url="https://get.nexte.st/${NEXTEST_VERSION}/windows-tar"
-              ;;
-            macos-arm64)
-              nextest_url="https://get.nexte.st/${NEXTEST_VERSION}/mac"
-              ;;
-          esac
-          mkdir -p "${nextest_bin}"
-          curl -fsSL --retry 3 "${nextest_url}" | tar zxf - -C "${nextest_bin}"
-          soldr cargo nextest --version | grep "${NEXTEST_VERSION}" >/dev/null
+        run: uv run --no-sync python -m ci.install_nextest "$NEXTEST_VERSION" --cargo-home "$CARGO_HOME"
 
       - name: Windows MSVC native tests
         if: matrix.kind == 'windows-msvc'
@@ -951,10 +785,11 @@ jobs:
       # self-host below are real links through llvm-ld-coff in-process (reld#96).
       - name: Restore llvm-ld-coff download cache (Windows MSVC)
         if: matrix.kind == 'windows-msvc'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: ./.github/actions/cache
         with:
           path: target/llvm-ld-cache
           key: llvm-ld-coff-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/llvm_ld.lock.json') }}
+          save: ${{ fromJSON(needs.ci-mode.outputs.plan || '{}').save_cache }}
 
       - name: Stage llvm-ld-coff next to reld-link (Windows MSVC)
         if: matrix.kind == 'windows-msvc'
@@ -981,53 +816,17 @@ jobs:
       - name: macOS native tests
         if: matrix.kind == 'macos-arm64'
         shell: bash
-        env:
-          PHASE1_NATIVE_FILTER: "package(reld-layout-schema) | package(reld-diff) | package(reld-testkit) | (package(reld-core) & kind(lib)) | (package(reld) & (kind(bin) | (binary(integration) & test(/^acceptance_policy_tests::/))))"
-        run: |
-          set -euxo pipefail
-          soldr cargo nextest run --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
-            --profile ci --no-fail-fast --color never -E "$PHASE1_NATIVE_FILTER" 2>&1 | tee platform-tests.log
-          soldr cargo nextest list --archive-file "$PHASE1_NEXTEST_ARCHIVE" --workspace-remap "$GITHUB_WORKSPACE" \
-            --color never -E 'package(reld) & binary(acceptance)' 2>&1 | tee -a platform-tests.log
+        run: uv run --no-sync python -m ci.phase1_macos tests
 
       - name: macOS reld bridge e2e (sqlite)
         if: matrix.kind == 'macos-arm64'
         shell: bash
-        run: |
-          set -euo pipefail
-          reld="$GITHUB_WORKSPACE/target/debug/reld"
-          test -x "$reld"
-          # rustc's default flavor for aarch64-apple-darwin is the cc-wrapped "darwin-cc" (clang
-          # driver args). To hand reld raw ld64-native argv (which it forwards straight to
-          # ld64.lld, per the BR-3 bridge), select the direct/non-cc "ld64.lld" flavor. That
-          # string is a valid rustc 1.97.1 -C linker-flavor value (verified against the compiler's
-          # own accepted list) and emits Mach-O/ld64 args (-syslibroot/-lSystem/-arch/-platform_version).
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$reld"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clinker-flavor=ld64.lld"
-          cd ci/e2e/sqlite-bridge
-          $CARGO_COMMAND build --bin app
-          output=$(./target/debug/app)
-          echo "$output"
-          echo "$output" | grep -q "OK"
-          echo "$output" | grep -q "linked SQLite"
+        run: uv run --no-sync python -m ci.phase1_macos sqlite-bridge
 
       - name: macOS self-host (link reld with reld)
         if: matrix.kind == 'macos-arm64'
         shell: bash
-        run: |
-          set -euo pipefail
-          reld="$GITHUB_WORKSPACE/target/debug/reld"
-          test -x "$reld"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$reld"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clinker-flavor=ld64.lld"
-          # A successful relink (reld -> ld64.lld) IS the self-host proof. Do not run the
-          # self-linked reld to check it: on a macOS host reld is invoked as a linker and bridges
-          # every invocation (incl. `--version`) to ld64.lld, so it can't print its own version.
-          # Instead confirm the relinked binary is a well-formed Mach-O executable.
-          $CARGO_COMMAND build -p reld --bin reld
-          test -x "$reld"
-          file "$reld"
-          file "$reld" | grep -q 'Mach-O'
+        run: uv run --no-sync python -m ci.phase1_macos self-host
 
       - name: Record an earlier phase failure for the summary
         if: failure()
@@ -1111,7 +910,7 @@ jobs:
 
       - name: Cross-compile reld and verify the release artifact
         shell: bash
-        run: bash ci/static_gate.sh cross-release
+        run: python3 -m ci.static_gate cross-release
 
       - name: Upload cross-compiled release artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1128,13 +927,13 @@ jobs:
     name: CI summary
     needs: [pool, reuse-decision, ci-mode, lint, dylint-tests, phase1-native, phase1-cross-build, phase1-native-run, python, cross-release]
     if: ${{ always() }}
-    runs-on: ${{ vars.FORGE_POOL_LABELS != '' && vars.FORGE_POOL_MODE != 'hosted' && github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.pool.outputs.pool-unavailable != 'true' && fromJSON(vars.FORGE_POOL_LABELS) || 'ubuntu-24.04' }}
-    timeout-minutes: 10
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && ((!github.base_ref && !github.event.pull_request) || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: ci
           persist-credentials: false

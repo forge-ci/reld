@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,8 +103,11 @@ def test_windows_pcre2_suite_uses_committed_binary_safe_helpers(tmp_path: Path) 
     prepare_pcre2_tests(HOSTS["windows"], tmp_path)
 
     updated = script.read_text(encoding="utf-8")
-    assert "powershell.exe" in updated
-    assert str(PCRE2_TEST_TOOLS) in updated
+    helper = f'"{sys.executable}" "{PCRE2_TEST_TOOLS}"'
+    assert updated.splitlines() == [
+        f"set printf={helper} printf",
+        f"set trnull={helper} trnull",
+    ]
 
 
 def test_invocation_log_must_match_expected_output_and_route(tmp_path: Path) -> None:
@@ -144,12 +148,26 @@ def test_missing_invocation_log_is_a_hard_failure(tmp_path: Path) -> None:
         )
 
 
+def test_pcre2_helpers_keep_binary_data() -> None:
+    def helper(*arguments: str, data: bytes = b"") -> bytes:
+        command = [sys.executable, str(PCRE2_TEST_TOOLS), *arguments]
+        return subprocess.run(
+            command, input=data, check=True, capture_output=True
+        ).stdout
+
+    assert helper("printf", r"a\r\nb\0%s", "c") == b"a\r\nb\0c"
+    assert helper("printf", "-v%s") == b"-v%s"
+    assert helper("trnull", data=b"a\0b\r\n\xff") == b"a@b\r\n\xff"
+
+
+@pytest.mark.parametrize("directory", ["deps", "build/xsv/deadbeef/out"])
 def test_rust_link_proof_matches_the_hashed_output_cargo_requested(
-    tmp_path: Path,
+    tmp_path: Path, directory: str
 ) -> None:
     host = HOSTS["windows"]
     target_dir = tmp_path / "target"
-    output = target_dir / host.target / "release" / "deps" / "xsv-deadbeef.exe"
+    release = target_dir / host.target / "release"
+    output = release / directory / "xsv-deadbeef.exe"
     output.parent.mkdir(parents=True)
     output.write_bytes(b"linked")
     log = tmp_path / "rust-invocations.jsonl"

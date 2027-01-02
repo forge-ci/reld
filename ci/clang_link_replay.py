@@ -221,7 +221,7 @@ def _require_string_map(value: object, name: str) -> dict[str, str]:
     return result
 
 
-def parse_lock(lock: Mapping[str, object]) -> CorpusLock:
+def parse_lock(lock: Mapping[str, object]) -> CorpusLock:  # noqa: C901
     """Validate and parse the immutable-corpus lock into a frozen :class:`CorpusLock`."""
     if lock.get("schema_version") != LOCK_SCHEMA_VERSION:
         raise ReplayError(f"schema_version must be {LOCK_SCHEMA_VERSION}")
@@ -465,7 +465,7 @@ def _download_archive(url: str, destination: Path) -> None:
         with (
             urllib.request.urlopen(request) as response,
             destination.open("wb") as output,
-        ):  # noqa: S310
+        ):
             shutil.copyfileobj(response, output, length=CHUNK)
     except OSError as error:
         raise ReplayError(

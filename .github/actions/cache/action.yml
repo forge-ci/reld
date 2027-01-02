@@ -1,0 +1,27 @@
+name: Cache downloads
+description: The only place this repository calls actions/cache. Only main saves (ci.toml), every other run restores.
+inputs:
+  path:
+    description: actions/cache `path`
+    required: true
+  key:
+    description: actions/cache `key`
+    required: true
+  save:
+    description: "`true` to save after a miss"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Restore and save
+      if: inputs.save == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+    - name: Restore
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
